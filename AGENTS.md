@@ -15,6 +15,9 @@ Put mechanical rules in tools and tests. Keep history in Git or decision records
   `docs/literature-review.sqlite`, experiment runs in `results/results.sqlite`.
   Create a table with the first code that writes to it. Keep conclusions in `docs/`.
 - Use `data/` only for inputs, such as benchmarks and public datasets.
+- Track research status only with the check boxes in the
+  [roadmap](docs/roadmap.md#work-items). Check an item only when its deliverable
+  exists. Then add one line with the answer and a link to the deliverable.
 - Respect the API cost cap in the [roadmap](docs/roadmap.md#small-test-on-real-models).
   Never commit API keys.
 

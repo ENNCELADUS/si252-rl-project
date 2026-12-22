@@ -18,19 +18,40 @@ The project has four parts. Theory and simulation are the main work. Public data
 
 ## Work items
 
-| # | Work | Deliverable | Settles |
-|---|---|---|---|
-| **1** | Review the literature | [Literature review](literature-review.md) and the gap. **Done.** | Is the question new? |
-| **2** | Fit pass chances and overlap on public data | Table of realistic ranges for `α`, `β` and `ρ`. Plot of the model against held-out attempts. | **H1** |
-| **3** | Prove P1–P6 | Proofs or citations, each with a numerical check | When do price, diversity and sharing win? |
-| **4** | Build the simulator, the exact planner and the simple rule | Tested code that agrees with P1–P5 | Is our math implemented correctly? |
-| **5** | Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2 | Maps, with the range of public data marked | **H2, H3** |
-| **6** | Compare no sharing, R, F and the planner's choice over budgets | Map of the best share level | **H4** in simulation |
-| **7** | Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model | Table of gains, and the cases where planning matters | **H5**, and the value of diversity |
-| **8** | Build PSRL and PPO for the small team | Regret and learning curves against the exact planner | **H6** |
-| **9** | Train PPO on random teams, and go to the large team, if H5 holds | Results on teams it has not seen, and for `K = 8` | Which method works when exact planning does not? |
-| **10** | Run the small test on real models | Recorded attempts, predicted and replayed winners, actual cost | **H4, H7** in reality |
-| **11** | Write up | Report, 10–20 slides, clean code that reproduces every figure | The answer to the research question |
+- [x] **1. Review the literature.**
+  - Deliverable: literature review and the gap.
+  - Settles: Is the question new?
+  - Answer: the broad question is mostly known, but [four points are open](research-question.md#the-gap). See the [literature review](literature-review.md).
+- [ ] **2. Fit pass chances and overlap on public data.**
+  - Deliverable: table of realistic ranges for `α`, `β` and `ρ`. Plot of the model against held-out attempts.
+  - Settles: **H1**.
+- [ ] **3. Prove P1–P6.**
+  - Deliverable: proofs or citations, each with a numerical check.
+  - Settles: When do price, diversity and sharing win?
+- [ ] **4. Build the simulator, the exact planner and the simple rule.**
+  - Deliverable: tested code that agrees with P1–P5.
+  - Settles: Is our math implemented correctly?
+- [ ] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
+  - Deliverable: maps, with the range of public data marked.
+  - Settles: **H2, H3**.
+- [ ] **6. Compare no sharing, R, F and the planner's choice over budgets.**
+  - Deliverable: map of the best share level.
+  - Settles: **H4** in simulation.
+- [ ] **7. Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model.**
+  - Deliverable: table of gains, and the cases where planning matters.
+  - Settles: **H5**, and the value of diversity.
+- [ ] **8. Build PSRL and PPO for the small team.**
+  - Deliverable: regret and learning curves against the exact planner.
+  - Settles: **H6**.
+- [ ] **9. Train PPO on random teams, and go to the large team, if H5 holds.**
+  - Deliverable: results on teams it has not seen, and for `K = 8`.
+  - Settles: Which method works when exact planning does not?
+- [ ] **10. Run the small test on real models.**
+  - Deliverable: recorded attempts, predicted and replayed winners, actual cost.
+  - Settles: **H4, H7** in reality.
+- [ ] **11. Write up.**
+  - Deliverable: report, 10–20 slides, clean code that reproduces every figure.
+  - Settles: The answer to the research question.
 
 **Order.** Items 2, 3 and 4 can run in parallel. Items 5 to 8 need item 4, and use the ranges of item 2. Item 9 needs items 7 and 8. Item 10 needs items 2 and 4. The project is complete without items 9 and 10.
 

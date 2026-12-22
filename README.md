@@ -4,7 +4,7 @@ Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*
 
 An expensive model is strong, but each attempt costs a lot. We study when a team of cheap, different models can beat it with no more money or time, and how the team should share what it learns. The main work is mathematical modeling, theory and simulation. A small test on real models checks the predictions.
 
-**Status:** design approved after the literature review. Next: roadmap items 2, 3 and 4. No research code yet.
+**Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
 ## Documents
 
