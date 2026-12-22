@@ -1,6 +1,7 @@
 """One stage of the model in docs/method.md: failure chances, best split, overlap limit.
 
-`S`, `C`, `L` and `rho*` are the symbols of that document.
+`S`, `C`, `L` and `rho*` are the symbols of that document. All attempts can run in
+parallel, so only money limits them.
 """
 
 import math
@@ -19,6 +20,8 @@ _U, _U_REST = expit(_T), expit(-_T)
 _WEIGHTS = _STEP * _U * _U_REST
 
 _CHUNK = 1000  # splits evaluated at once, to bound memory
+# shortcut: rounding in S stays below this up to about 1e5 attempts. For more, use a
+# direct series for the ratio of gamma functions.
 _TOLERANCE = 1e-9  # relative difference that counts as a tie
 
 
@@ -48,10 +51,19 @@ def fail_alone(model: Model, n):
 @lru_cache(maxsize=256)
 def _log_fail(alpha: float, beta: float) -> np.ndarray:
     """`ln(1 - p(u))` at every node."""
-    p = betaincinv(alpha, beta, _U)
+    p = _quantile(alpha, beta, _U)
     # Near p = 1, take 1 - p directly from the mirrored Beta to keep its digits.
-    q = np.maximum(betaincinv(beta, alpha, _U_REST), np.finfo(float).tiny)
-    return np.where(p < 0.5, np.log1p(-np.minimum(p, 0.5)), np.log(q))
+    q = np.maximum(_quantile(beta, alpha, _U_REST), np.finfo(float).tiny)
+    result = np.where(p < 0.5, np.log1p(-np.minimum(p, 0.5)), np.log(q))
+    if not np.all(np.isfinite(result)):
+        raise ArithmeticError(f"no quantiles for Beta({alpha}, {beta})")
+    return result
+
+
+def _quantile(alpha: float, beta: float, u: np.ndarray) -> np.ndarray:
+    """Beta quantile. SciPy returns NaN for some tiny `u`, so use the limit there."""
+    tail = np.exp((np.log(alpha * u) + betaln(alpha, beta)) / alpha)
+    return np.where(tail < 1e-12, tail, betaincinv(alpha, beta, u))
 
 
 def _fail_parts(models: Sequence[Model], splits) -> tuple[np.ndarray, np.ndarray]:
@@ -92,11 +104,14 @@ def best_split(
     return tuple(int(n) for n in splits[best]), float(1 - fail[best])
 
 
-def overlap_limit(models: Sequence[Model], expensive: Model, x: float) -> float:
+def overlap_limit(models: Sequence[Model], expensive: Model, x: int) -> float:
     """`rho*(x)`: with money for `x` expensive attempts, the team wins if `rho < rho*`.
 
+    A win is a strictly higher pass chance. A tie at less money does not count here.
     0 means that the team never wins. Infinity means that it wins even at `rho = 1`.
     """
+    if not (math.isfinite(x) and x >= 0 and x == int(x)):
+        raise ValueError(f"x must be a whole number of attempts, got {x}")
     target = fail_alone(expensive, x)
     independent, shared = _fail_parts(models, _full_splits(models, x * expensive.cost))
     tie = _TOLERANCE * target
@@ -124,9 +139,11 @@ def _full_splits(models: Sequence[Model], budget: float) -> np.ndarray:
     if not (math.isfinite(budget) and budget >= 0):
         raise ValueError(f"budget must be finite and not negative, got {budget}")
 
+    slack = 1e-12 * budget  # for rounding, such as 0.3 / 0.1 < 3
+
     # shortcut: lists every split, about budget^(K-1) of them. Use a search for K > 3.
     def splits(costs: Sequence[float], money: float) -> Iterator[tuple[int, ...]]:
-        most = math.floor(money / costs[0] + 1e-9)
+        most = math.floor((money + slack) / costs[0])
         if len(costs) == 1:
             yield (most,)
             return

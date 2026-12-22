@@ -28,6 +28,17 @@ def test_copies_with_full_overlap_act_as_one_model(alpha, b):
         assert shared == pytest.approx(fail_alone(model, n), rel=1e-9)
 
 
+def test_fitted_model_with_unsafe_quantiles_matches_exact_moments():
+    # A fit from the literature notes. SciPy has no quantile for it at tiny u.
+    model = Model(0.28, 1.02)
+    independent = (1.02 / 1.30) ** 2
+    shared = (1.02 * 2.02) / (1.30 * 2.30)
+    assert fail_team([model, model], [1, 1], rho=0) == pytest.approx(independent)
+    assert fail_team([model, model], [1, 1], rho=1) == pytest.approx(shared)
+    limit = overlap_limit([model, model], Model(0.35, 0.65, cost=2), 1)
+    assert limit == pytest.approx((0.65 - independent) / (shared - independent))
+
+
 def test_full_overlap_matches_closed_form_for_different_models():
     # Beta(1, b) has 1 - p(u) = (1 - u)^(1/b), so C(f) = 1 / (1 + sum f_i / b_i).
     models = [Model(1, 0.5), Model(1, 2), Model(1, 5)]
@@ -83,6 +94,11 @@ def test_overlap_limit_edges():
     assert overlap_limit([Model(0.5, 1.5, cost=3)], model, 1) == 0
 
 
+def test_budget_is_exact_up_to_rounding():
+    assert best_split([Model(1, 1)], 0.9999999995, rho=0)[0] == (0,)
+    assert best_split([Model(1, 1, cost=0.1)], 0.3, rho=0)[0] == (3,)
+
+
 @pytest.mark.parametrize("rho", [0, 0.7, 1])
 def test_best_split_matches_full_search_with_unequal_costs(rho):
     models = [Model(0.3, 0.9, 0.1), Model(0.6, 1.2, 0.25), Model(1.0, 1.1, 0.4)]
@@ -111,6 +127,7 @@ def test_best_split_matches_full_search_with_unequal_costs(rho):
         lambda: best_split(TEAM, -1, 0.5),
         lambda: best_split([], 1, 0.5),
         lambda: overlap_limit(TEAM, RARELY_STUCK, -1),
+        lambda: overlap_limit(TEAM, RARELY_STUCK, 1.5),
     ],
 )
 def test_invalid_input_is_rejected(call):

@@ -73,7 +73,7 @@ The five nearest papers appeared between October and December 2026. Repeat the s
 
 | Paper | What it shows | What it leaves open |
 |---|---|---|
-| [Attention Tax, Handoff Tax](https://arxiv.org/abs/2610.06069) | The same overlap law as ours, with a limit `ρ*` at equal budget. | Different members, prices, a stronger opponent |
+| [Attention Tax, Handoff Tax](https://arxiv.org/abs/2610.06069) | A limit `ρ*` at equal budget for identical agents that sometimes copy one outcome. | Shared pass chances instead of shared outcomes, different members, prices, a stronger opponent that retries |
 | [Phase Transition for Budgeted Multi-Agent Synergy](https://arxiv.org/abs/2601.17311) | Budget conditions for a team win. | Different agents, real models |
 | [How Do Large Language Monkeys Get Their Power (Laws)?](https://arxiv.org/abs/2502.17578) | Pass chances vary widely between problems. | Several models with overlap |
 | [Correlated Errors in Large Language Models](https://arxiv.org/abs/2506.07962) | Models often fail on the same problems. | Repeated attempts, scored search |

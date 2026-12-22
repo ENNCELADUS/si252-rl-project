@@ -22,7 +22,13 @@ A task has `m` stages in a fixed order. A scorer says if an attempt passes the c
 
 **Overlap.** At each stage, with chance `ρ` one number `U`, drawn uniformly from 0 to 1, sets how easy the stage is for **every** model: `p_i` is the `U`-quantile of `Beta(α_i, β_i)`. With chance `1 − ρ` each model draws its `p_i` independently. The value of `ρ` does not change the skill of any model.
 
-**Limits.** All systems have the same `B` and `T`. A limit for each model is an extra bound on its number of attempts.
+**Outcome overlap is not `ρ`.** Public data shows only which models passed, not their pass chances. From two pass rates `μ_i`, `μ_j` and the rate at which both pass, it gives the outcome overlap `ω`:
+
+$$\omega = \frac{P(\text{both pass})-\mu_i\mu_j}{\min(\mu_i,\mu_j)-\mu_i\mu_j} = \rho\,\frac{\mathrm{Cov}(p_i(U),p_j(U))}{\min(\mu_i,\mu_j)-\mu_i\mu_j}.$$
+
+For one attempt each and equal skills, `ω = ρ / (α + β + 1)`, so `ω` is always smaller than `ρ`. Never compare `ω` with `ρ*`. Fit `α`, `β` and `ρ` together, on several attempts per problem.
+
+**Limits.** All systems have the same `B` and `T`. Any number of attempts can run in parallel in one round, so `T` does not limit a single stage. A limit for each model is an extra bound on its number of attempts.
 
 ## Decisions
 
@@ -59,15 +65,17 @@ Here `b' = b − cost(n, σ)`, `cost(n, σ) = Σ n_i (c_i + h_{i,σ})` with `h =
 | # | Result | Statement | Status |
 |---|---|---|---|
 | **P1** | Value of sharing | If reading is free, pass chances do not change, and attempts are made one at a time, then sharing passes at least as many stages as no sharing at **every** budget. | Special case of a known redundancy principle, extended to every budget |
-| **P2** | Overlap limit | Take one stage and a budget that pays for `x` expensive attempts. The best team passes more often than the expensive model exactly when `ρ < ρ*(x)`. The limit is 0 if the team loses even without overlap, and there is no limit if it wins at `ρ = 1`. For one fixed split `n` of the budget, `ρ* = (S_0(x) − ∏S_i(n_i)) / (C(n) − ∏S_i(n_i))`. | Extends a published limit for identical agents |
+| **P2** | Overlap limit | Take one stage, no limit on parallel attempts, and a budget that pays for `x` whole expensive attempts. The best team passes more often than the expensive model exactly when `ρ < ρ*(x)`. The limit is 0 if the team loses even without overlap, and there is no limit if it wins at `ρ = 1`. For one fixed split `n` of the budget, `ρ* = (S_0(x) − ∏S_i(n_i)) / (C(n) − ∏S_i(n_i))`. | Extends a [published limit](https://arxiv.org/abs/2610.06069) for identical agents that share the outcome, not the pass chance |
 | **P3** | Price against skill | Compare one cheap model with the expensive model, with continuous budgets. On **small** budgets, the cheap model leads if `r·E[ln 1/(1−p_1)] > E[ln 1/(1−p_0)]`. On **large** budgets, it leads if `α_1 > α_0`. If the two rules disagree, the lead changes at least once. | To prove |
 | **P4** | Who should work | With one stage, equal prices and `ρ = 0`, always trying the model with the highest current pass chance is optimal. For equal prices and any `ρ`, this rule gets at least `1 − 1/e` of the best pass chance. | Known results on greedy allocation |
-| **P5** | Value of diversity | As the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. So with overlap, diversity gives a constant gain and not a faster rate. | To prove |
-| **P6** | What to share | Conditions for F to beat R on one stage: on small budgets by pass rate per unit of money, and on large budgets first by `α` and then by overlap. | To prove |
+| **P5** | Value of diversity | With no limit on attempts, as the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. So with overlap, diversity divides the failure chance by a constant and does not give a faster rate. This depends on our overlap law: other laws with the same `ω` can give the faster rate. | To prove |
+| **P6** | What to share | Conditions for F to beat R on one stage. On **small** continuous budgets, the level with the larger `max_i E[ln 1/(1−p_i)] / (c_i + h_i)` leads. On **large** budgets, the level with the larger exponent of P5 leads. If the exponents are equal, the full constants decide, with `β`, cost and overlap. For whole attempts, compare the best splits. | To prove |
 
 P3 replaces the simple idea that cheap models win on small budgets. The lead can go either way, and it depends on how each model behaves on hard stages.
 
-**Why P2 holds.** For a fixed split, `L` rises linearly with `ρ`, because models that share one fate fail together more often: `C(n) ≥ ∏S_i(n_i)`. The best split takes the smallest of these lines, so the failure chance of the best team never falls when `ρ` rises.
+**Why P2 holds.** For a fixed split, `L` rises linearly with `ρ`, because models that share one fate fail together more often: `C(n) ≥ ∏S_i(n_i)`. The best split takes the smallest of these lines, so the failure chance of the best team never falls when `ρ` rises. `ρ*(x)` is the largest limit over all splits. A split that uses one model has `C(n) = ∏S_i(n_i)`, so its line is flat and it wins for every `ρ` or for none.
+
+**P2 is about quality only.** A team that ties on quality and spends less also [wins](research-question.md), but `ρ*` does not count this case.
 
 **Example for P2.** The team has three cheap models, `Beta(0.5, 1.55)`, `Beta(0.55, 1.55)` and `Beta(0.6, 1.8)`, with a mean pass chance of about 25% and `r = 4`. The numbers are chosen, not measured. Both expensive models pass 60% of the time on average:
 

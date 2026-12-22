@@ -9,7 +9,7 @@ The project has four parts. Theory and simulation are the main work. Public data
 | # | Assumption | Evidence that supports it | If it is false |
 |---|---|---|---|
 | **H1** | Pass chances vary widely between problems, as in a Beta distribution. | On public data, the Beta model predicts held-out attempts better than one constant pass chance and better than "able or never able" | Use the better model in the simulator |
-| **H2** | With realistic overlap, there are budgets where the team wins. | The win/lose map has a team region at the overlap measured in public data | The answer is that price and overlap make the team lose. We show how far it is from a win. |
+| **H2** | With realistic overlap, there are budgets where the team wins. | The win/lose map has a team region at the `ρ` fitted on public data | The answer is that price and overlap make the team lose. We show how far it is from a win. |
 | **H3** | How often a model gets stuck decides who wins on large budgets, not its average pass chance. | The map and P3 agree | We report what decides it |
 | **H4** | The best share level changes with the budget. The direction is open. | The planner changes its choice between R and F as the budget grows, and the real test shows a change | One level is always better, and we report which |
 | **H5** | Smart planning beats the simple rule by at least 1 percentage point of stages passed. | Simulation over many random teams | We recommend the simple rule, and PPO stays a small comparison |
@@ -23,7 +23,7 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Settles: Is the question new?
   - Answer: the broad question is mostly known, but [four points are open](research-question.md#the-gap). See the [literature review](literature-review.md).
 - [ ] **2. Fit pass chances and overlap on public data.**
-  - Deliverable: table of realistic ranges for `α`, `β` and `ρ`. Plot of the model against held-out attempts.
+  - Deliverable: table of realistic ranges for `α`, `β` and `ρ`, fitted together. Plot of the model against held-out attempts, for one model and for joint failures of two models.
   - Settles: **H1**.
 - [ ] **3. Prove P1–P6.**
   - Deliverable: proofs or citations, each with a numerical check.
@@ -60,16 +60,16 @@ The project has four parts. Theory and simulation are the main work. Public data
 
 - **Baselines in every comparison:** the expensive model with retries, the best single cheap model, a team of copies of one cheap model, equal turns, and no sharing. The best single model and the team of copies show if *diversity* is the reason for a win.
 - **Measures:** share of stages passed, share of finished tasks, money, and rounds. Report 95% intervals over simulated tasks and random teams.
-- **Wrong-model test:** repeat the main maps when some tasks are harder than others at every stage, and when models are able or never able. Report which conclusions change.
+- **Wrong-model test:** repeat the main maps when some tasks are harder than others at every stage, when models are able or never able, when each pair of models has its own overlap, and when the overlap law is different but gives the same `ω`. Report which conclusions change.
 
 ## Public data
 
 - **Pass chances:** [repeated samples](https://huggingface.co/datasets/ScalingIntelligence/monkey_business) with up to 10,000 attempts per problem.
-- **Overlap:** [results of many models](https://github.com/SWE-bench/experiments/tree/main/evaluation/verified) on the same coding problems. The review found an overlap of about 0.6 to 0.76 between companies. Item 2 repeats this calculation.
+- **Overlap:** [results of many models](https://github.com/SWE-bench/experiments/tree/main/evaluation/verified) on the same coding problems. The review found an outcome overlap `ω` of about 0.6 to 0.76 between companies. This is [not `ρ`](method.md#task-and-models). The same model run twice gave 0.70 to 0.78, so `ρ` between companies can be close to 1. This data has one attempt per problem, so it cannot give `ρ` alone. Item 2 fits `ρ` on the repeated samples.
 
 ## Small test on real models
 
-**Record once, replay many times.** We record independent attempts from fixed starting points. Then we compare every policy and budget by drawing from the recorded attempts, with no new API calls.
+**Record once, replay many times.** We record independent attempts from fixed starting points. Then we compare every policy and budget by drawing from the recorded attempts, with no new API calls. Replay a split only if it uses no more attempts than we recorded. For example, 10 Fable attempts cost as much as about 800 Haiku attempts, but we record 80. Report larger budgets as predictions of the model, not as replays.
 
 | Choice | Value |
 |---|---|
