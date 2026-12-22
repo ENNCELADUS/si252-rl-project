@@ -36,7 +36,7 @@ Fits on all 10,000 attempts per problem:
 | MATH | 5 | 0.31–0.38 | 0.41–2.8 |
 | GSM8K (easy math) | 2 | 1.0–1.6 | 0.17–0.34 |
 
-In this data, `α` changes mostly with the task, and `β` with the model. On MATH, the largest and the smallest model have almost the same `α` (0.38 and 0.31), but their mean pass chances are 48% and 9%. By [P3](method.md#results-to-prove), `α` decides who wins on large budgets. So the lead of a stronger model there can be small.
+In this data, `α` changes mostly with the task, and `β` with the model. On MATH, the largest and the smallest model have almost the same `α` (0.38 and 0.31), but their mean pass chances are 48% and 9%. By [P3](method.md#results), `α` decides who wins on large budgets. So the lead of a stronger model there can be small.
 
 ### Realistic overlap: `ρ` is about 0.7 to 0.95
 
@@ -223,3 +223,71 @@ With 5 stages, 10 rounds and whole attempts, on MATH. F increases the mean pass 
 ### H4 holds only in part
 
 The best level changes with the budget in 7% to 40% of each map with one of the two last effects, and in 0% to 4% with the first one. These shares describe our grid of gains and costs, not how often a change happens in practice. The direction can be F first or R first.
+
+## Item 7: is exact planning worth it?
+
+The numbers come from `scripts/compare_policies.py`. It draws 100 random teams of three models. An attempt costs 2 to 4 units, and a task has 5 stages. All policies know the team. All scores are exact, up to rounding below 0.00001 points.
+
+**The random teams.** Each team has one task value of `α` from 0.03 to 1.6, and each model multiplies it by 0.8 to 1.25. `β` is from 0.15 to 5, and `ρ` from 0.65 to 0.95. This covers the [ranges of the public data](#item-2-skills-and-overlap-on-public-data), but not its combinations, because we draw the values independently. The effect of F is a guess, because no data shows it. F multiplies the mean pass chance by 1 to 1.5 (the "gain", with a limit of 98% for the mean), costs 0 to 2 units for reading, and adds up to half of the missing overlap.
+
+This table shows the points (of the share of stages passed) that each policy loses to the exact planner, with 95% intervals over the teams:
+
+| Policy | Budget 8 | 16 | 32 | 48 |
+|---|---|---|---|---|
+| **5 rounds** | | | | |
+| Simple rule | 0.2 (0.1–0.3) | 1.7 (1.1–2.5) | 3.4 (2.5–4.5) | 3.1 (2.2–4.1) |
+| Simple rule, the planner chooses R or F | 0.1 (0.0–0.1) | 0.7 (0.4–1.0) | 1.1 (0.9–1.4) | 0.9 (0.7–1.0) |
+| Best single model, planned exactly | 0.2 (0.1–0.4) | 0.6 (0.4–0.9) | 0.6 (0.5–0.8) | 0.7 (0.5–0.9) |
+| Equal turns | 6.0 (4.8–7.3) | 9.6 (7.7–11.5) | 9.5 (7.7–11.5) | 8.3 (6.8–10.0) |
+| **10 rounds** | | | | |
+| Simple rule | 0.2 (0.1–0.3) | 1.0 (0.6–1.5) | 2.4 (1.6–3.3) | 3.0 (2.2–3.8) |
+| Simple rule, the planner chooses R or F | 0.1 (0.0–0.1) | 0.1 (0.1–0.2) | 0.2 (0.2–0.3) | 0.7 (0.5–1.0) |
+| Best single model, planned exactly | 0.2 (0.1–0.4) | 0.6 (0.4–0.8) | 0.7 (0.6–1.0) | 0.8 (0.6–1.1) |
+| Equal turns | 6.0 (4.8–7.3) | 9.7 (7.8–11.7) | 9.1 (7.4–11.0) | 7.9 (6.5–9.4) |
+
+- **A team of copies of one model** is the same as one model with parallel attempts, if the copies have the same hidden pass chance at each stage. This is the case in our model. So "best single model" stands for both, and it can use any number of attempts in a round. The other policies choose 0, 1, 2, 3, 4, 6 or 8 attempts per model.
+- **No sharing** loses 1.5 to 5.3 points. This is not the value of sharing alone: that team has no time limit, a fixed division of the money, and no notes. [Item 6](#sharing-results-is-worth-little-when-the-overlap-is-high) isolates the value of sharing.
+
+![Points lost to the exact planner](figures/planning-gain.png)
+
+### H5 holds on average, mostly because of notes that help but cost money
+
+This table shows the points lost to the planner, for budgets of 32 and 48:
+
+| Random teams with | Number of teams | Simple rule | Best single model |
+|---|---|---|---|
+| All | 100 | 3.0 | 0.7 |
+| Gain of F below 1.1, reading is free | 14 | 0.5 | 0.7 |
+| Gain of F below 1.1, reading costs money | 9 | 0.7 | 0.8 |
+| Gain of F from 1.1, reading is free | 23 | 1.2 | 0.7 |
+| **Gain of F from 1.1, reading costs money** | 54 | 4.7 | 0.8 |
+| Mean `α` of the team below 0.1 | 21 | 0.3 | 0.5 |
+| Mean `α` from 0.1 to 0.4 | 40 | 2.9 | 1.1 |
+| Mean `α` from 0.4 | 39 | 4.5 | 0.4 |
+
+In this table the groups contain different teams. So we also fixed the gain of F and the reading cost, with a budget of 32. The rows for the MATH models use the fitted skills and overlap of the three cheap models, and a price of 3. The table shows the points that the simple rule loses:
+
+| Teams | Units for reading | Gain of F: 1 (no help) | 1.1 | 1.25 | 1.5 |
+|---|---|---|---|---|---|
+| The same 50 random teams | 0 | 0.5 | 0.6 | 0.7 | 1.0 |
+|  | 1 | 0.5 | 1.4 | 4.7 | 2.6 |
+|  | 2 | 0.5 | 0.8 | 3.7 | 8.1 |
+| MATH models | 0 | 0.0 | 0.0 | 0.0 | 0.1 |
+|  | 1 | 0.0 | 0.2 | 1.6 | 0.2 |
+|  | 2 | 0.0 | 0.1 | 0.5 | 2.9 |
+
+With the CodeContests models, the loss is 0.0 in every case: 10 attempts pass almost no stage, so there is nothing to plan.
+
+- **On the random teams, the planner gains 2.4 to 3.4 points on average** for budgets of 32 and 48. With a budget of 16 it gains 1.7 points with 5 rounds, and just less than 1 point with 10 rounds. So H5 holds on average for these teams.
+- **The gain is largest if the notes help and cost money to read:** 2.6 to 8.1 points for a gain of 1.25 or 1.5. If reading is free, it is only 0.5 to 1.0 points, and if the notes do not help, it is 0.5 points.
+- **About three quarters of the gain comes from one decision: R or F.** The simple rule compares one attempt at each level. If F helps but costs more, R can give more pass chance per unit of money on the first attempt, although F is better for the full stage. If the planner makes only this choice, the simple rule loses at most 1.1 points. The rest of the gain comes from how the planner divides the money over stages and rounds.
+- **The result depends on the skills too.** With the MATH models, H5 holds only for some combinations of gain and reading cost.
+- A cheap repair compares the levels with the money for a full stage. It loses 0.5 to 1.2 points for budgets of 32 and 48. With a budget of 8 it is worse than the simple rule (0.5 against 0.2 points), because the money for a stage is then less than one attempt.
+
+So the real test (item 10) must measure the gain of the notes and their reading cost for each model.
+
+### Diversity is worth less than 1 point on average
+
+The best single model with an exact plan loses only 0.2 to 0.8 points to the full team, on average over the 100 teams. Diversity helps most for teams with a mean `α` of 0.1 to 0.4 (1.1 points). With the measured overlap, a good plan for the best model is almost as good as a good plan for the full team. This agrees with [P5](proofs.md#p5-value-of-diversity): on large budgets, the team fails only `1 − ρ` less often.
+
+A team that takes equal turns is the worst choice, because it spends money on weak models.

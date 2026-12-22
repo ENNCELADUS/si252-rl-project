@@ -232,6 +232,16 @@ def evaluate(problem: Problem, policy) -> Outcome:
     return Outcome(*ahead(_start(problem)).tolist())
 
 
+def stage_counts(record: list) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """Share level, attempts and passes of each stage in a record of `simulate`."""
+    counts = []
+    for stage in sorted({row[0] for row in record}):
+        rounds = [row for row in record if row[0] == stage]
+        tried, won = (np.sum([row[i] for row in rounds], axis=0) for i in (2, 3))
+        counts.append((rounds[0][1], tried, won))
+    return counts
+
+
 def simulate(
     problem: Problem, policy, rng: np.random.Generator, record: list | None = None
 ) -> Outcome:

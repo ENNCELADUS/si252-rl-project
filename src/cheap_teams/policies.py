@@ -1,10 +1,10 @@
-"""Policies for the task in stages.py: exact planner, simple rule and equal turns."""
+"""Policies for the task in stages.py: exact planner, simple rule and variants."""
 
 import itertools
 
 import numpy as np
 
-from cheap_teams.stages import Problem, State
+from cheap_teams.stages import Level, Problem, State
 
 # Policies with equal quality differ in money and rounds. These small prices make the
 # planner choose the one that spends less money, and then fewer rounds.
@@ -166,8 +166,9 @@ class SimpleRule:
 class StageShares(SimpleRule):
     """The simple rule, but the share level is chosen for the money of a full stage.
 
-    It divides the money left equally over the stages left, and takes the level at which
-    this money gives the most pass chance.
+    It divides the money left equally over the stages left, spends this money in one
+    round with the simple rule, and takes the level with the most pass chance. If the
+    money pays for less than one attempt at a level, it compares one attempt.
     """
 
     def share(self, passed: int, money: int, rounds: int) -> int:
@@ -196,3 +197,33 @@ class EqualTurns(SimpleRule):
             if step is not None and tried < fewest:
                 fewest, (rate, more) = tried, step
         return rate, more
+
+
+class BestFew:
+    """The exact plan for the few models that are best alone. For large teams."""
+
+    def __init__(self, problem: Problem, count: int = 3):
+        def part(models):
+            return problem.with_levels(
+                tuple(
+                    Level(tuple(level.models[i] for i in models), level.rho)
+                    for level in problem.levels
+                )
+            )
+
+        everyone = range(len(problem.limits))
+        limits = problem.budget, problem.rounds
+        alone = [ExactPlanner(part([i])).value(*limits) for i in everyone]
+        self.models = sorted(sorted(everyone, key=lambda i: -alone[i])[:count])
+        self.planner = ExactPlanner(part(self.models))
+        self.share = self.planner.share
+
+    def act(self, state: State):
+        failures = tuple(state.failures[i] for i in self.models)
+        chosen = self.planner.act(state._replace(failures=failures))
+        if chosen is None:
+            return None
+        attempts = [0] * len(state.failures)
+        for i, n in zip(self.models, chosen, strict=True):
+            attempts[i] = n
+        return tuple(attempts)

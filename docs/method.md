@@ -1,6 +1,6 @@
 # Method
 
-The problem in math, the results that we expect to prove (P1–P6), and how we solve it.
+The problem in math, the results that we prove (P1–P6), and how we solve it.
 
 ## Task and models
 
@@ -58,18 +58,18 @@ Here `b' = b − cost(n, σ)`, `cost(n, σ) = Σ n_i (c_i + h_{i,σ})` with `h =
 
 **The expensive model uses the same planner** with `K = 1`. It keeps its results and its reasoning, retries, and can run attempts in parallel.
 
-## Results to prove
+## Results
 
-"Known" results are cited, with a short argument for our case. The effort goes into P2, P3, P5 and P6.
+The [proofs](proofs.md) are in a separate document. "Known" results are cited there, with a short argument for our case.
 
 | # | Result | Statement | Status |
 |---|---|---|---|
-| **P1** | Value of sharing | If reading is free, pass chances do not change, and attempts are made one at a time, then sharing passes at least as many stages as no sharing at **every** budget. | Special case of a known redundancy principle, extended to every budget |
+| **P1** | Value of sharing | If reading is free and pass chances do not change, then sharing passes at least as many stages as no sharing at **every** budget, with the same limits on money and rounds. | Special case of a known redundancy principle, extended to every budget and to parallel attempts |
 | **P2** | Overlap limit | Take one stage, no limit on parallel attempts, and a budget that pays for `x` whole expensive attempts. The best team passes more often than the expensive model exactly when `ρ < ρ*(x)`. The limit is 0 if the team loses even without overlap, and there is no limit if it wins at `ρ = 1`. For one fixed split `n` of the budget, `ρ* = (S_0(x) − ∏S_i(n_i)) / (C(n) − ∏S_i(n_i))`. | Extends a [published limit](https://arxiv.org/abs/2610.06069) for identical agents that share the outcome, not the pass chance |
-| **P3** | Price against skill | Compare one cheap model with the expensive model, with continuous budgets. On **small** budgets, the cheap model leads if `r·E[ln 1/(1−p_1)] > E[ln 1/(1−p_0)]`. On **large** budgets, it leads if `α_1 > α_0`. If the two rules disagree, the lead changes at least once. | To prove |
+| **P3** | Price against skill | Compare one cheap model with the expensive model, with continuous budgets. On **small** budgets, the cheap model leads if `r·E[ln 1/(1−p_1)] > E[ln 1/(1−p_0)]`. On **large** budgets, it leads if `α_1 > α_0`. If the two rules disagree, the lead changes at least once. | Proved |
 | **P4** | Who should work | With one stage, equal prices and `ρ = 0`, always trying the model with the highest current pass chance is optimal. For equal prices and any `ρ`, this rule gets at least `1 − 1/e` of the best pass chance. | Known results on greedy allocation |
-| **P5** | Value of diversity | With no limit on attempts, as the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. So with overlap, diversity divides the failure chance by a constant and does not give a faster rate. This depends on our overlap law: other laws with the same `ω` can give the faster rate. | To prove |
-| **P6** | What to share | Conditions for F to beat R on one stage. On **small** continuous budgets, the level with the larger `max_i E[ln 1/(1−p_i)] / (c_i + h_i)` leads. On **large** budgets, the level with the larger exponent of P5 leads. If the exponents are equal, the full constants decide, with `β`, cost and overlap. For whole attempts, compare the best splits. | To prove |
+| **P5** | Value of diversity | Take one stage, at least two models, and no limit on attempts. As the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. With overlap, the failure chance of the best team divided by that of its best single model goes to `ρ`. So diversity does not give a faster rate, and with `ρ = 0.9` the team fails only 10% less often. This depends on our overlap law: other laws with the same `ω` for a pair of models can give the faster rate. | Proved |
+| **P6** | What to share | Conditions for F to beat R on one stage. On **small** continuous budgets, the level with the larger `max_i E[ln 1/(1−p_i)] / (c_i + h_i)` leads. On **large** budgets, the level with the larger exponent of P5 leads. If the exponents are equal and both levels have `ρ > 0`, the constants decide if they differ. They depend on `β`, cost and overlap. For whole attempts, compare the best splits. | Proved |
 
 P3 is about continuous budgets. With whole attempts, a lead on small budgets can end before the budget pays for one expensive attempt. P3 replaces the simple idea that cheap models win on small budgets. The lead can go either way, and it depends on how each model behaves on hard stages.
 
@@ -85,8 +85,6 @@ P3 is about continuous budgets. With whole attempts, a lead on small budgets can
 | `ρ*` against an expensive model that is often stuck, `Beta(0.6, 0.4)` | 0.42 | 0.59 | 0.66 | 0.69 |
 
 The average pass chance does not decide who wins. How often the expensive model gets stuck does. The [one-stage model](../src/cheap_teams/one_stage.py) computes this table.
-
-Numerical checks with random parameters agree with P2 and P3. For P5 they agree at `ρ = 0`, and at `ρ = 1` the rate moves slowly toward the expected value.
 
 ## Solution methods
 
@@ -112,15 +110,17 @@ So for one stage, use the [best split](../src/cheap_teams/one_stage.py), which h
 
 ### Simple rule
 
-Divide the money left equally over the rounds left. In each round, first buy the attempt with the largest gain in pass chance per unit of money, also if it costs more than this share. Then add attempts in the same way until the share is spent. After a pass, choose the share level with the best first attempt per unit of money. With one attempt per round and equal prices, this is the rule of P4. It needs no table, so it also works for `K = 8`.
+Divide the money left equally over the rounds left. In each round, first buy the attempt with the largest gain in pass chance per unit of money, also if it costs more than this share. Then add attempts in the same way until the share is spent. After a pass, choose the share level with the best first attempt per unit of money. With one attempt per round and equal prices, this is the rule of P4. It needs no table, so it also works for `K = 8`. Its weak point is the [choice of the share level](results.md#item-7-is-exact-planning-worth-it).
 
 ### PSRL
 
-Start with a prior over the skills, the overlap and the effect of F. For each new task, draw one set of values from the posterior, plan with it, act, and update. The likelihood of the pass and fail counts needs at most a one-dimensional integral, so Metropolis–Hastings can sample the posterior.
+Start with a prior over the skills, the overlap and the effect of F. The prior is the distribution of [random teams](../src/cheap_teams/random_teams.py). For each new task, draw one team from the posterior, plan with it, act, and update. The likelihood of the pass and fail counts of a stage needs only a one-dimensional integral over `U`. So [Metropolis–Hastings](../src/cheap_teams/psrl.py) samples the posterior, with 16 chains and 40 steps after each task. A [test](../tests/test_learners.py) compares its mean with that of a large weighted sample of the prior.
 
 ### PPO
 
-One episode is a sequence of tasks with the same randomly drawn team. The input is the current state, the prices, and the pass and fail counts of each model on earlier tasks. The policy must work out from this what its team is like. PSRL uses the same distribution of teams as its prior. All methods choose from the same list of rounds.
+One episode is a sequence of 50 tasks with the same randomly drawn team. The input is the current state, the prices, and counts for each model and share level on earlier tasks: passes, failures, stages tried and stages passed. The policy must work out from this what its team is like. PSRL uses the same distribution of teams as its prior. All methods choose from the same list of rounds.
+
+[Our PPO](../src/cheap_teams/ppo.py) builds a round from small choices: one more step for a model, run the round, or a share level. It uses the same network for each model, so one policy works for every team size. The reward of each task counts alone. In our tests, a weight on later tasks made learning slower.
 
 ### Team sizes
 

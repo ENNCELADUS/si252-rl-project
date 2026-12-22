@@ -20,6 +20,7 @@ from cheap_teams.baselines import no_sharing
 from cheap_teams.fit import measured_overlap
 from cheap_teams.one_stage import Model, fail_parts, quantile
 from cheap_teams.policies import ExactPlanner
+from cheap_teams.random_teams import with_notes
 from cheap_teams.stages import Problem, SampledLevel
 
 TASKS = ("MATH", "CodeContests")
@@ -36,20 +37,10 @@ UNITS = 4  # price of an attempt at level R, in units of money
 PACK = {"MATH": 1, "CodeContests": 10}  # attempts that the planner buys together
 
 
-def with_notes(skill, gain, how):
-    """Skill at level F, with a mean pass chance that is `gain` times higher."""
-    alpha, beta = skill
-    mean = alpha / (alpha + beta)
-    mean = min(mean * gain, 0.98)
-    if how == "beta":
-        return alpha, alpha * (1 / mean - 1)
-    return beta * mean / (1 - mean), beta
-
-
 def team_fail(skills, rho, attempts):
     """Failure chance of the best split of each (not whole) number of attempts."""
     splits = (attempts[:, None, None] * SHARES).reshape(-1, 2)
-    independent, shared = fail_parts([Model(*s) for s in skills], splits)
+    independent, shared = fail_parts([Model(*map(float, s)) for s in skills], splits)
     fails = rho * shared + (1 - rho) * independent
     return fails.reshape(len(attempts), -1).min(axis=1)
 
@@ -71,7 +62,7 @@ def map_job(job):
     result = team_fail(skills, rho, BUDGETS)
     rows = []
     for gain in GAINS:
-        better = [with_notes(s, gain, how) for s in skills]
+        better = [with_notes(*s, gain, how == "alpha") for s in skills]
         for cost in COSTS:
             notes = team_fail(better, rho + joins * (1 - rho), BUDGETS / (1 + cost))
             order = order_of(result - notes)
@@ -91,7 +82,7 @@ def stage_job(job):
     task, skills, rho, (how, joins), gain, reading = job
     pack = PACK[task]
     first = level(skills, rho, UNITS, pack)
-    better = [with_notes(s, gain, how) for s in skills]
+    better = [with_notes(*s, gain, how == "alpha") for s in skills]
     notes = level(better, rho + joins * (1 - rho), UNITS + reading, pack)
     attempts = 40
     options = {

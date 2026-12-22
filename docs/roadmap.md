@@ -26,9 +26,10 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: table of realistic ranges for `α`, `β` and `ρ`, fitted together. Plot of the model against held-out attempts, for one model and for joint failures of two models.
   - Settles: **H1**.
   - Answer: H1 holds. A Beta law predicts held-out attempts best, and `ρ` is about 0.7 to 0.95, also between companies. See the [results](results.md#item-2-skills-and-overlap-on-public-data).
-- [ ] **3. Prove P1–P6.**
+- [x] **3. Prove P1–P6.**
   - Deliverable: proofs or citations, each with a numerical check.
   - Settles: When do price, diversity and sharing win?
+  - Answer: all six hold, with [proofs](proofs.md) and numerical checks. The new result is in P5: with overlap, diversity multiplies the failure chance of the best single model by only `ρ` on large budgets.
 - [x] **4. Build the simulator, the exact planner and the simple rule.**
   - Deliverable: tested code that agrees with P1–P5.
   - Settles: Is our math implemented correctly?
@@ -41,9 +42,10 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: map of the best share level.
   - Settles: **H4** in simulation.
   - Answer: H4 holds only in part. The direction depends on how the notes help, and at the measured overlap, sharing results is worth only 1.4 points on MATH. See the [results](results.md#item-6-what-should-the-team-share).
-- [ ] **7. Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model.**
+- [x] **7. Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model.**
   - Deliverable: table of gains, and the cases where planning matters.
   - Settles: **H5**, and the value of diversity.
+  - Answer: H5 holds on average for the random teams: exact planning gains 2 to 3 points over the simple rule, if the budget pays for about 10 attempts or more. Most of this is a better choice of R or F, when the notes help but cost money to read. The size depends on the effect of the notes, which item 10 must measure. Diversity is worth less than 1 point. See the [results](results.md#item-7-is-exact-planning-worth-it).
 - [ ] **8. Build PSRL and PPO for the small team.**
   - Deliverable: regret and learning curves against the exact planner.
   - Settles: **H6**.

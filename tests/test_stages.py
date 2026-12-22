@@ -13,7 +13,13 @@ from cheap_teams.one_stage import (
     fail_team,
     overlap_limit,
 )
-from cheap_teams.policies import EqualTurns, ExactPlanner, SimpleRule, StageShares
+from cheap_teams.policies import (
+    BestFew,
+    EqualTurns,
+    ExactPlanner,
+    SimpleRule,
+    StageShares,
+)
 from cheap_teams.stages import Level, Problem, State, evaluate, simulate
 
 FIRST = Level((Model(0.5, 1.0, 1), Model(0.4, 0.5, 2)), rho=0.7)
@@ -214,6 +220,12 @@ def test_stage_shares_sees_that_a_model_gets_stuck():
     assert StageShares(problem).share(1, 1, 9) == 1
 
 
+def test_stage_shares_compares_one_attempt_if_money_is_short():
+    result, notes = Level((Model(1, 3, 2),), 0), Level((Model(1, 1, 3),), 0)
+    problem = Problem((result, result, notes), 5, 20, 10)
+    assert StageShares(problem).share(1, 6, 9) == 2
+
+
 def test_simple_rule_can_buy_the_best_model_above_its_share():
     problem = one_stage([Model(0.1, 1), Model(1, 0.1, 3)], 0.5, 6, 3)
     assert SimpleRule(problem).act(State(0, 0, (0, 0), 6, 3)) == (0, 1)
@@ -263,3 +275,21 @@ def test_forbidden_round_is_rejected(attempts):
 
     with pytest.raises(ValueError):
         evaluate(Problem(LEVELS, 2, 8, 5, sizes=(0, 1, 2)), Fixed())
+
+
+def test_best_few_plans_for_the_best_models():
+    models = [
+        Model(0.1, 3),
+        Model(1, 1),
+        Model(0.1, 4),
+        Model(0.8, 1),
+        Model(0.5, 1, 2),
+    ]
+    level = Level(tuple(models), 0.7)
+    problem = Problem((level, level), 3, 9, 4, None, (0, 1, 2, 4))
+    policy = BestFew(problem)
+    assert policy.models == [1, 3, 4]
+    few = Level((models[1], models[3], models[4]), 0.7)
+    best = ExactPlanner(problem.with_levels((few, few))).value(9, 4)
+    assert evaluate(problem, policy).passed == pytest.approx(best, abs=1e-7)
+    assert best > evaluate(problem, SimpleRule(problem)).passed - 1e-9

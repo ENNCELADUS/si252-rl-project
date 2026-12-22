@@ -14,6 +14,7 @@ Read them in this order.
 |---|---|
 | [Research question](docs/research-question.md) | What do we study, what counts as a win, and what is new? |
 | [Method](docs/method.md) | What is the problem in math, and how do we solve it? |
+| [Proofs](docs/proofs.md) | Why are the results P1–P6 of the method true? |
 | [Roadmap](docs/roadmap.md) | What do we test, what work is left, and what does each item deliver? |
 | [Results](docs/results.md) | What did we find? |
 | [Project brief](docs/project-brief.md) | What does the course require? |
@@ -67,6 +68,12 @@ Compare the share levels again (item 6). This takes about 30 seconds:
 
 ```sh
 uv run --locked python scripts/share_levels.py
+```
+
+Compare the policies on random teams again (item 7). This takes about 15 minutes:
+
+```sh
+uv run --locked python scripts/compare_policies.py
 ```
 
 Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
