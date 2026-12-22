@@ -82,6 +82,12 @@ Compute the learning curves again (item 8). This takes about 25 minutes:
 uv run --locked python scripts/learning_curves.py
 ```
 
+Compute the results for teams of eight models again (item 9). This takes about 25 minutes:
+
+```sh
+uv run --locked python scripts/large_team.py
+```
+
 Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
 
 ```sh

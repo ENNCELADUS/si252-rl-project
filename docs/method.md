@@ -125,7 +125,7 @@ One episode is a sequence of 50 tasks with the same randomly drawn team. The inp
 ### Team sizes
 
 - **Small:** `K = 3`, `m = 5`. The exact planner has about 60 million states with 60 units of money, 12 rounds and at most 20 attempts per model at one stage. It needs about 30 seconds and 0.7 GB. A limit of 10 attempts is too low. In an example team it reduces the best share of stages passed from 0.49 to 0.46.
-- **Large:** `K = 8`. Exact planning is not possible. PSRL uses the simple rule in place of the planner.
+- **Large:** `K = 8`. The exact plan for all models is not possible. PSRL uses the exact plan for the three models that are best alone (`BestFew`), or the simple rule. The [results](results.md#item-9-what-works-for-a-team-of-eight) compare both.
 
 ### Link to the course
 

@@ -50,9 +50,10 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: regret and learning curves against the exact planner.
   - Settles: **H6**.
   - Answer: H6 holds in the simulator. After 40 tasks with a new team, PSRL loses 0.6 points. On the same 32 teams and task positions, PPO from nothing was worse at every tested size up to 56,000 training tasks with that team. PPO trained on random teams is better in tasks 1–10, and PSRL in tasks 11–50. On recorded MATH attempts, no difference is clear. See the [results](results.md#item-8-how-fast-can-we-learn-an-unknown-team).
-- [ ] **9. Train PPO on random teams, and go to the large team, if H5 holds.**
+- [x] **9. Train PPO on random teams, and go to the large team, if H5 holds.**
   - Deliverable: results on teams it has not seen, and for `K = 8`.
   - Settles: Which method works when exact planning does not?
+  - Answer: for 8 models that we know, the exact plan for the three that are best alone was the best of four policies. If the team is unknown, PPO trained on random teams of 8 is better in tasks 1–10, and PSRL with this plan is better in tasks 31–50. Over all 50 tasks, no difference is clear. See the [results](results.md#item-9-what-works-for-a-team-of-eight).
 - [ ] **10. Run the small test on real models.**
   - Deliverable: recorded attempts, predicted and replayed winners, actual cost.
   - Settles: **H4, H7** in reality.

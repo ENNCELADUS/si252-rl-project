@@ -143,7 +143,8 @@ def tables(scores):
 
     def lost(setting, method, training, tasks, runs=None):
         key = setting, method, training, tasks
-        return np.array([r[5] for r in scores if (*r[:3], r[4]) == key][:runs])
+        own = sorted(r for r in scores if (*r[:3], r[4]) == key)
+        return np.array([r[5] for r in own][:runs])
 
     def row(setting, method, training, tasks, runs=None):
         """Mean and interval of the points lost, and of the difference to PSRL."""

@@ -350,3 +350,53 @@ Here each stage is a random recorded problem of the public data, with the three 
 
 - **PPO with random teams is best at the start, and PSRL is best later.** Over the first 20 tasks together, PPO is better by 0.9 points (0.2–1.6). The totals are equal at about task 40. Over all 50 tasks, PSRL is better by 0.4 points, but the interval (−0.1 to 0.9) includes zero.
 - **Both learners still lose 1 to 3 points after 40 tasks.** On MATH, the simple rule with full knowledge of the team loses about 2 points less than either learner. We did not test what it costs to get this knowledge.
+
+## Item 9: what works for a team of eight?
+
+The numbers come from `scripts/large_team.py`. The rules, prices and tasks are those of [item 8](#item-8-how-fast-can-we-learn-an-unknown-team), but each team has 8 models. We use 48 new random teams. The exact plan is not possible for 8 models.
+
+### If we know the team, a plan for its best three models was the best of four policies
+
+This plan takes the three models that are best alone, and makes the exact plan for them. The other models do nothing. For smaller teams we can compare it with the exact plan for the full team: on 48 teams of 4 and 14 teams of 5 models, it loses at most 0.2 points.
+
+| Policy that knows the team | Stages passed, % | Points lost to the plan for the best three |
+|---|---|---|
+| Plan for the best three | 51.5 (42.0–60.7) |  |
+| Plan for the best one | 50.2 (40.7–59.5) | 1.3 (0.9–1.7) |
+| Simple rule | 48.5 (39.4–57.4) | 3.0 (2.0–4.1) |
+| Simple rule, stage shares | 49.7 (40.5–58.7) | 1.8 (1.3–2.3) |
+
+- The best single model is only 1.3 points behind. A task pays for about 8 attempts over 5 stages, so there is little money to try many models.
+- The simple rule was better than this plan on 3 of the 48 teams, by at most 0.8 points. So the plan is not always the optimum.
+
+### If we do not know the team, PPO is better at the start, and PSRL later
+
+We tried PSRL with two ways to plan, and PPO with two kinds of training. The table shows the points lost to the plan for the best three that knows the team:
+
+| 48 new teams, tasks | 1–10 | 11–20 | 21–30 | 31–40 | 41–50 | All 50 |
+|---|---|---|---|---|---|---|
+| PSRL, plan for the best three | 11.8 (9.6–14.2) | 6.4 (4.9–8.0) | 4.1 (3.1–5.1) | 3.3 (2.5–4.3) | 2.5 (1.8–3.4) | 5.6 (4.6–6.7) |
+| PSRL, simple rule | 11.2 (8.8–13.7) | 7.6 (5.8–9.6) | 6.3 (4.8–8.0) | 5.4 (4.1–6.8) | 5.1 (3.9–6.3) | 7.1 (5.6–8.8) |
+| PPO, trained on teams of 8 | 8.5 (6.4–10.7) | 5.4 (4.0–6.9) | 5.2 (3.9–6.7) | 5.2 (3.8–6.7) | 5.1 (3.7–6.6) | 5.9 (4.4–7.4) |
+| PPO, trained on teams of 3 | 10.2 (8.0–12.4) | 8.1 (6.0–10.6) | 6.5 (4.7–8.5) | 6.1 (4.3–8.0) | 5.8 (4.0–7.7) | 7.3 (5.5–9.3) |
+
+The next table shows how much more the other methods lose than PSRL with the plan for the best three, on the same teams:
+
+| Tasks | 1–10 | 11–20 | 21–30 | 31–40 | 41–50 | All 50 |
+|---|---|---|---|---|---|---|
+| PSRL, simple rule | −0.7 (−2.2 to +0.8) | +1.2 (−0.4 to +2.9) | +2.2 (+0.7 to +3.8) | +2.1 (+0.6 to +3.7) | +2.5 (+1.3 to +3.8) | +1.5 (+0.3 to +2.7) |
+| PPO, trained on teams of 8 | −3.4 (−5.5 to −1.4) | −1.0 (−2.8 to +0.9) | +1.2 (−0.2 to +2.6) | +1.8 (+0.4 to +3.4) | +2.5 (+1.1 to +4.1) | +0.2 (−1.1 to +1.6) |
+| PPO, trained on teams of 3 | −1.6 (−3.8 to +0.7) | +1.7 (−0.6 to +4.3) | +2.5 (+0.5 to +4.6) | +2.8 (+0.9 to +4.8) | +3.2 (+1.6 to +5.1) | +1.7 (−0.0 to +3.7) |
+
+![Teams of eight models](figures/large-team.png)
+
+- **PPO trained on teams of 8 is better in tasks 1–10. PSRL with the plan for the best three is better in tasks 31–50.** Between them, and over all 50 tasks together, no difference is clear.
+- **For PSRL, the plan matters.** With the simple rule in place of the plan for the best three, it loses 1.5 points more over all 50 tasks.
+- **PPO can play with a team size that it has not seen.** After training on teams of 3, it loses 0.7 points more in tasks 41–50 than after training on teams of 8. The interval (−1.6 to 3.0) includes zero, but it does not exclude a large difference.
+- The training sizes are not equal: 787,406 simulated tasks with teams of 3 (160 updates), and 581,201 with teams of 8 (120 updates). So the difference between the two networks is not only an effect of the team size. We trained each network once, and the intervals do not include the variation between trainings.
+
+### What this means
+
+- **For a large team with a small budget, choose the best few models and make the exact plan for them.**
+- **After 40 tasks, the best learner still loses 2.5 points to the same plan with full knowledge.** This is more than the 1.3 points that three models gain over one in the plan.
+- The new teams come from the prior that PSRL uses. We did not test teams of 8 that do not follow it. For 3 models, PSRL had [no clear lead on recorded attempts](#on-recorded-attempts-psrl-has-no-clear-lead).
