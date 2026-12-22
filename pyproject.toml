@@ -3,6 +3,10 @@ name = "cheap-teams"
 version = "0.1.0"
 description = "When can a team of cheap models beat one expensive model?"
 requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "scipy>=1.17.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

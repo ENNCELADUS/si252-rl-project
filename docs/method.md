@@ -69,14 +69,14 @@ P3 replaces the simple idea that cheap models win on small budgets. The lead can
 
 **Why P2 holds.** For a fixed split, `L` rises linearly with `ρ`, because models that share one fate fail together more often: `C(n) ≥ ∏S_i(n_i)`. The best split takes the smallest of these lines, so the failure chance of the best team never falls when `ρ` rises.
 
-**Example for P2.** The team has three cheap models with a mean pass chance of about 25% and `r = 4`. The numbers are chosen, not measured. Both expensive models pass 60% of the time on average:
+**Example for P2.** The team has three cheap models, `Beta(0.5, 1.55)`, `Beta(0.55, 1.55)` and `Beta(0.6, 1.8)`, with a mean pass chance of about 25% and `r = 4`. The numbers are chosen, not measured. Both expensive models pass 60% of the time on average:
 
 | Budget `x` | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|
 | `ρ*` against an expensive model that is rarely stuck, `Beta(1.2, 0.8)` | 0.42 | 0.36 | 0.29 | 0.23 |
 | `ρ*` against an expensive model that is often stuck, `Beta(0.6, 0.4)` | 0.42 | 0.59 | 0.66 | 0.69 |
 
-The average pass chance does not decide who wins. How often the expensive model gets stuck does.
+The average pass chance does not decide who wins. How often the expensive model gets stuck does. The [one-stage model](../src/cheap_teams/one_stage.py) computes this table.
 
 Numerical checks with random parameters agree with P2 and P3. For P5 they agree at `ρ = 0`, and at `ρ = 1` the rate moves slowly toward the expected value.
 

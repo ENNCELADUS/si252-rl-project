@@ -31,6 +31,7 @@ The project has four parts. Theory and simulation are the main work. Public data
 - [ ] **4. Build the simulator, the exact planner and the simple rule.**
   - Deliverable: tested code that agrees with P1–P5.
   - Settles: Is our math implemented correctly?
+  - Now: the [one-stage model](../src/cheap_teams/one_stage.py) computes `S`, `C`, `L`, the best split and `ρ*`, and agrees with the P2 example. Next is the planner for several stages.
 - [ ] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
   - Deliverable: maps, with the range of public data marked.
   - Settles: **H2, H3**.
