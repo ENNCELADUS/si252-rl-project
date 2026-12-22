@@ -14,6 +14,7 @@ Put mechanical rules in tools and tests. Keep history in Git or decision records
 - Store detailed records in SQLite, not in Markdown: literature notes in
   `docs/literature-review.sqlite`, experiment runs in `results/results.sqlite`.
   Create a table with the first code that writes to it. Keep conclusions in `docs/`.
+- Read papers with the Zotero MCP: `zotero_get_item_fulltext`, `zotero_read_pdf_pages`.
 - Use `data/` only for inputs, such as benchmarks and public datasets.
 - Track research status only with the check boxes in the
   [roadmap](docs/roadmap.md#work-items). Check an item only when its deliverable
@@ -36,6 +37,8 @@ Put mechanical rules in tools and tests. Keep history in Git or decision records
   the README. Replace stale text in place. Link to the source of truth.
 - Run the checks in the README. Inspect skips and review the final diff.
   State what passed, what failed and what you could not verify.
+- Let Codex (default model) review each new or changed mathematical model once: theory
+  (real cases, papers) and code correctness. Fix each finding or say why not.
 
 ## Delivery
 
