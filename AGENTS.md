@@ -17,7 +17,10 @@ Put mechanical rules in tools and tests. Keep history in Git or decision records
 - Use `data/` only for inputs, such as benchmarks and public datasets.
 - Track research status only with the check boxes in the
   [roadmap](docs/roadmap.md#work-items). Check an item only when its deliverable
-  exists. Then add one line with the answer and a link to the deliverable.
+  exists, in the same commit that adds the deliverable. Then add one line with
+  the answer and a link to the deliverable.
+- While an item is in progress or blocked, keep one `Now:` line under it.
+  Replace that line with the answer when the item is done.
 - Respect the API cost cap in the [roadmap](docs/roadmap.md#small-test-on-real-models).
   Never commit API keys.
 
