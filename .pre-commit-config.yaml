@@ -1,0 +1,19 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Fix lint and sort imports
+        language: system
+        entry: uv run --locked ruff check --fix
+        files: '\.pyi?$'
+      - id: ruff-format
+        name: Format Python
+        language: system
+        entry: uv run --locked ruff format
+        files: '\.pyi?$'
+      - id: repository-rules
+        name: Check repository rules
+        language: system
+        entry: uv run --locked python -m pytest -q tests/test_repository_rules.py
+        pass_filenames: false
+        always_run: true
