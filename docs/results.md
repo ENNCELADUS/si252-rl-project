@@ -291,3 +291,62 @@ So the real test (item 10) must measure the gain of the notes and their reading 
 The best single model with an exact plan loses only 0.2 to 0.8 points to the full team, on average over the 100 teams. Diversity helps most for teams with a mean `α` of 0.1 to 0.4 (1.1 points). With the measured overlap, a good plan for the best model is almost as good as a good plan for the full team. This agrees with [P5](proofs.md#p5-value-of-diversity): on large budgets, the team fails only `1 − ρ` less often.
 
 A team that takes equal turns is the worst choice, because it spends money on weak models.
+
+## Item 8: how fast can we learn an unknown team?
+
+The numbers come from `scripts/learning_curves.py`. The teams are new random teams, as in [item 7](#item-7-is-exact-planning-worth-it). A task has 5 stages, 5 rounds and a budget of 24, which is about 8 attempts. The learner knows the prices and the reading cost. It must learn the skills, the overlap and the effect of F from the passes and failures. The tables show the points lost to the exact planner that knows the team, with 95% intervals over the teams. The differences compare the same teams.
+
+### On a new team, PPO is better in the first 10 tasks, and then PSRL is better
+
+| 96 new teams, tasks | 1–10 | 11–20 | 21–30 | 31–40 | 41–50 |
+|---|---|---|---|---|---|
+| PSRL | 6.5 (5.0–8.1) | 2.4 (1.9–2.8) | 1.8 (1.4–2.3) | 1.5 (1.2–1.8) | 1.2 (0.9–1.5) |
+| PPO, trained on 776,000 simulated tasks with random teams | 4.1 (3.3–5.1) | 3.0 (2.3–3.7) | 2.6 (2.0–3.2) | 2.7 (2.0–3.4) | 2.8 (2.1–3.5) |
+| Simple rule that knows the team | 2.4 (1.6–3.2) | 2.4 (1.6–3.2) | 2.4 (1.6–3.2) | 2.4 (1.6–3.2) | 2.4 (1.6–3.2) |
+| PPO minus PSRL | −2.3 (−3.7 to −1.2) | +0.6 (+0.1 to +1.2) | +0.8 (+0.2 to +1.4) | +1.2 (+0.6 to +1.9) | +1.6 (+1.0 to +2.3) |
+
+- **PPO is better at the start.** Its training covers many teams, so it plays well on average for an unknown team. PSRL plans for one random team from its posterior, and in the first tasks this team is often wrong.
+- **PSRL continues to learn.** The loss of PPO does not fall after tasks 21–30. From tasks 21–30, PSRL also loses less on average than the simple rule that knows the team.
+- More training on random teams helps little at the end: PPO loses 3.1 points over all 50 tasks after 396,078 simulated tasks, and 3.0 after 775,703. The table uses the last one.
+
+![Learning curves](figures/learning.png)
+
+### H6 holds: PSRL needs far fewer tasks with the new team
+
+We also trained PPO from nothing on one new team, for 32 of the teams. Then we scored each method on the same teams and at the same task positions, 41–50. The number of training tasks is the mean over the teams.
+
+| Method | Training tasks with the new team, before task 1 | Points lost in tasks 41–50 | Difference to PSRL |
+|---|---|---|---|
+| PSRL | 0 | 0.6 (0.4–0.9) | |
+| PPO from nothing | 773 | 4.5 (2.9–6.4) | +3.9 (+2.4 to +5.8) |
+| PPO from nothing | 3,821 | 3.4 (2.1–5.1) | +2.8 (+1.5 to +4.3) |
+| PPO from nothing | 14,461 | 2.8 (1.7–4.0) | +2.2 (+1.2 to +3.4) |
+| PPO from nothing | 55,937 | 1.6 (1.0–2.4) | +1.0 (+0.4 to +1.8) |
+| PPO from nothing | 110,222 | 0.8 (0.4–1.4) | +0.2 (−0.3 to +0.8) |
+| PPO, trained on random teams | 0 | 1.2 (0.5–2.1) | +0.6 (−0.0 to +1.4) |
+
+- **PSRL loses 0.6 points in this window, after only 40 tasks with the team and no training.**
+- **PPO from nothing was worse than PSRL at every tested size up to 55,937 training tasks.** The first tested size with a loss below 1 point in this window is 110,222.
+- The curve of PPO is not smooth. In other windows it crosses 1 point earlier, or not in the tested range: with 55,937 training tasks it loses 0.9 points in tasks 11–20 and 31–40. PSRL first gets below 1 point in tasks 31–40. So we give no exact number of tasks that PPO needs.
+- PPO with random teams needs no training with the new team, but 775,703 simulated tasks before. PSRL needs no training, but it plans again for each task. This takes about one second.
+
+### On recorded attempts, PSRL has no clear lead
+
+Here each stage is a random recorded problem of the public data, with the three cheap models. We made 32 runs for each benchmark, and the intervals are over these runs. The notes change nothing, but one attempt with F costs 4 units in place of 3. The learners know the cost, but not that the notes are useless.
+
+| MATH, tasks | 1–10 | 11–20 | 21–30 | 31–40 | 41–50 |
+|---|---|---|---|---|---|
+| PSRL | 3.7 (3.3–4.2) | 3.1 (2.6–3.6) | 2.7 (2.3–3.1) | 2.4 (2.0–2.9) | 2.3 (1.8–2.7) |
+| PPO, trained on 776,000 simulated tasks with random teams | 3.6 (3.3–4.0) | 3.0 (2.5–3.6) | 2.7 (2.2–3.2) | 2.6 (2.2–3.1) | 2.5 (2.0–3.0) |
+| Simple rule that knows the team | 0.1 (0.1–0.1) | 0.1 (0.1–0.1) | 0.1 (0.1–0.1) | 0.1 (0.1–0.1) | 0.1 (0.1–0.1) |
+| PPO minus PSRL | −0.1 (−0.7 to +0.5) | −0.1 (−0.8 to +0.7) | −0.0 (−0.7 to +0.8) | +0.2 (−0.5 to +1.0) | +0.2 (−0.5 to +1.0) |
+
+- On MATH, the losses of the two learners are close, and no difference is clear with 32 runs.
+- On CodeContests, PSRL loses 0.1 points and PPO 0.05 points less. All losses are small, because 8 attempts pass almost no stage.
+- These data differ from the random teams in many ways: skills, prices, useless notes, and pass chances that do not follow our law. So we cannot say which of them removes the lead of PSRL.
+- The simple rule that knows the team is almost optimal here, because F never helps. This agrees with item 7.
+
+### What this means
+
+- **PPO with random teams is best at the start, and PSRL is best later.** Over the first 20 tasks together, PPO is better by 0.9 points (0.2–1.6). The totals are equal at about task 40. Over all 50 tasks, PSRL is better by 0.4 points, but the interval (−0.1 to 0.9) includes zero.
+- **Both learners still lose 1 to 3 points after 40 tasks.** On MATH, the simple rule with full knowledge of the team loses about 2 points less than either learner. We did not test what it costs to get this knowledge.

@@ -76,6 +76,12 @@ Compare the policies on random teams again (item 7). This takes about 15 minutes
 uv run --locked python scripts/compare_policies.py
 ```
 
+Compute the learning curves again (item 8). This takes about 25 minutes:
+
+```sh
+uv run --locked python scripts/learning_curves.py
+```
+
 Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
 
 ```sh

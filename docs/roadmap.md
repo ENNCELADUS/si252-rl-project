@@ -46,9 +46,10 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: table of gains, and the cases where planning matters.
   - Settles: **H5**, and the value of diversity.
   - Answer: H5 holds on average for the random teams: exact planning gains 2 to 3 points over the simple rule, if the budget pays for about 10 attempts or more. Most of this is a better choice of R or F, when the notes help but cost money to read. The size depends on the effect of the notes, which item 10 must measure. Diversity is worth less than 1 point. See the [results](results.md#item-7-is-exact-planning-worth-it).
-- [ ] **8. Build PSRL and PPO for the small team.**
+- [x] **8. Build PSRL and PPO for the small team.**
   - Deliverable: regret and learning curves against the exact planner.
   - Settles: **H6**.
+  - Answer: H6 holds in the simulator. After 40 tasks with a new team, PSRL loses 0.6 points. On the same 32 teams and task positions, PPO from nothing was worse at every tested size up to 56,000 training tasks with that team. PPO trained on random teams is better in tasks 1–10, and PSRL in tasks 11–50. On recorded MATH attempts, no difference is clear. See the [results](results.md#item-8-how-fast-can-we-learn-an-unknown-team).
 - [ ] **9. Train PPO on random teams, and go to the large team, if H5 holds.**
   - Deliverable: results on teams it has not seen, and for `K = 8`.
   - Settles: Which method works when exact planning does not?
