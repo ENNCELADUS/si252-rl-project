@@ -1,0 +1,107 @@
+# Method
+
+The problem in math, the results that we expect to prove (P1–P6), and how we solve it.
+
+## Task and models
+
+A task has `m` stages in a fixed order. A scorer says if an attempt passes the current stage. The team has `K` cheap models. The opponent is one expensive model, with index 0.
+
+| Symbol | Meaning |
+|---|---|
+| `p_i` | Chance that one attempt of model `i` passes the current stage. Hidden, and different from stage to stage. |
+| `α_i, β_i` | Skill of model `i`: `p_i` follows a `Beta(α_i, β_i)` distribution over stages |
+| `ρ` | Overlap: how much the models find the same stages hard |
+| `c_i` | Money for one attempt |
+| `h_i` | Extra money per attempt for model `i` to read what was shared |
+| `r` | Price ratio: cost of one expensive attempt divided by one cheap attempt |
+| `B`, `T` | Limits on money and on rounds |
+
+**An attempt** is a new call that sees the task, the best solution that passed the last stage, and what was shared. It does not see failed attempts. Attempts are independent, given `p_i`.
+
+**Pass chances.** Each model draws a new `p_i` at each stage. A model is "stuck" when its `p_i` is close to 0. A small `α_i` means that this happens often. The simpler model, in which a model is either able or never able, is a special case for checks.
+
+**Overlap.** At each stage, with chance `ρ` one number `U`, drawn uniformly from 0 to 1, sets how easy the stage is for **every** model: `p_i` is the `U`-quantile of `Beta(α_i, β_i)`. With chance `1 − ρ` each model draws its `p_i` independently. The value of `ρ` does not change the skill of any model.
+
+**Limits.** All systems have the same `B` and `T`. A limit for each model is an extra bound on its number of attempts.
+
+## Decisions
+
+1. **Who works.** In each round, choose the number of parallel attempts `n_i` for each model. Money adds up over attempts. A round counts as one unit of time.
+2. **What to share.** When a stage passes, choose one level for the next stage:
+   - **R, result only:** the best solution and its score.
+   - **F, result and reasoning:** also the notes of the model that passed.
+3. **Stop** at any time.
+
+Each level has its own skill, overlap and reading cost. We expect F to raise pass chances, overlap and reading cost. At stage 1 there is nothing to read, so `h_i = 0` and the other values are those of level R. A team that shares nothing is a baseline and not an action.
+
+## State and planning equation
+
+The state is `(s, f, σ, b, t)`: stage, failures of each model at this stage, share level, money left, rounds left.
+
+The chance that all attempts in `f` fail is
+
+$$L_\sigma(f) = \rho_\sigma\, C_\sigma(f) + (1-\rho_\sigma)\prod_i S_{i,\sigma}(f_i),$$
+
+$$S_i(n)=\mathbb{E}\big[(1-p_i)^{n}\big]=\frac{\mathrm{B}(\alpha_i,\beta_i+n)}{\mathrm{B}(\alpha_i,\beta_i)},\qquad C(f)=\int_0^1\prod_i\big(1-p_i(u)\big)^{f_i}\,du.$$
+
+Here `S_i(n)` is the chance that `n` attempts of model `i` alone all fail, and `C(f)` is the same chance for the team when all models share one fate. After failures `f`, a round `n` passes the stage with chance `1 − L(f+n)/L(f)`. So the failure counts hold everything that we need to know about how hard the stage is, and the hidden-state problem becomes an ordinary MDP:
+
+$$V(s,f,\sigma,b,t)=\max\Big\{0,\ \max_n\Big[\Big(1-\tfrac{L_\sigma(f+n)}{L_\sigma(f)}\Big)\max_{\sigma'}\big(\tfrac1m+V(s{+}1,0,\sigma',b',t{-}1)\big)+\tfrac{L_\sigma(f+n)}{L_\sigma(f)}V(s,f{+}n,\sigma,b',t{-}1)-\lambda\,\mathrm{cost}(n,\sigma)\Big]\Big\}$$
+
+Here `b' = b − cost(n, σ)`, `cost(n, σ) = Σ n_i (c_i + h_{i,σ})` with `h = 0` at stage 1, and `V = 0` after stage `m`. Each passed stage gives a reward of `1/m`, so with `λ = 0` the policy maximizes the expected share of stages passed within the limits. A positive `λ` gives policies that also save money.
+
+**The expensive model uses the same planner** with `K = 1`. It keeps its results and its reasoning, retries, and can run attempts in parallel.
+
+## Results to prove
+
+"Known" results are cited, with a short argument for our case. The effort goes into P2, P3, P5 and P6.
+
+| # | Result | Statement | Status |
+|---|---|---|---|
+| **P1** | Value of sharing | If reading is free, pass chances do not change, and attempts are made one at a time, then sharing passes at least as many stages as no sharing at **every** budget. | Special case of a known redundancy principle, extended to every budget |
+| **P2** | Overlap limit | Take one stage and a budget that pays for `x` expensive attempts. The best team passes more often than the expensive model exactly when `ρ < ρ*(x)`. The limit is 0 if the team loses even without overlap, and there is no limit if it wins at `ρ = 1`. For one fixed split `n` of the budget, `ρ* = (S_0(x) − ∏S_i(n_i)) / (C(n) − ∏S_i(n_i))`. | Extends a published limit for identical agents |
+| **P3** | Price against skill | Compare one cheap model with the expensive model, with continuous budgets. On **small** budgets, the cheap model leads if `r·E[ln 1/(1−p_1)] > E[ln 1/(1−p_0)]`. On **large** budgets, it leads if `α_1 > α_0`. If the two rules disagree, the lead changes at least once. | To prove |
+| **P4** | Who should work | With one stage, equal prices and `ρ = 0`, always trying the model with the highest current pass chance is optimal. For equal prices and any `ρ`, this rule gets at least `1 − 1/e` of the best pass chance. | Known results on greedy allocation |
+| **P5** | Value of diversity | As the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. So with overlap, diversity gives a constant gain and not a faster rate. | To prove |
+| **P6** | What to share | Conditions for F to beat R on one stage: on small budgets by pass rate per unit of money, and on large budgets first by `α` and then by overlap. | To prove |
+
+P3 replaces the simple idea that cheap models win on small budgets. The lead can go either way, and it depends on how each model behaves on hard stages.
+
+**Why P2 holds.** For a fixed split, `L` rises linearly with `ρ`, because models that share one fate fail together more often: `C(n) ≥ ∏S_i(n_i)`. The best split takes the smallest of these lines, so the failure chance of the best team never falls when `ρ` rises.
+
+**Example for P2.** The team has three cheap models with a mean pass chance of about 25% and `r = 4`. The numbers are chosen, not measured. Both expensive models pass 60% of the time on average:
+
+| Budget `x` | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|
+| `ρ*` against an expensive model that is rarely stuck, `Beta(1.2, 0.8)` | 0.42 | 0.36 | 0.29 | 0.23 |
+| `ρ*` against an expensive model that is often stuck, `Beta(0.6, 0.4)` | 0.42 | 0.59 | 0.66 | 0.69 |
+
+The average pass chance does not decide who wins. How often the expensive model gets stuck does.
+
+Numerical checks with random parameters agree with P2 and P3. For P5 they agree at `ρ = 0`, and at `ρ = 1` the rate moves slowly toward the expected value.
+
+## Solution methods
+
+| Approach | Strength | Weakness | Role |
+|---|---|---|---|
+| **Exact planning** | True optimum, exact win/lose map | Needs known skills. Works only for small teams. | Reference |
+| **Simple rule:** most pass chance per unit of money | Fast, no training | Ignores later stages | Baseline that the other methods must beat |
+| **PSRL** (posterior sampling RL) | Learns from few tasks. Easy to inspect. | Needs our model to be roughly right | Learns an unknown team |
+| **PPO** (deep RL) | Works for large teams. Can learn to adapt to a new team. | Needs many episodes | Learns an unknown team, simulator only |
+
+### PSRL
+
+Start with a prior over the skills, the overlap and the effect of F. For each new task, draw one set of values from the posterior, plan with it, act, and update. The likelihood of the pass and fail counts needs at most a one-dimensional integral, so Metropolis–Hastings can sample the posterior.
+
+### PPO
+
+One episode is a sequence of tasks with the same randomly drawn team. The input is the current state, the prices, and the pass and fail counts of each model on earlier tasks. The policy must work out from this what its team is like. PSRL uses the same distribution of teams as its prior. All methods choose from the same list of rounds.
+
+### Team sizes
+
+- **Small:** `K = 3`, `m = 5`. The exact planner has about 10 million states with 60 money steps, 12 rounds and at most 10 failures per model.
+- **Large:** `K = 8`. Exact planning is not possible. PSRL uses the simple rule in place of the planner.
+
+### Link to the course
+
+Bayes' rule and the Beta distribution (L1), MCMC (L2), hidden states (L4), Thompson sampling and regret (L5), MDPs and value iteration (L6), PPO and model-based RL (L7).

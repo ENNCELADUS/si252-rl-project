@@ -1,0 +1,70 @@
+# Roadmap
+
+What we test, and the work to do with its deliverables. Symbols and P1–P6 are defined in the [method](method.md).
+
+The project has four parts. Theory and simulation are the main work. Public data gives realistic values. A small test on real models checks the predictions, with a hard cap of **$100** in API cost.
+
+## Assumptions to test
+
+| # | Assumption | Evidence that supports it | If it is false |
+|---|---|---|---|
+| **H1** | Pass chances vary widely between problems, as in a Beta distribution. | On public data, the Beta model predicts held-out attempts better than one constant pass chance and better than "able or never able" | Use the better model in the simulator |
+| **H2** | With realistic overlap, there are budgets where the team wins. | The win/lose map has a team region at the overlap measured in public data | The answer is that price and overlap make the team lose. We show how far it is from a win. |
+| **H3** | How often a model gets stuck decides who wins on large budgets, not its average pass chance. | The map and P3 agree | We report what decides it |
+| **H4** | The best share level changes with the budget. The direction is open. | The planner changes its choice between R and F as the budget grows, and the real test shows a change | One level is always better, and we report which |
+| **H5** | Smart planning beats the simple rule by at least 1 percentage point of stages passed. | Simulation over many random teams | We recommend the simple rule, and PPO stays a small comparison |
+| **H6** | PSRL needs fewer tasks than PPO to come near the exact planner. | Learning curves, with simulator episodes and new tasks reported separately | We report the better learner |
+| **H7** | The fitted model predicts who wins on problems that it has not seen. | Predicted winners match the replayed winners in the real test | We report where the model is wrong |
+
+## Work items
+
+| # | Work | Deliverable | Settles |
+|---|---|---|---|
+| **1** | Review the literature | [Literature review](literature-review.md) and the gap. **Done.** | Is the question new? |
+| **2** | Fit pass chances and overlap on public data | Table of realistic ranges for `α`, `β` and `ρ`. Plot of the model against held-out attempts. | **H1** |
+| **3** | Prove P1–P6 | Proofs or citations, each with a numerical check | When do price, diversity and sharing win? |
+| **4** | Build the simulator, the exact planner and the simple rule | Tested code that agrees with P1–P5 | Is our math implemented correctly? |
+| **5** | Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2 | Maps, with the range of public data marked | **H2, H3** |
+| **6** | Compare no sharing, R, F and the planner's choice over budgets | Map of the best share level | **H4** in simulation |
+| **7** | Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model | Table of gains, and the cases where planning matters | **H5**, and the value of diversity |
+| **8** | Build PSRL and PPO for the small team | Regret and learning curves against the exact planner | **H6** |
+| **9** | Train PPO on random teams, and go to the large team, if H5 holds | Results on teams it has not seen, and for `K = 8` | Which method works when exact planning does not? |
+| **10** | Run the small test on real models | Recorded attempts, predicted and replayed winners, actual cost | **H4, H7** in reality |
+| **11** | Write up | Report, 10–20 slides, clean code that reproduces every figure | The answer to the research question |
+
+**Order.** Items 2, 3 and 4 can run in parallel. Items 5 to 8 need item 4, and use the ranges of item 2. Item 9 needs items 7 and 8. Item 10 needs items 2 and 4. The project is complete without items 9 and 10.
+
+## Simulation
+
+- **Baselines in every comparison:** the expensive model with retries, the best single cheap model, a team of copies of one cheap model, equal turns, and no sharing. The best single model and the team of copies show if *diversity* is the reason for a win.
+- **Measures:** share of stages passed, share of finished tasks, money, and rounds. Report 95% intervals over simulated tasks and random teams.
+- **Wrong-model test:** repeat the main maps when some tasks are harder than others at every stage, and when models are able or never able. Report which conclusions change.
+
+## Public data
+
+- **Pass chances:** [repeated samples](https://huggingface.co/datasets/ScalingIntelligence/monkey_business) with up to 10,000 attempts per problem.
+- **Overlap:** [results of many models](https://github.com/SWE-bench/experiments/tree/main/evaluation/verified) on the same coding problems. The review found an overlap of about 0.6 to 0.76 between companies. Item 2 repeats this calculation.
+
+## Small test on real models
+
+**Record once, replay many times.** We record independent attempts from fixed starting points. Then we compare every policy and budget by drawing from the recorded attempts, with no new API calls.
+
+| Choice | Value |
+|---|---|
+| Expensive model | Claude Fable 5.2 |
+| Cheap models | Claude Haiku 5.5, Claude Sonnet 5.6. Add one from another company if the cap allows it. |
+| Problems | 10 generated scheduling and routing problems with unusual rules, so that models cannot recall answers |
+| Starting points | 4 stages for each problem, 40 in total. One earlier cheap run gives the starting solutions and the notes for level F. |
+| Stages | Share of the gap closed between a simple rule and a strong solver. Set the levels from the first test calls. |
+| Attempts per starting point | Fable 10 at level R. Sonnet 10 at each level. Haiku 80 at each level, because it is about 80 times cheaper than Fable. |
+
+**Attempts.** An attempt is a program that the model writes. We run it with a time limit, check the solution and score it.
+
+**Test of the prediction.** Fit the model on half of the problems. Write down the predicted winner at each budget and share level. Then replay the other half, and compare. Swap the halves and repeat. Overlap is measured with 40 starting points only, so its interval will be wide.
+
+**What the test cannot show.** A replay starts from fixed solutions and not from the team's own progress. It checks the predictions of the model at each stage, and it is not a full live competition. Time is counted in rounds.
+
+**Cost.** About $109 at normal prices, and about $55 with the Batch API. This assumes 5K input and 3K output tokens per attempt, with thinking included. Rules for the cap:
+1. Make about 5 test calls per model, and calculate the real price per attempt.
+2. If the plan would cost more than $100, reduce the number of problems first.
+3. Stop at $100 of billed cost, and report what was recorded.
