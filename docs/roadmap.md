@@ -29,10 +29,10 @@ The project has four parts. Theory and simulation are the main work. Public data
 - [ ] **3. Prove P1–P6.**
   - Deliverable: proofs or citations, each with a numerical check.
   - Settles: When do price, diversity and sharing win?
-- [ ] **4. Build the simulator, the exact planner and the simple rule.**
+- [x] **4. Build the simulator, the exact planner and the simple rule.**
   - Deliverable: tested code that agrees with P1–P5.
   - Settles: Is our math implemented correctly?
-  - Now: the [one-stage model](../src/cheap_teams/one_stage.py) computes `S`, `C`, `L`, the best split and `ρ*`, and agrees with the P2 example. Codex reviewed it. Next is the planner for several stages.
+  - Answer: yes. The [planner and the simple rule](../src/cheap_teams/policies.py) agree with a direct search, with simulated tasks and with P1–P5 in the [tests](../tests/test_stages.py). Limits on attempts [can change who wins](method.md#exact-planner), so the maps must check them.
 - [ ] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
   - Deliverable: maps, with the range of public data marked.
   - Settles: **H2, H3**.

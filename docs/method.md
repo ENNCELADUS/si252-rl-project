@@ -71,7 +71,7 @@ Here `b' = b − cost(n, σ)`, `cost(n, σ) = Σ n_i (c_i + h_{i,σ})` with `h =
 | **P5** | Value of diversity | With no limit on attempts, as the budget grows, the failure chance of the team falls like `budget^(−Σα_i)` if `ρ = 0`, but only like `budget^(−max α_i)` for **any** `ρ > 0`. So with overlap, diversity divides the failure chance by a constant and does not give a faster rate. This depends on our overlap law: other laws with the same `ω` can give the faster rate. | To prove |
 | **P6** | What to share | Conditions for F to beat R on one stage. On **small** continuous budgets, the level with the larger `max_i E[ln 1/(1−p_i)] / (c_i + h_i)` leads. On **large** budgets, the level with the larger exponent of P5 leads. If the exponents are equal, the full constants decide, with `β`, cost and overlap. For whole attempts, compare the best splits. | To prove |
 
-P3 replaces the simple idea that cheap models win on small budgets. The lead can go either way, and it depends on how each model behaves on hard stages.
+P3 is about continuous budgets. With whole attempts, a lead on small budgets can end before the budget pays for one expensive attempt. P3 replaces the simple idea that cheap models win on small budgets. The lead can go either way, and it depends on how each model behaves on hard stages.
 
 **Why P2 holds.** For a fixed split, `L` rises linearly with `ρ`, because models that share one fate fail together more often: `C(n) ≥ ∏S_i(n_i)`. The best split takes the smallest of these lines, so the failure chance of the best team never falls when `ρ` rises. `ρ*(x)` is the largest limit over all splits. A split that uses one model has `C(n) = ∏S_i(n_i)`, so its line is flat and it wins for every `ρ` or for none.
 
@@ -93,9 +93,26 @@ Numerical checks with random parameters agree with P2 and P3. For P5 they agree 
 | Approach | Strength | Weakness | Role |
 |---|---|---|---|
 | **Exact planning** | True optimum, exact win/lose map | Needs known skills. Works only for small teams. | Reference |
-| **Simple rule:** most pass chance per unit of money | Fast, no training | Ignores later stages | Baseline that the other methods must beat |
+| [**Simple rule**](#simple-rule): most pass chance per unit of money | Fast, no training | Ignores later stages | Baseline that the other methods must beat |
 | **PSRL** (posterior sampling RL) | Learns from few tasks. Easy to inspect. | Needs our model to be roughly right | Learns an unknown team |
 | **PPO** (deep RL) | Works for large teams. Can learn to adapt to a new team. | Needs many episodes | Learns an unknown team, simulator only |
+
+### Exact planner
+
+[The planner](../src/cheap_teams/policies.py) solves the equation above backwards over the rounds. Money is a whole number of units. One run gives the best result for every smaller budget and number of rounds. [Any policy](../src/cheap_teams/stages.py) that depends only on the state gets an exact expected score, without sampling. A simulator that draws the hidden pass chances checks these scores.
+
+**Ties.** If two policies pass the same share of stages, the planner takes the one with less expected money, and then the one with fewer expected rounds.
+
+**List of rounds and limit on attempts.** To save time, the planner can use only the round sizes 0, 1, 2, 4, 8 and 16, and at most 20 attempts per model at one stage. With 6 or more rounds, the list lost less than 0.001 in two example teams. But both limits can change who wins:
+
+- With one round and a budget of 15 attempts, the list reduces the pass chance of two equal cheap models from 39% to 36%.
+- With one round and a budget of 80 attempts, the limit reduces it from 57% to 50%, and that of one cheap model from 54% to 40%.
+
+So for one stage, use the [best split](../src/cheap_teams/one_stage.py), which has no limits. For several stages, repeat the run with higher limits, and report a winner only if it stays the same.
+
+### Simple rule
+
+Divide the money left equally over the rounds left. In each round, first buy the attempt with the largest gain in pass chance per unit of money, also if it costs more than this share. Then add attempts in the same way until the share is spent. After a pass, choose the share level with the best first attempt per unit of money. With one attempt per round and equal prices, this is the rule of P4. It needs no table, so it also works for `K = 8`.
 
 ### PSRL
 
@@ -107,7 +124,7 @@ One episode is a sequence of tasks with the same randomly drawn team. The input 
 
 ### Team sizes
 
-- **Small:** `K = 3`, `m = 5`. The exact planner has about 10 million states with 60 money steps, 12 rounds and at most 10 failures per model.
+- **Small:** `K = 3`, `m = 5`. The exact planner has about 60 million states with 60 units of money, 12 rounds and at most 20 attempts per model at one stage. It needs about 30 seconds and 0.7 GB. A limit of 10 attempts is too low. In an example team it reduces the best share of stages passed from 0.49 to 0.46.
 - **Large:** `K = 8`. Exact planning is not possible. PSRL uses the simple rule in place of the planner.
 
 ### Link to the course

@@ -66,7 +66,7 @@ def quantile(alpha: float, beta: float, u: np.ndarray) -> np.ndarray:
     return np.where(tail < 1e-12, tail, betaincinv(alpha, beta, u))
 
 
-def _fail_parts(models: Sequence[Model], splits) -> tuple[np.ndarray, np.ndarray]:
+def fail_parts(models: Sequence[Model], splits) -> tuple[np.ndarray, np.ndarray]:
     """Failure chance of each split without overlap and with full overlap (`C`)."""
     splits = np.asarray(splits, dtype=float)
     if splits.shape[1:] != (len(models),):
@@ -88,7 +88,7 @@ def _fail_parts(models: Sequence[Model], splits) -> tuple[np.ndarray, np.ndarray
 def fail_team(models: Sequence[Model], attempts: Sequence[float], rho: float) -> float:
     """`L(f)`: chance that all attempts of the team fail. `rho = 1` gives `C(f)`."""
     _check_overlap(rho)
-    independent, shared = _fail_parts(models, [attempts])
+    independent, shared = fail_parts(models, [attempts])
     return float(rho * shared[0] + (1 - rho) * independent[0])
 
 
@@ -98,7 +98,7 @@ def best_split(
     """Attempts per model with the highest pass chance in `budget`, and that chance."""
     _check_overlap(rho)
     splits = _full_splits(models, budget)
-    independent, shared = _fail_parts(models, splits)
+    independent, shared = fail_parts(models, splits)
     fail = rho * shared + (1 - rho) * independent
     best = int(np.argmin(fail))
     return tuple(int(n) for n in splits[best]), float(1 - fail[best])
@@ -113,7 +113,7 @@ def overlap_limit(models: Sequence[Model], expensive: Model, x: int) -> float:
     if not (math.isfinite(x) and x >= 0 and x == int(x)):
         raise ValueError(f"x must be a whole number of attempts, got {x}")
     target = fail_alone(expensive, x)
-    independent, shared = _fail_parts(models, _full_splits(models, x * expensive.cost))
+    independent, shared = fail_parts(models, _full_splits(models, x * expensive.cost))
     tie = _TOLERANCE * target
     if np.any(shared < target - tie):
         return math.inf
