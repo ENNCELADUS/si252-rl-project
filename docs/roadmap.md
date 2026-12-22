@@ -33,12 +33,14 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: tested code that agrees with P1–P5.
   - Settles: Is our math implemented correctly?
   - Answer: yes. The [planner and the simple rule](../src/cheap_teams/policies.py) agree with a direct search, with simulated tasks and with P1–P5 in the [tests](../tests/test_stages.py). Limits on attempts [can change who wins](method.md#exact-planner), so the maps must check them.
-- [ ] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
+- [x] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
   - Deliverable: maps, with the range of public data marked.
   - Settles: **H2, H3**.
-- [ ] **6. Compare no sharing, R, F and the planner's choice over budgets.**
+  - Answer: H2 and H3 hold. The team wins if one expensive attempt costs more than about 4 to 5 cheap ones on MATH, and about 15 to 40 on CodeContests. Under the Beta law, `α` decides on large budgets. See the [results](results.md#item-5-when-does-the-cheap-side-win).
+- [x] **6. Compare no sharing, R, F and the planner's choice over budgets.**
   - Deliverable: map of the best share level.
   - Settles: **H4** in simulation.
+  - Answer: H4 holds only in part. The direction depends on how the notes help, and at the measured overlap, sharing results is worth only 1.4 points on MATH. See the [results](results.md#item-6-what-should-the-team-share).
 - [ ] **7. Compare the exact planner with the simple rule, equal turns, the best single model, and a team of copies of one model.**
   - Deliverable: table of gains, and the cases where planning matters.
   - Settles: **H5**, and the value of diversity.

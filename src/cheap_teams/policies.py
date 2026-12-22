@@ -1,4 +1,4 @@
-"""Policies for the task in stages.py: the exact planner and the simple rule."""
+"""Policies for the task in stages.py: exact planner, simple rule and equal turns."""
 
 import itertools
 
@@ -116,25 +116,33 @@ class SimpleRule:
 
     def _best(self, state, attempts, money):
         """Gain per unit of money and the round with the best extra attempt."""
-        problem, options = self.problem, []
-        chance = problem.pass_chance(state, attempts)
-        for i, model in enumerate(problem.levels[state.level].models):
-            n = next((k for k in problem.choices[i] if k > attempts[i]), None)
-            if n is None:
-                continue
-            more = (*attempts[:i], n, *attempts[i + 1 :])
-            cost = (n - attempts[i]) * model.cost
-            if cost <= money and problem.allows(state, more):
-                gain = problem.pass_chance(state, more) - chance
-                options.append((gain / cost, more))
-        return max(options, key=lambda option: option[0], default=(0.0, None))
+        prices = self.problem.levels[state.level].costs
+        steps = [
+            self._step(state, attempts, i, money, price)
+            for i, price in enumerate(prices)
+        ]
+        steps = [step for step in steps if step is not None]
+        return max(steps, key=lambda step: step[0], default=(0.0, None))
+
+    def _step(self, state, attempts, i, money, price):
+        """Gain per unit of money and the round with more attempts of model i."""
+        problem = self.problem
+        n = next((k for k in problem.choices[i] if k > attempts[i]), None)
+        if n is None:
+            return None
+        more = (*attempts[:i], n, *attempts[i + 1 :])
+        cost = (n - attempts[i]) * price
+        if cost > money or not problem.allows(state, more):
+            return None
+        chance = problem.pass_chance(state, more) - problem.pass_chance(state, attempts)
+        return chance / cost, more
 
     def act(self, state: State):
         problem = self.problem
         level = problem.levels[state.level]
         least = problem.price * problem.stages  # one stage is worth 1 / stages
         share = state.money / state.rounds
-        nothing = (0,) * len(level.models)
+        nothing = (0,) * len(level.costs)
         rate, chosen = self._best(state, nothing, state.money)
         if chosen is None or rate <= least:
             return None
@@ -147,7 +155,44 @@ class SimpleRule:
     def share(self, passed: int, money: int, rounds: int) -> int:
         nothing = (0,) * len(self.problem.limits)
         rates = [
-            self._best(State(passed, i, nothing, money, rounds), nothing, money)[0]
+            SimpleRule._best(
+                self, State(passed, i, nothing, money, rounds), nothing, money
+            )[0]
             for i in range(1, len(self.problem.levels))
         ]
         return 1 + int(np.argmax(rates))
+
+
+class StageShares(SimpleRule):
+    """The simple rule, but the share level is chosen for the money of a full stage.
+
+    It divides the money left equally over the stages left, and takes the level at which
+    this money gives the most pass chance.
+    """
+
+    def share(self, passed: int, money: int, rounds: int) -> int:
+        problem = self.problem
+        nothing = (0,) * len(problem.limits)
+        chances = []
+        for i, level in enumerate(problem.levels[1:], 1):
+            state = State(passed, i, nothing, money, rounds)
+            left = max(money // (problem.stages - passed), min(level.costs))
+            chosen = nothing
+            while more := self._best(state, chosen, left - level.cost(chosen))[1]:
+                chosen = more
+            chances.append(problem.pass_chance(state, chosen))
+        return 1 + int(np.argmax(chances))
+
+
+class EqualTurns(SimpleRule):
+    """The models take turns at each stage. Money and share level: the simple rule."""
+
+    def _best(self, state, attempts, money):
+        rate, more = 0.0, None
+        fewest = np.inf
+        for i, price in enumerate(self.problem.levels[state.level].costs):
+            step = self._step(state, attempts, i, money, price)
+            tried = state.failures[i] + attempts[i]
+            if step is not None and tried < fewest:
+                fewest, (rate, more) = tried, step
+        return rate, more

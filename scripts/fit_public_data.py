@@ -1,8 +1,7 @@
 """Roadmap item 2: fit skills and overlap on data/monkey_business.csv.
 
 Writes the tables skill_fit, skill_score, overlap_fit and overlap_check of
-results/results.sqlite,
-and the figure docs/figures/public-data-fit.png.
+results/results.sqlite, and the figure docs/figures/public-data-fit.png.
 Usage: uv run python scripts/fit_public_data.py
 """
 
@@ -174,18 +173,12 @@ def check_job(job):
 
 
 def write(tables):
+    """Replace tables of the results file. Each value is the columns and the rows."""
     RESULTS.parent.mkdir(exist_ok=True)
-    columns = {
-        "skill_fit": "task, model, law, attempts, problems, draw, alpha, beta, p, able",
-        "skill_score": "task, model, law, attempts, problems, draw, "
-        "log_score_per_attempt, predicted_pass_1000, measured_pass_1000",
-        "overlap_fit": "task, model_a, model_b, kind, attempts, value",
-        "overlap_check": "rho, task, problems, attempts, mean, low, high",
-    }
     with sqlite3.connect(RESULTS) as db:
-        for name, rows in tables.items():
+        for name, (columns, rows) in tables.items():
             db.execute(f"DROP TABLE IF EXISTS {name}")
-            db.execute(f"CREATE TABLE {name}({columns[name]})")
+            db.execute(f"CREATE TABLE {name}({columns})")
             marks = ", ".join("?" * len(rows[0]))
             rows = [[x.item() if hasattr(x, "item") else x for x in r] for r in rows]
             db.executemany(f"INSERT INTO {name} VALUES({marks})", rows)
@@ -314,10 +307,20 @@ def main():
         checked = checked.get()
     write(
         {
-            "skill_fit": [row for part, _ in fits for row in part],
-            "skill_score": [row for _, part in fits for row in part],
-            "overlap_fit": overlaps,
-            "overlap_check": [row for rows in checked for row in rows],
+            "skill_fit": (
+                "task, model, law, attempts, problems, draw, alpha, beta, p, able",
+                [row for part, _ in fits for row in part],
+            ),
+            "skill_score": (
+                "task, model, law, attempts, problems, draw, log_score_per_attempt, "
+                "predicted_pass_1000, measured_pass_1000",
+                [row for _, part in fits for row in part],
+            ),
+            "overlap_fit": ("task, model_a, model_b, kind, attempts, value", overlaps),
+            "overlap_check": (
+                "rho, task, problems, attempts, mean, low, high",
+                [row for rows in checked for row in rows],
+            ),
         }
     )
     plot(data)

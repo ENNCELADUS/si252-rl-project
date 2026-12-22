@@ -4,6 +4,7 @@ from scipy.special import betaincinv, ndtr
 
 from cheap_teams.fit import (
     Skill,
+    able_fail_parts,
     fail_share,
     fit_gaussian_overlap,
     fit_overlap,
@@ -100,3 +101,18 @@ def test_gaussian_law_without_correlation_is_independent():
 def test_data_without_information_or_out_of_range_is_rejected(passes):
     with pytest.raises(ValueError):
         fit_skill("beta", passes, [5, 5])
+
+
+def test_able_or_never_teams_match_simulated_stages():
+    able = [{"p": 0.3, "able": 0.4}, {"p": 0.1, "able": 0.9}, {"p": 0.5, "able": 0.6}]
+    splits = np.array([[2, 3, 1], [0, 40, 0], [0, 0, 0]])
+    independent, together = able_fail_parts(able, splits)
+    rng = np.random.default_rng(0)
+    for u, exact in (
+        (rng.random((400_000, 3)), independent),
+        (np.repeat(rng.random((400_000, 1)), 3, axis=1), together),
+    ):
+        p = np.where(u < [a["able"] for a in able], [a["p"] for a in able], 0)
+        found = [((1 - p) ** n).prod(axis=1).mean() for n in splits]
+        assert exact == pytest.approx(found, abs=0.003)
+    assert together[1] == pytest.approx(0.1 + 0.9 * 0.9**40, rel=1e-12)

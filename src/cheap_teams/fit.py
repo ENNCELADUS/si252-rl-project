@@ -153,6 +153,22 @@ def fit_overlap(
     return _best_on_unit_interval(loss)
 
 
+def able_fail_parts(able: Sequence[dict], splits) -> tuple[np.ndarray, np.ndarray]:
+    """Failure chance of splits without and with full overlap, for able-or-never skills.
+
+    `able` has the parameters `p` and `able` of each model.
+    """
+    share = np.array([a["able"] for a in able])
+    misses = (1 - np.array([a["p"] for a in able])) ** np.asarray(splits)
+    independent = (1 - share + share * misses).prod(axis=1)
+    # With full overlap, a model is able at every stage at which a model with a smaller
+    # share is able.
+    order = np.argsort(-share)
+    edges = np.append(share[order], 0)
+    together = np.cumprod(misses[:, order], axis=1)
+    return independent, 1 - edges[0] + together @ (edges[:-1] - edges[1:])
+
+
 # Nodes of the Gaussian law: z is the difficulty of a problem in standard units.
 # shortcut: too coarse if alpha and beta are both below about 0.03. Then add nodes.
 _Z = np.linspace(-8, 8, 801)

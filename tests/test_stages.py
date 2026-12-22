@@ -13,7 +13,7 @@ from cheap_teams.one_stage import (
     fail_team,
     overlap_limit,
 )
-from cheap_teams.policies import ExactPlanner, SimpleRule
+from cheap_teams.policies import EqualTurns, ExactPlanner, SimpleRule, StageShares
 from cheap_teams.stages import Level, Problem, State, evaluate, simulate
 
 FIRST = Level((Model(0.5, 1.0, 1), Model(0.4, 0.5, 2)), rho=0.7)
@@ -196,6 +196,22 @@ def test_simple_rule_spreads_the_money_over_the_rounds():
     assert rule.act(State(0, 0, (0, 0), 12, 3)) == (4, 0)
     assert rule.act(State(0, 0, (0, 0), 2, 3)) == (1, 0)
     assert rule.act(State(0, 0, (0, 0), 0, 3)) is None
+
+
+def test_equal_turns_ignores_skill():
+    problem = one_stage([Model(1, 1), Model(0.1, 3), Model(0.1, 3)], 0.5, 12, 3)
+    turns = EqualTurns(problem)
+    assert turns.act(State(0, 0, (0, 0, 0), 12, 3)) == (2, 1, 1)
+    assert turns.act(State(0, 0, (2, 1, 1), 8, 2)) == (1, 2, 1)
+
+
+def test_stage_shares_sees_that_a_model_gets_stuck():
+    """One attempt is better at level 1, but ten attempts are better at level 2."""
+    first = Level((Model(0.1, 0.1),), 0)
+    problem = Problem((first, first, Level((Model(2, 3),), 0)), 2, 20, 10)
+    assert SimpleRule(problem).share(1, 10, 9) == 1
+    assert StageShares(problem).share(1, 10, 9) == 2
+    assert StageShares(problem).share(1, 1, 9) == 1
 
 
 def test_simple_rule_can_buy_the_best_model_above_its_share():

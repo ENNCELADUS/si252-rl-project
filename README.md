@@ -57,6 +57,18 @@ Fit the public data again. This takes about a minute and replaces the item 2 tab
 uv run --locked python scripts/fit_public_data.py
 ```
 
+Compute the win/lose maps again. This takes about a minute and replaces the item 5 tables and figures:
+
+```sh
+uv run --locked python scripts/win_maps.py
+```
+
+Compare the share levels again (item 6). This takes about 30 seconds:
+
+```sh
+uv run --locked python scripts/share_levels.py
+```
+
 Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
 
 ```sh

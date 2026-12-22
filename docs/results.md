@@ -1,6 +1,6 @@
 # Results
 
-What we found, by [roadmap](roadmap.md) item. Symbols are defined in the [method](method.md). The numbers come from `results/results.sqlite`.
+What we found, by [roadmap](roadmap.md) item. Symbols are defined in the [method](method.md). The numbers are in `results/results.sqlite`.
 
 ## Item 2: skills and overlap on public data
 
@@ -54,7 +54,7 @@ The table leaves out Gemma-2B on CodeContests and the pair on GSM8K, because the
 
 **Accuracy.** We simulated 200 datasets of this size with a known `ρ`. The mean estimate is within 0.015 of the true value. For a true `ρ` of 0.85 and 100 attempts, 95% of the estimates are between 0.66 and 0.99. So one pair is uncertain, but all pairs together show a high overlap.
 
-- **A second company adds little diversity.** Its models overlap almost as much as models of the same company.
+- **A second company adds little diversity.** Its models overlap almost as much as models of the same company. On large budgets, this [small difference still helps](#h2-holds-the-team-wins-when-the-price-ratio-is-high-enough).
 - **`ρ` changes with the number of attempts, but it stays high.** On MATH it changes little. On CodeContests the mean falls from 0.91 to 0.82 between 1 and 1,000 attempts. On MiniF2F it rises.
 
 ### The overlap law is only an approximation
@@ -77,3 +77,149 @@ We keep our law, because the planner needs only joint failures, and it predicts 
 - **Maps (item 5):** use `α` from 0.03 to 1.6, `β` from 0.15 to 5, and `ρ` from 0.65 to 0.95.
 - **Real test (item 10):** 20 problems with 10 attempts are enough to choose the law. They are not enough to predict large budgets if most problems are hard. Choose stages that the cheap models pass often enough, or record more starting points.
 - **Not known:** the values for current models, and for scheduling and routing problems. Item 10 measures them.
+
+## Item 5: when does the cheap side win?
+
+The numbers come from `scripts/win_maps.py`. The expensive model is Llama-3-70B-Instruct. The cheap models are Llama-3-8B-Instruct, Gemma-7B and Llama-3-8B. All cheap attempts have the same price. A budget of `x` pays for `x` expensive attempts.
+
+**How to read a map.** Take the smallest number of cheap attempts that pass as often as `x` expensive ones, and divide it by `x`. This is the **break-even price ratio**. If the price ratio `r` is higher, the cheap side wins: it passes at least as often and pays less. If `r` is equal, it wins only if it passes more often. One stage takes one round for both sides, so time is equal. Budgets above 20 attempts are on a grid with steps of 3%, and the splits on a grid with steps of 5%, so a ratio can be a little too high.
+
+### H2 holds: the team wins when the price ratio is high enough
+
+We count passes directly in the recorded attempts, so this map does not depend on our model.
+
+![Break-even price ratio on recorded attempts](figures/win-map-data.png)
+
+The cheap side wins above its line. The band is the 95% interval over problems, for each budget alone. At budgets of 200 and 300 on CodeContests, it has no upper end: in some resamples of the problems, 10,000 cheap attempts are not enough. In MiniF2F there is only one cheap model.
+
+| Break-even price ratio at budget | 1 | 10 | 100 | 300 |
+|---|---|---|---|---|
+| MATH, team | 5.0 (4.0–6.0) | 3.5 (2.6–5.2) | 4.9 (2.3–11.5) | 4.7 (1.7–10.2) |
+| MATH, best single cheap model | 5.0 | 4.1 | 6.5 | 6.5 |
+| CodeContests, team | 37 (12–87) | 35 (14–64) | 20 (7–68) | 15 (4–no limit) |
+| CodeContests, best single cheap model | 42 | 50 | 39 | 26 |
+| MiniF2F, one cheap model | 2.0 (1.0–3.0) | 0.8 (0.4–2.0) | 1.2 (0.2–48) | 6.9 (0.1–no limit) |
+| GSM8K, one cheap model | 5.0 (4.0–8.0) | 4.4 (2.1–12.8) | 0.6 (0.3–10.8) | 0.3 (0.2–9.6) |
+
+**The task sets the price ratio that the team needs.** It is about 4 to 5 on MATH, and 15 to 40 on CodeContests.
+
+### Diversity helps more on larger budgets
+
+| Break-even of the team divided by that of the best single model | 1 | 10 | 100 |
+|---|---|---|---|
+| MATH | 1.00 (0.80–1.00) | 0.85 (0.73–0.97) | 0.74 (0.59–1.00) |
+| CodeContests | 0.88 (0.68–1.00) | 0.70 (0.48–0.98) | 0.52 (0.26–0.86) |
+
+The team can always use one model only, so this number is never above 1 here. For a fair test, we chose the split and the single model on one half of the problems, and scored them on the other half with the same money (`r = 5` on MATH, `r = 40` on CodeContests, 80 halves):
+
+| Pass chance of the team minus that of the single model, in points | 1 | 3 | 10 | 30 | 100 |
+|---|---|---|---|---|---|
+| MATH | −0.1 | 0.7 | 2.1 | 1.5 | 1.3 |
+| CodeContests | 0.3 | 0.4 | 1.7 | 2.9 | 3.0 |
+
+For budgets from 10 to 100, the team is better in at least 94% of the halves. At 200 and 300 this falls to 81% to 90%. The halves overlap, so this is not a significance level.
+
+**This is true although `ρ` is about 0.9.** On hard tasks, one more pass needs many more attempts of the same model. So a small part of the problems that only the other model can solve saves many attempts.
+
+### Overlap decides how much the team is better than its best member
+
+With the fitted Beta skills, we change only `ρ`:
+
+![Break-even price ratio against overlap](figures/win-map-overlap.png)
+
+The solid lines are the team, and the dashed lines are its best member. The gray band is the measured range. Without overlap, the team would need a ratio of only 1.2 on CodeContests at a budget of 100. In the measured range it needs 12 to 54. So on large budgets, a small error in `ρ` changes the answer much.
+
+### H3 holds under the Beta law: on large budgets, `α` decides
+
+![Mean pass chance that a cheap model needs, against its α](figures/win-map-skill.png)
+
+Each line shows the mean pass chance that one cheap model needs at `r = 5`. When the budget grows, the line turns around the `α` of the expensive model. With `α = 0.2`, the cheap model needs a mean of 0.30 for a budget of 1, and 0.66 for a budget of 100. With `α = 0.8`, it needs 0.17 and 0.03. If both `α` are equal, `β` and the price decide.
+
+We also drew 100,000 random pairs of models with `α` from 0.03 to 1.6, `β` from 0.15 to 5 and `r` from 2 to 50, with continuous budgets. We kept the pairs in which the expensive model has the higher mean. This table shows how often a rule names the winner. "Log" draws are uniform in the logarithm of each value, and "even" draws are uniform in the value:
+
+| Rule | Draws | Budget 1 | 10 | 100 | 1,000 |
+|---|---|---|---|---|---|
+| The model with the higher `α` wins | log | 70% | 87% | 93% | 95% |
+| | even | 42% | 61% | 76% | 83% |
+| The model with the higher mean wins (here always the expensive one) | log | 57% | 70% | 74% | 75% |
+| | even | 18% | 37% | 52% | 59% |
+| The small-budget rule of P3 | log | 75% | 58% | 52% | 50% |
+| | even | 89% | 70% | 55% | 48% |
+
+In both cases, `α` is the best rule from a budget of 100. The exact share depends on how we draw the models.
+
+**On recorded attempts**, CodeContests agrees: Llama-3-8B-Instruct has the higher mean and is the best cheap model up to a budget of 20. Gemma-7B has the higher `α` and is the best from 30. On MATH the two values of `α` are almost equal, and the lead changes more than once.
+
+### Several stages and equal time
+
+We repeated the comparison for tasks with 5 stages, limits of 5, 10 and 20 rounds, and budgets of 5, 10 and 20 for the full task. Each stage is a random recorded problem, and both sides use the [exact planner](method.md#exact-planner). The team has the two best cheap models. The table gives the range of the ratio over all these limits:
+
+| Break-even price ratio of the team | MATH | CodeContests |
+|---|---|---|
+| Same limit on rounds | 3.0–3.8 | 32–38 |
+| Also no more expected rounds and money than the expensive model uses | at most 3.5–3.8 | at most 32–38 |
+
+- The ratios are close to those of one stage.
+- The second row is an upper limit. It uses the policy that passes the most stages. A policy that passes a little less but finishes earlier can win at a slightly lower ratio, for example 3.6 in place of 3.8.
+- Equal time costs the team little, because it can run attempts in parallel.
+- The planner has [limits](method.md#exact-planner) on attempts and round sizes, and on CodeContests it buys attempts in packs of 10. Without the limit on attempts and with 13 round sizes, no ratio of the first row changed, and those of the second row changed by less than 0.006. With packs of 5, for budgets of 5 and 10, one ratio changed from 38 to 37.
+
+### Which conclusions depend on the model?
+
+| Test | Result |
+|---|---|
+| Our model against the recorded attempts | The break-even of the team is within a factor of 1.3 on MATH and 1.9 on CodeContests. The model misses the fall on CodeContests at large budgets. |
+| Gaussian copula in place of our overlap law, matched to the same joint failures at 100 attempts | MATH stays at 4.0 to 4.5. On CodeContests the team needs more: 41 in place of 32 at a budget of 100. At `r = 35`, for example, the winner changes. |
+| The same copula, but each pair of models has its own overlap | 4.0 to 4.2 on MATH and 27 to 36 on CodeContests |
+| Able or never able, with its own overlap | Different and wrong. The team never catches the expensive model on CodeContests from a budget of 10, and on MATH it wins at almost any price from 50. Even full overlap in this law gives fewer joint failures than the recorded attempts. |
+| Tasks that are easy or hard at every stage (5 stages, 10 rounds, both sides plan with the wrong law) | 3.8 to 4.6 on MATH and 33 to 36 on CodeContests. With no more rounds than the expensive model uses, up to 5.4 and 38. |
+
+### What this means
+
+- **The first question about a team is the price ratio, and the second is the task.** With these models, a ratio of 5 is about enough for MATH and not enough for CodeContests.
+- **A team is better than one cheap model mostly when the budget is large.**
+- **The intervals are wide:** there are 127 to 140 problems per task.
+
+## Item 6: what should the team share?
+
+The numbers come from `scripts/share_levels.py`. The team has the two best cheap models of item 5, with the skills and the overlap of the public data. The price of all cheap attempts is equal.
+
+### Sharing results is worth little when the overlap is high
+
+We compare level R with a team that does not share. In that team, each model works alone from its own last solution, and the best model counts. The money is divided over the models in the best fixed way. A task has 5 stages, time has no limit, and reading a result is free. All values are exact for the model. The table shows the share of stages passed on MATH with 30 attempts:
+
+| Overlap `ρ` | 0 | 0.5 | 0.7 | 0.86 (measured) |
+|---|---|---|---|---|
+| Sharing results | 0.62 | 0.49 | 0.45 | 0.42 |
+| No sharing | 0.44 | 0.41 | 0.41 | 0.41 |
+| Best single model | 0.41 | 0.41 | 0.41 | 0.41 |
+
+Sharing results lets one model pass a stage where the other is stuck. With high overlap, both are stuck at the same stage, so the gain falls from 18 points to 1.4 points. On CodeContests with 300 attempts, it falls from 0.7 points to 0.1 points. The team that shares can also move money between the models during the task, so the gain includes this advantage.
+
+### R or F: it depends on how the notes help
+
+No data shows what the notes do. So the map covers a range of three effects: the pass chance, the extra reading cost, and more overlap. One stage, budgets of 1 to 1,000 attempts at level R, and continuous budgets:
+
+![Best share level for each effect of the notes](figures/share-map.png)
+
+- **If F makes most stages easier** (`β` falls), one level is almost always best at every budget.
+- **If F also makes the models think more alike** (half of the missing overlap is added), F is best on small budgets and R on large ones. This region is small on MATH, but large on CodeContests, where diversity is worth more.
+- **If F makes models less often stuck** (`α` rises), the order turns around: R is best on small budgets, and F on large ones.
+
+We did not test notes that mislead the models, or an overlap that changes during the search.
+
+So the budget alone does not decide what to share. The real test must measure three things for F: the mean pass chance, how often a model stays stuck, and the overlap.
+
+### The planner's choice in tasks with several stages
+
+With 5 stages, 10 rounds and whole attempts, on MATH. F increases the mean pass chance by 25% and costs 25% more per attempt:
+
+![Points lost by always sharing at one level](figures/share-stages.png)
+
+- With fewer than about 6 attempts, the planner chooses R, because the extra cost of F takes away a full attempt. With more money it chooses F, if stage 1 passes at once. After failures, less money is left, and it can choose R again.
+- From 14 attempts, "always F" loses less than 0.1 points.
+- In the 18 cases that we tested, the choice of level for each budget matters more than changes of level inside a task. One level for every budget loses up to 1.6 points (F) or 15 points (R) on MATH. With the better level for each budget, a change of level inside the task adds at most 0.6 points. On CodeContests all these numbers are below 0.4 points, because the team passes only 1% to 5% of the stages.
+
+### H4 holds only in part
+
+The best level changes with the budget in 7% to 40% of each map with one of the two last effects, and in 0% to 4% with the first one. These shares describe our grid of gains and costs, not how often a change happens in practice. The direction can be F first or R first.

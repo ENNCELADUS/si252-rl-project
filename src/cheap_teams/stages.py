@@ -7,13 +7,13 @@ A policy has two methods:
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from typing import NamedTuple
 
 import numpy as np
 
-from cheap_teams.one_stage import Model, fail_parts, fail_team, quantile
+from cheap_teams.one_stage import Model, fail_parts, quantile
 
 
 @dataclass(frozen=True)
@@ -34,10 +34,61 @@ class Level:
         if any(m.cost != int(m.cost) for m in self.models):
             raise ValueError("costs must be whole numbers of the money unit")
 
+    @property
+    def costs(self) -> tuple[int, ...]:
+        return tuple(int(m.cost) for m in self.models)
+
     def cost(self, attempts) -> int:
-        return sum(
-            int(n) * int(m.cost) for n, m in zip(attempts, self.models, strict=True)
+        return sum(int(n) * c for n, c in zip(attempts, self.costs, strict=True))
+
+    def fail(self, splits) -> np.ndarray:
+        """`L(f)`: chance that all attempts fail, for each row of `splits`."""
+        independent, shared = fail_parts(self.models, splits)
+        return self.rho * shared + (1 - self.rho) * independent
+
+    def draw(self, rng: np.random.Generator) -> np.ndarray:
+        """Hidden pass chance of each model at one new stage."""
+        u = np.full(len(self.models), rng.random())
+        if rng.random() >= self.rho:
+            u = rng.random(len(self.models))
+        return np.array(
+            [quantile(m.alpha, m.beta, x) for m, x in zip(self.models, u, strict=True)]
         )
+
+
+@dataclass(frozen=True, eq=False)
+class SampledLevel:
+    """A share level with any law of pass chances. An attempt costs `price` units.
+
+    Each stage is a random row of `chances`, with one column for each model. The rows
+    can be recorded problems or draws from another law.
+    """
+
+    chances: np.ndarray
+    price: int = 1
+
+    def __post_init__(self):
+        p = self.chances
+        if p.ndim != 2 or not p.size or not np.all((p >= 0) & (p <= 1)):
+            raise ValueError("chances must be a table of numbers between 0 and 1")
+        if self.price != int(self.price) or self.price < 1:
+            raise ValueError("price must be a whole number from 1")
+
+    @property
+    def costs(self) -> tuple[int, ...]:
+        return (self.price,) * self.chances.shape[1]
+
+    def cost(self, attempts) -> int:
+        return int(sum(attempts)) * self.price
+
+    def fail(self, splits) -> np.ndarray:
+        with np.errstate(divide="ignore"):
+            log_fail = np.maximum(np.log1p(-self.chances.astype(float)), -1e9)
+        splits = np.asarray(splits, dtype=float)
+        return np.array([np.exp(log_fail @ n).mean() for n in splits])
+
+    def draw(self, rng: np.random.Generator) -> np.ndarray:
+        return self.chances[rng.integers(len(self.chances))]
 
 
 class State(NamedTuple):
@@ -61,7 +112,7 @@ class Outcome(NamedTuple):
 class Problem:
     """`levels[0]` is stage 1, without reading. The others are the share levels."""
 
-    levels: tuple[Level, ...]
+    levels: tuple[Level | SampledLevel, ...]
     stages: int
     budget: int
     rounds: int
@@ -82,13 +133,13 @@ class Problem:
             raise ValueError("price must be finite and not negative")
         if not self.levels or (self.stages > 1 and len(self.levels) < 2):
             raise ValueError("give a level for stage 1 and one for the later stages")
-        if len({len(level.models) for level in self.levels}) != 1:
+        if len({len(level.costs) for level in self.levels}) != 1:
             raise ValueError("all levels need the same models")
 
     @cached_property
     def limits(self) -> tuple[int, ...]:
         """Most attempts of each model at one stage, from the cap and the budget."""
-        costs = zip(*([m.cost for m in v.models] for v in self.levels), strict=True)
+        costs = zip(*(level.costs for level in self.levels), strict=True)
         most = [int(self.budget // min(c)) for c in costs]
         return tuple(n if self.cap is None else min(n, self.cap) for n in most)
 
@@ -105,12 +156,12 @@ class Problem:
         """`L(f)` of each level, for every `f` in the limits. For small teams only."""
         shape = [n + 1 for n in self.limits]
         splits = np.array(list(itertools.product(*map(range, shape))))
-        tables = []
-        for level in self.levels:
-            independent, shared = fail_parts(level.models, splits)
-            table = level.rho * shared + (1 - level.rho) * independent
-            tables.append(table.reshape(shape))
-        return tuple(tables)
+        tables = {level: level.fail(splits).reshape(shape) for level in self.levels}
+        return tuple(tables[level] for level in self.levels)
+
+    def with_levels(self, levels) -> "Problem":
+        """The same task for a team with other skills."""
+        return replace(self, levels=levels)
 
     def allows(self, state: State, attempts) -> bool:
         return (
@@ -127,8 +178,8 @@ class Problem:
 
 
 @lru_cache(maxsize=2**20)
-def _fail(level: Level, failures: tuple[int, ...]) -> float:
-    return fail_team(level.models, failures, level.rho)
+def _fail(level: Level | SampledLevel, failures: tuple[int, ...]) -> float:
+    return float(level.fail([failures])[0])
 
 
 def _start(problem: Problem) -> State:
@@ -181,25 +232,23 @@ def evaluate(problem: Problem, policy) -> Outcome:
     return Outcome(*ahead(_start(problem)).tolist())
 
 
-def draw_chances(level: Level, rng: np.random.Generator) -> np.ndarray:
-    """Hidden pass chance of each model at one new stage."""
-    u = np.full(len(level.models), rng.random())
-    if rng.random() >= level.rho:
-        u = rng.random(len(level.models))
-    return np.array(
-        [quantile(m.alpha, m.beta, x) for m, x in zip(level.models, u, strict=True)]
-    )
+def simulate(
+    problem: Problem, policy, rng: np.random.Generator, record: list | None = None
+) -> Outcome:
+    """Result of the policy on one random task.
 
-
-def simulate(problem: Problem, policy, rng: np.random.Generator) -> Outcome:
-    """Result of the policy on one random task."""
+    `record` gets one row for each round: stage, share level, attempts, and passes.
+    """
     state = _start(problem)
-    chances = draw_chances(problem.levels[0], rng)
+    chances = problem.levels[0].draw(rng)
     while (attempts := _choose(problem, policy, state)) is not None:
-        passes = bool(rng.binomial(attempts, chances).any())
+        found = rng.binomial(attempts, chances)
+        if record is not None:
+            record.append((state.passed, state.level, attempts, tuple(found.tolist())))
+        passes = bool(found.any())
         state = _after(problem, policy, state, attempts, passes)
         if passes and state.passed < problem.stages:
-            chances = draw_chances(problem.levels[state.level], rng)
+            chances = problem.levels[state.level].draw(rng)
     return Outcome(
         state.passed / problem.stages,
         float(state.passed == problem.stages),
