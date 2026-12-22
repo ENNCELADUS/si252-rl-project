@@ -22,16 +22,17 @@ The project has four parts. Theory and simulation are the main work. Public data
   - Deliverable: literature review and the gap.
   - Settles: Is the question new?
   - Answer: the broad question is mostly known, but [four points are open](research-question.md#the-gap). See the [literature review](literature-review.md).
-- [ ] **2. Fit pass chances and overlap on public data.**
+- [x] **2. Fit pass chances and overlap on public data.**
   - Deliverable: table of realistic ranges for `α`, `β` and `ρ`, fitted together. Plot of the model against held-out attempts, for one model and for joint failures of two models.
   - Settles: **H1**.
+  - Answer: H1 holds. A Beta law predicts held-out attempts best, and `ρ` is about 0.7 to 0.95, also between companies. See the [results](results.md#item-2-skills-and-overlap-on-public-data).
 - [ ] **3. Prove P1–P6.**
   - Deliverable: proofs or citations, each with a numerical check.
   - Settles: When do price, diversity and sharing win?
 - [ ] **4. Build the simulator, the exact planner and the simple rule.**
   - Deliverable: tested code that agrees with P1–P5.
   - Settles: Is our math implemented correctly?
-  - Now: the [one-stage model](../src/cheap_teams/one_stage.py) computes `S`, `C`, `L`, the best split and `ρ*`, and agrees with the P2 example. Next is the planner for several stages.
+  - Now: the [one-stage model](../src/cheap_teams/one_stage.py) computes `S`, `C`, `L`, the best split and `ρ*`, and agrees with the P2 example. Codex reviewed it. Next is the planner for several stages.
 - [ ] **5. Compute the win/lose maps over budget, overlap, price ratio and skill, inside the ranges of item 2.**
   - Deliverable: maps, with the range of public data marked.
   - Settles: **H2, H3**.
@@ -60,12 +61,12 @@ The project has four parts. Theory and simulation are the main work. Public data
 
 - **Baselines in every comparison:** the expensive model with retries, the best single cheap model, a team of copies of one cheap model, equal turns, and no sharing. The best single model and the team of copies show if *diversity* is the reason for a win.
 - **Measures:** share of stages passed, share of finished tasks, money, and rounds. Report 95% intervals over simulated tasks and random teams.
-- **Wrong-model test:** repeat the main maps when some tasks are harder than others at every stage, when models are able or never able, when each pair of models has its own overlap, and when the overlap law is different but gives the same `ω`. Report which conclusions change.
+- **Wrong-model test:** repeat the main maps when some tasks are harder than others at every stage, when models are able or never able, when each pair of models has its own overlap, and when a Gaussian copula replaces our overlap law. Report which conclusions change.
 
 ## Public data
 
 - **Pass chances:** [repeated samples](https://huggingface.co/datasets/ScalingIntelligence/monkey_business) with up to 10,000 attempts per problem.
-- **Overlap:** [results of many models](https://github.com/SWE-bench/experiments/tree/main/evaluation/verified) on the same coding problems. The review found an outcome overlap `ω` of about 0.6 to 0.76 between companies. This is [not `ρ`](method.md#task-and-models). The same model run twice gave 0.70 to 0.78, so `ρ` between companies can be close to 1. This data has one attempt per problem, so it cannot give `ρ` alone. Item 2 fits `ρ` on the repeated samples.
+- **Overlap:** [results of many models](https://github.com/SWE-bench/experiments/tree/main/evaluation/verified) on the same coding problems. The review found an outcome overlap `ω` of about 0.6 to 0.76 between companies. This is [not `ρ`](method.md#task-and-models). The same model run twice gave 0.70 to 0.78, so `ρ` between companies can be close to 1. This data has one attempt per problem, so it cannot give `ρ` alone. The repeated samples [give `ρ`](results.md#realistic-overlap-ρ-is-about-07-to-095).
 
 ## Small test on real models
 
@@ -90,3 +91,5 @@ The project has four parts. Theory and simulation are the main work. Public data
 1. Make about 5 test calls per model, and calculate the real price per attempt.
 2. If the plan would cost more than $100, reduce the number of problems first.
 3. Stop at $100 of billed cost, and report what was recorded.
+
+**Known risk.** On public data, a fit on 20 problems with 10 attempts predicts large budgets badly when most problems are hard. See the [results](results.md#what-this-means-for-the-next-items). Use the test calls to choose stages that the cheap models can pass.

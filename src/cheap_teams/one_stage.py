@@ -17,7 +17,7 @@ from scipy.special import betaincinv, betaln, expit
 _STEP = 0.02
 _T = np.arange(-40, 40 + _STEP / 2, _STEP)
 _U, _U_REST = expit(_T), expit(-_T)
-_WEIGHTS = _STEP * _U * _U_REST
+WEIGHTS = _STEP * _U * _U_REST
 
 _CHUNK = 1000  # splits evaluated at once, to bound memory
 # shortcut: rounding in S stays below this up to about 1e5 attempts. For more, use a
@@ -49,18 +49,18 @@ def fail_alone(model: Model, n):
 
 
 @lru_cache(maxsize=256)
-def _log_fail(alpha: float, beta: float) -> np.ndarray:
+def log_fail_nodes(alpha: float, beta: float) -> np.ndarray:
     """`ln(1 - p(u))` at every node."""
-    p = _quantile(alpha, beta, _U)
+    p = quantile(alpha, beta, _U)
     # Near p = 1, take 1 - p directly from the mirrored Beta to keep its digits.
-    q = np.maximum(_quantile(beta, alpha, _U_REST), np.finfo(float).tiny)
+    q = np.maximum(quantile(beta, alpha, _U_REST), np.finfo(float).tiny)
     result = np.where(p < 0.5, np.log1p(-np.minimum(p, 0.5)), np.log(q))
     if not np.all(np.isfinite(result)):
         raise ArithmeticError(f"no quantiles for Beta({alpha}, {beta})")
     return result
 
 
-def _quantile(alpha: float, beta: float, u: np.ndarray) -> np.ndarray:
+def quantile(alpha: float, beta: float, u: np.ndarray) -> np.ndarray:
     """Beta quantile. SciPy returns NaN for some tiny `u`, so use the limit there."""
     tail = np.exp((np.log(alpha * u) + betaln(alpha, beta)) / alpha)
     return np.where(tail < 1e-12, tail, betaincinv(alpha, beta, u))
@@ -73,10 +73,10 @@ def _fail_parts(models: Sequence[Model], splits) -> tuple[np.ndarray, np.ndarray
         raise ValueError("give one number of attempts for each model")
     alone = np.column_stack([fail_alone(m, splits[:, i]) for i, m in enumerate(models)])
     independent = alone.prod(axis=1)
-    log_fail = np.stack([_log_fail(m.alpha, m.beta) for m in models])
+    log_fail = np.stack([log_fail_nodes(m.alpha, m.beta) for m in models])
     shared = np.concatenate(
         [
-            np.exp(splits[i : i + _CHUNK] @ log_fail) @ _WEIGHTS
+            np.exp(splits[i : i + _CHUNK] @ log_fail) @ WEIGHTS
             for i in range(0, len(splits), _CHUNK)
         ]
     )

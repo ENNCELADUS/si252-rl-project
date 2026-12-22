@@ -15,6 +15,7 @@ Read them in this order.
 | [Research question](docs/research-question.md) | What do we study, what counts as a win, and what is new? |
 | [Method](docs/method.md) | What is the problem in math, and how do we solve it? |
 | [Roadmap](docs/roadmap.md) | What do we test, what work is left, and what does each item deliver? |
+| [Results](docs/results.md) | What did we find? |
 | [Project brief](docs/project-brief.md) | What does the course require? |
 | [Literature review](docs/literature-review.md) | What does the literature say, and how did it change the design? |
 
@@ -43,11 +44,24 @@ uv run --locked python -m pytest -q -rs
 ## Layout
 
 - `src/cheap_teams/`: Python package
+- `scripts/`: programs that fetch data and produce the results
 - `tests/`: tests and repository rules
 - `docs/`: research question, method, roadmap, literature review and project brief
 - `docs/literature-review.sqlite`: detailed notes and sources behind the literature review
-- `data/`: benchmarks and public datasets, created when the first one is added
-- `results/results.sqlite`: experiment runs and results, created by the first experiment
+- `data/monkey_business.csv`: passes per problem in a [public dataset](https://huggingface.co/datasets/ScalingIntelligence/monkey_business) (MIT license)
+- `results/results.sqlite`: experiment runs and results
+
+Fit the public data again. This takes about a minute and replaces the item 2 tables and figure:
+
+```sh
+uv run --locked python scripts/fit_public_data.py
+```
+
+Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
+
+```sh
+uv run scripts/fetch_monkey_business.py data/monkey_business.csv
+```
 
 Read the notes on one topic (`novelty`, `model_realism`, `prior_math` or `experiment_soundness`):
 

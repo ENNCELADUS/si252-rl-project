@@ -26,7 +26,7 @@ A task has `m` stages in a fixed order. A scorer says if an attempt passes the c
 
 $$\omega = \frac{P(\text{both pass})-\mu_i\mu_j}{\min(\mu_i,\mu_j)-\mu_i\mu_j} = \rho\,\frac{\mathrm{Cov}(p_i(U),p_j(U))}{\min(\mu_i,\mu_j)-\mu_i\mu_j}.$$
 
-For one attempt each and equal skills, `ω = ρ / (α + β + 1)`, so `ω` is always smaller than `ρ`. Never compare `ω` with `ρ*`. Fit `α`, `β` and `ρ` together, on several attempts per problem.
+For one attempt each and equal skills, `ω = ρ / (α + β + 1)`, so `ω` is always smaller than `ρ`. Never compare `ω` with `ρ*`. To estimate `ρ`, record several attempts per problem. Fit `α` and `β` first, and then `ρ`. [Public data](results.md#item-2-skills-and-overlap-on-public-data) gives `ρ` of about 0.7 to 0.95.
 
 **Limits.** All systems have the same `B` and `T`. Any number of attempts can run in parallel in one round, so `T` does not limit a single stage. A limit for each model is an extra bound on its number of attempts.
 
