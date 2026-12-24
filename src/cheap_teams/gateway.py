@@ -16,7 +16,12 @@ from itertools import count
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-OPENROUTER_MODELS = ("qwen/qwen3.7-flash", "google/gemma-4-26b-a4b-it")
+# One fixed provider for each model, because precision and price differ between them.
+OPENROUTER_MODELS = {
+    "deepseek/deepseek-v4.1-flash-1017": "deepinfra/fp8",
+    "google/gemma-4-26b-a4b-it": "nextbit/fp4",
+    "qwen/qwen3.7-flash": "alibaba",
+}
 MODELS = ("deepseek-pro", "kimi", "gpt-6.1-sol", *OPENROUTER_MODELS)
 FINISH = {
     "stop": "stop",
@@ -154,7 +159,13 @@ def _chat_body(model, system, prompt, effort, max_tokens) -> dict:
         "stream_options": {"include_usage": True},
     }
     if model in OPENROUTER_MODELS:
-        return {**body, "max_tokens": max_tokens}
+        return {
+            **body,
+            "max_tokens": max_tokens,
+            "provider": {"only": [OPENROUTER_MODELS[model]], "allow_fallbacks": False},
+            # Without this, the provider can use its cheaper and less reliable tier.
+            "service_tier": "default",
+        }
     body["max_completion_tokens"] = max_tokens
     if effort == "off":
         body["thinking"] = {"type": "disabled"}

@@ -98,8 +98,15 @@ def net(monkeypatch):
     return fake
 
 
-@pytest.mark.parametrize("model", ["qwen/qwen3.7-flash", "google/gemma-4-26b-a4b-it"])
-def test_openrouter(net, monkeypatch, model):
+@pytest.mark.parametrize(
+    "model, provider",
+    [
+        ("deepseek/deepseek-v4.1-flash-1017", "deepinfra/fp8"),
+        ("google/gemma-4-26b-a4b-it", "nextbit/fp4"),
+        ("qwen/qwen3.7-flash", "alibaba"),
+    ],
+)
+def test_openrouter(net, monkeypatch, model, provider):
     monkeypatch.delenv("GATEWAY_API_BASE")
     monkeypatch.delenv("GATEWAY_API_KEY")
     monkeypatch.setenv("OPENROUTER_API_KEY", "router-test")
@@ -110,6 +117,8 @@ def test_openrouter(net, monkeypatch, model):
     assert request.get_header("Authorization") == "Bearer router-test"
     body = json.loads(request.data)
     assert body["model"] == model and body["max_tokens"] == 64
+    assert body["provider"] == {"only": [provider], "allow_fallbacks": False}
+    assert body["service_tier"] == "default"
     assert result.text == "OK" and result.usage == Usage(4, 0, 0, 1, 0)
 
 

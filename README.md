@@ -51,7 +51,7 @@ uv run --locked --env-file .env python -c "from cheap_teams.gateway import compl
 ```
 
 For OpenRouter, set `OPENROUTER_API_KEY` in the local `.env` file. Keep the school key separate.
-Select `qwen/qwen3.7-flash` or `google/gemma-4-26b-a4b-it` by model ID.
+Select `deepseek/deepseek-v4.1-flash-1017`, `google/gemma-4-26b-a4b-it` or `qwen/qwen3.7-flash` by model ID. The client uses one fixed provider for each model.
 This example makes one paid request per model without retries.
 
 ```sh
