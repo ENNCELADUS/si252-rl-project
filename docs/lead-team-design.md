@@ -166,7 +166,7 @@ The models can know these problems, because they are older than the models. This
 
 ### How agents act
 
-Each agent is one process of [pi](https://github.com/earendil-works/pi), a coding agent with an open source. pi sends the calls, keeps the messages and runs the tools `read`, `write` and `edit`. The runner owns all rules of the test: limits, team tools, advice and log. pi asks the runner before each call. No side gets the skills, files or settings that pi finds on the Mac.
+Each agent is one process of [pi](https://github.com/earendil-works/pi), a coding agent with an open source. pi sends the calls, keeps the messages and runs the tools `read`, `write` and `edit`. The [runner](../src/cheap_teams/team.py) owns all rules of the test: limits, team tools, advice and log. pi asks the runner before each call. No side gets the skills, files or settings that pi finds on the Mac.
 
 | Tool | Who | Effect |
 |---|---|---|
