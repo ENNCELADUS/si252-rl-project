@@ -1,232 +1,243 @@
-"""Many simulated tasks at the same time, for PPO.
+"""Plays many runs at once, each with its own side. The model is in docs/method.md.
 
-One episode is a sequence of tasks with one team. A round is built from small choices:
-one more step for a model, run the round, or a share level after a pass. So the number
-of choices grows with the number of models, not with the number of possible rounds.
+A batch of sides is one `Side` whose fields have one more axis in front, for the runs.
 """
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import numpy as np
 
-from cheap_teams.one_stage import quantile
-from cheap_teams.random_teams import Team
+from cheap_teams.lead import (
+    EXPLAIN,
+    GEMMA,
+    LEAD,
+    NO_BUG,
+    QWEN,
+    REPORT,
+    RIGHT,
+    TEAM_ACTIONS,
+    Side,
+    alarm_chances,
+    more_odds,
+    price,
+)
 
-SAME_TASK, NEW_TASK, NEW_TEAM = 0, 1, 2
-
-
-class Rules(NamedTuple):
-    stages: int
-    budget: int
-    rounds: int
-    sizes: tuple[int, ...]  # attempts of one model in one round
+SUBMIT = TEAM_ACTIONS.index(("submit",))
+IS_WRITE = np.array([a[0] == "write" for a in TEAM_ACTIONS])
+IS_TEST = np.array([a[0] == "test" for a in TEAM_ACTIONS])
+# Dollars for 1M input and output tokens (docs/roadmap.md#models).
+TEAM_PRICES = np.array([[0.098, 0.294], [0.075, 0.225], [0.03, 0.13]])
+GPT_PRICES = np.array([2.0, 10.0])
+# `price` is linear in the costs, so its values for unit costs give all prices.
+_UNIT = np.array(
+    [
+        [price(Side(*[None] * 7, e[:3], e[3:], 0, 0), a) for a in TEAM_ACTIONS]
+        for e in np.eye(6)
+    ]
+)
 
 
 class View(NamedTuple):
-    """All that a policy sees, with one row for each task."""
+    """What the lead can see. Counts are for the current program."""
 
-    passed: np.ndarray
-    level: np.ndarray  # 0 at stage 1, 1 for R, 2 for F
-    failures: np.ndarray  # of each model at this stage
-    pending: np.ndarray  # attempts of each model planned for the next round
+    money_left: np.ndarray
     money: np.ndarray
-    rounds: np.ndarray
-    sharing: np.ndarray  # true if the choice is now a share level
-    price: np.ndarray
-    reading: np.ndarray
-    history: np.ndarray  # [task, model, notes, 4] counts from earlier tasks: passes,
-    # fails, stages tried, stages passed
-    tasks: np.ndarray  # number of earlier tasks with this team
+    rounds_left: np.ndarray
+    has_program: np.ndarray
+    programs: np.ndarray
+    no_bug: np.ndarray  # [run, model]
+    bug: np.ndarray  # [run, model]
+    last: np.ndarray  # NO_BUG, REPORT or EXPLAIN
+    past_bugs: np.ndarray  # reported bugs on earlier programs
+    cost: np.ndarray  # [run, model]
+    read: np.ndarray  # [run, format]
 
 
-def next_sizes(rules: Rules) -> np.ndarray:
-    """Next allowed size after each size. 0 means that there is none."""
-    after = np.zeros(max(rules.sizes) + 1, int)
-    after[list(rules.sizes[:-1])] = rules.sizes[1:]
-    return after
+def costs(prices, tokens):
+    """Money for one action with 5K input tokens and `tokens` output tokens."""
+    return (prices[..., 0] * 5e3 + prices[..., 1] * tokens) / 1e6
 
 
-def costs(view: View) -> np.ndarray:
-    return view.price + ((view.level == 2) * view.reading)[:, None]
+def draw_sides(rng, count, rounds=(3, 20), least_money=0.5) -> tuple[Side, Side]:
+    """Random teams and their GPT opponents, from the ranges in the design.
+
+    Factors are uniform on a log scale, and `find` starts at `false` if that is above
+    0.1. The first model of GPT is GPT. Its two "workers" are copies that nobody uses.
+    """
+
+    def uniform(low, high, *shape):
+        return rng.uniform(low, high, (count, *shape))
+
+    def factor(low, high, *shape):
+        return np.exp(uniform(np.log(low), np.log(high), *shape))
+
+    def repair():
+        report = factor(1, 3)
+        return np.stack([np.ones(count), report, report * factor(0.7, 2.5)], axis=1)
+
+    lead = uniform([0.5, 0.1, 0.0], [0.95, 0.6, 0.2], 3)
+    workers = more_odds(lead[:, None], factor(0.05, 0.7, 2, 1))
+    read = np.stack([np.zeros(count), np.full(count, 1e3), uniform(1e3, 6e3)], axis=1)
+    false, own_false = uniform(0, 0.3, 3), uniform(0, 0.3, 1)
+    team = Side(
+        weights=rng.dirichlet(np.ones(3), count),
+        skill=np.concatenate([lead[:, None], workers], axis=1),
+        find=uniform(np.maximum(0.1, false), 0.8, 3),
+        false=false,
+        kinds=rng.dirichlet(np.ones(3), count),
+        repair=repair(),
+        partial=uniform([0.2, 0.1, 0.0], [0.7, 0.5, 0.3], 3),
+        cost=costs(TEAM_PRICES, uniform(3e3, 20e3, 3)),
+        read=read * TEAM_PRICES[LEAD, 0] / 1e6,
+        money=factor(least_money, 0.5),
+        rounds=rng.integers(rounds[0], rounds[1], count, endpoint=True),
+    )
+    blind = uniform(0, 1)
+    find = uniform(np.maximum(0.1, own_false), 0.8, 1)
+    gpt = team._replace(
+        skill=np.repeat(more_odds(lead, factor(0.7, 5, 1))[:, None], 3, axis=1),
+        find=np.repeat(find, 3, axis=1),
+        false=np.repeat(own_false, 3, axis=1),
+        kinds=np.stack([1 - blind, np.zeros(count), blind], axis=1),
+        repair=repair(),
+        cost=np.repeat(costs(GPT_PRICES, uniform(3e3, 20e3, 1)), 3, axis=1),
+    )
+    return team, gpt
 
 
-def allowed(view: View, rules: Rules) -> np.ndarray:
-    """Allowed choices: one step for each model, run, R, F."""
-    more = next_sizes(rules)[view.pending]
-    cost = costs(view)
-    left = view.money - (view.pending * cost).sum(axis=1)
-    step = (more > 0) & ((more - view.pending) * cost <= left[:, None])
-    # At least one model must still be affordable with F.
-    notes = view.price.min(axis=1) + view.reading <= view.money
-    return np.column_stack(
-        [
-            step & ~view.sharing[:, None],
-            view.pending.any(axis=1) & ~view.sharing,
-            view.sharing,
-            view.sharing & notes,
-        ]
+def pick(sides, rows):
+    """Some rows of a batch, or one plain `Side` if `rows` is one number."""
+    return type(sides)(*(field[rows] for field in sides))
+
+
+def alone(side: Side) -> Side:
+    """One plain `Side` without its workers."""
+    return side._replace(
+        skill=side.skill[:1],
+        find=side.find[:1],
+        false=side.false[:1],
+        cost=side.cost[:1],
     )
 
 
-def features(view: View, rules: Rules) -> tuple[np.ndarray, np.ndarray]:
-    """Inputs of the network: numbers for each model, and numbers for the full team."""
-    cost = costs(view)
-    counts = view.history.astype(float)
-    passes, fails, tried, solved = np.moveaxis(counts, -1, 0)
-    per_model = np.concatenate(
-        [
-            np.stack(
-                [
-                    view.price / 4,
-                    cost / np.maximum(view.money, 1)[:, None],
-                    np.log1p(view.failures),
-                    np.log1p(view.pending),
-                ],
-                axis=-1,
-            ),
-            np.log1p(passes) / 3,
-            np.log1p(fails) / 3,
-            np.log1p(tried) / 3,
-            (passes + 0.3) / (passes + fails + 1),
-            (solved + 0.3) / (tried + 1),
-        ],
-        axis=-1,
+def prices(cost, read):
+    """`price` of every action: two tables [run, action]."""
+    each = np.concatenate([cost, read], axis=1)
+    return each @ _UNIT[..., 0], each @ _UNIT[..., 1]
+
+
+def allowed(view: View):
+    """[run, action]: what money and rounds can pay. A test needs a round after it,
+    because a test without a new program has no value (L3)."""
+    always, extra = prices(view.cost, view.read)
+    paid = always + extra <= view.money_left[:, None] + 1e-9
+    rounds, ready = view.rounds_left[:, None], view.has_program[:, None]
+    mask = paid & np.where(IS_TEST, ready & (rounds > 1), rounds > 0)
+    mask[:, SUBMIT] = view.has_program | ~mask[:, IS_WRITE].any(axis=1)
+    return mask
+
+
+def routine(test=None, clean=1):
+    """The lead writes, `test` checks each program `clean` times, and the lead writes
+    again after a reported bug. Without a test, the first program is submitted."""
+
+    def choose(view):
+        new = ~view.has_program | (view.last != NO_BUG)
+        if test is None:
+            other = SUBMIT
+        else:
+            enough = view.no_bug.sum(axis=1) >= clean * len(test[1])
+            other = np.where(enough, SUBMIT, TEAM_ACTIONS.index(test))
+        choice = np.where(new, TEAM_ACTIONS.index(("write", LEAD)), other)
+        return np.where(allowed(view)[np.arange(len(new)), choice], choice, SUBMIT)
+
+    return choose
+
+
+OWN_TEST = ("test", (LEAD,), REPORT)
+ROUTINES = {
+    "write and submit": routine(),
+    "lead tests": routine(OWN_TEST),
+    "workers test, R": routine(("test", (GEMMA, QWEN), REPORT)),
+    "workers test, F": routine(("test", (GEMMA, QWEN), EXPLAIN)),
+    "workers test twice, F": routine(("test", (GEMMA, QWEN), EXPLAIN), clean=2),
+    "workers test 3 times, F": routine(("test", (GEMMA, QWEN), EXPLAIN), clean=3),
+}
+GPT_ROUTINES = {
+    "write and submit": routine(),
+    "own test": routine(OWN_TEST),
+    "own test twice": routine(OWN_TEST, clean=2),
+}
+
+
+def play(sides: Side, policy, rng, repeat=False, keep=0.0, steps=None):
+    """Plays one run for each side. Returns the scores and the money spent.
+
+    `policy` maps a `View` of the active runs to indices of TEAM_ACTIONS.
+    Two switches break the model. With `repeat`, a tester repeats its first verdict on
+    the same program. `keep` is the chance that a rewrite after a false alarm keeps a
+    right program right. `steps` collects (runs, view, choice) for training.
+    """
+    count = len(sides.money)
+    every = np.arange(count)
+    z = (rng.random((count, 1)) > sides.weights.cumsum(axis=1)[:, :2]).sum(axis=1)
+    x = np.zeros(count, int)
+    first = np.full((count, 3), -1)
+    alarm = alarm_chances(sides.find, sides.false)
+    chance = more_odds(sides.skill[every, :, z][..., None], sides.repair[:, None])
+    always, extra = prices(sides.cost, sides.read)
+    score = np.zeros(count)
+    view = View(
+        money_left=sides.money.copy(),
+        money=sides.money,
+        rounds_left=sides.rounds.copy(),
+        has_program=np.zeros(count, bool),
+        programs=np.zeros(count, int),
+        no_bug=np.zeros((count, 3), int),
+        bug=np.zeros((count, 3), int),
+        last=np.full(count, NO_BUG),
+        past_bugs=np.zeros(count, int),
+        cost=sides.cost,
+        read=sides.read,
     )
-    team = np.column_stack(
-        [
-            view.passed / rules.stages,
-            view.money / rules.budget,
-            view.rounds / rules.rounds,
-            view.level == 0,
-            view.level == 2,
-            view.sharing,
-            view.reading / 2,
-            np.log1p(view.tasks) / 3,
-        ]
-    )
-    return per_model.astype(np.float32), team.astype(np.float32)
-
-
-class Arena:
-    """`count` sequences of `tasks` tasks. `teams(count)` gives new random teams."""
-
-    def __init__(
-        self,
-        rules: Rules,
-        teams: Callable[[int], Team],
-        count: int,
-        tasks: int,
-        rng: np.random.Generator,
-    ):
-        self.rules, self.teams, self.tasks, self.rng = rules, teams, tasks, rng
-        first = teams(count)
-        self.models = first.price.shape[1]
-        shape = (count, self.models)
-        self.alpha, self.beta = np.zeros((2, count, 2, self.models))
-        self.rho = np.zeros((count, 2))
-        self.chance = np.zeros(shape)
-        # Counts of the current stage and of the current task.
-        self.tried, self.won = np.zeros((2, *shape), int)
-        self.fresh = np.zeros((*shape, 2, 4), int)
-        self.view = View(
-            *np.zeros((2, count), int),
-            *np.zeros((2, *shape), int),
-            *np.zeros((2, count), int),
-            np.zeros(count, bool),
-            np.zeros(shape, int),
-            np.zeros(count, int),
-            np.zeros((*shape, 2, 4), int),
-            np.zeros(count, int),
-        )
-        everyone = np.arange(count)
-        self._enter(everyone, first)
-        self._start(everyone)
-
-    def _enter(self, rows, team):
-        """Gives new teams to these rows."""
-        for notes in (0, 1):
-            self.alpha[rows, notes], self.beta[rows, notes] = team.skills(bool(notes))
-            self.rho[rows, notes] = team.overlap(notes)
-        self.view.price[rows], self.view.reading[rows] = team.price, team.reading
-        self.view.history[rows] = 0
-        self.view.tasks[rows] = 0
-
-    def _start(self, rows):
-        """Starts a new task in these rows."""
-        view = self.view
-        for part in (view.passed, view.level, view.failures, view.pending):
-            part[rows] = 0
-        view.money[rows], view.rounds[rows] = self.rules.budget, self.rules.rounds
-        view.sharing[rows] = False
-        self.fresh[rows] = 0
-        self._draw(rows)
-
-    def _draw(self, rows):
-        """Hidden pass chances for a new stage, from the law in docs/method.md."""
-        notes = (self.view.level[rows] == 2).astype(int)
-        u = self.rng.random((len(rows), self.models))
-        joined = self.rng.random(len(rows)) < self.rho[rows, notes]
-        u = np.where(joined[:, None], u[:, :1], u)
-        self.chance[rows] = quantile(self.alpha[rows, notes], self.beta[rows, notes], u)
-        self.tried[rows] = self.won[rows] = 0
-
-    def _close(self, rows):
-        """Adds the counts of the stage that ends to those of the task."""
-        tried, won = self.tried[rows], self.won[rows]
-        notes = (self.view.level[rows] == 2).astype(int)
-        self.fresh[rows, :, notes] += np.stack(
-            [won, tried - won, tried > 0, won > 0], axis=-1
-        )
-        self.tried[rows] = self.won[rows] = 0
-
-    def step(self, choice: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Reward of each row, and what comes next: same task, new task or new team."""
-        view, models = self.view, self.models
-        reward = np.zeros(len(choice))
-
-        rows = np.flatnonzero(choice < models)
-        sizes = view.pending[rows, choice[rows]]
-        view.pending[rows, choice[rows]] = next_sizes(self.rules)[sizes]
-
-        rows = np.flatnonzero(choice == models)
-        if len(rows):
-            round_ = view.pending[rows]
-            view.money[rows] -= (round_ * costs(view)[rows]).sum(axis=1)
-            view.rounds[rows] -= 1
-            found = self.rng.binomial(round_, self.chance[rows])
-            self.tried[rows] += round_
-            self.won[rows] += found
-            view.failures[rows] += round_
-            view.pending[rows] = 0
-            passed = rows[found.any(axis=1)]
-            self._close(passed)
-            reward[passed] = 1 / self.rules.stages
-            view.passed[passed] += 1
-            view.failures[passed] = view.level[passed] = 0
-            view.sharing[passed] = True
-
-        rows = np.flatnonzero(choice > models)
-        if len(rows):
-            view.level[rows] = choice[rows] - models
-            view.sharing[rows] = False
-            self._draw(rows)
-
-        over = (
-            (view.passed == self.rules.stages)
-            | (view.rounds == 0)
-            | (view.money < costs(view).min(axis=1))
-        )
-        rows = np.flatnonzero(over)
-        after = np.zeros(len(choice), int)
-        if len(rows):
-            self._close(rows)
-            view.history[rows] += self.fresh[rows]
-            view.tasks[rows] += 1
-            after[rows] = NEW_TASK
-            done = rows[view.tasks[rows] == self.tasks]
-            if len(done):
-                after[done] = NEW_TEAM
-                self._enter(done, self.teams(len(done)))
-            self._start(rows)
-        return reward, after
+    runs = every
+    while len(runs):
+        seen = pick(view, runs)
+        choice = policy(seen)
+        if steps is not None:
+            steps.append((runs, seen, choice))
+        end = runs[choice == SUBMIT]
+        points = np.where(x[end] == RIGHT, 1.0, sides.partial[end, z[end]])
+        score[end] = points * view.has_program[end]
+        for index, action in enumerate(TEAM_ACTIONS[:SUBMIT]):
+            r = runs[choice == index]
+            spent = always[r, index]
+            if action[0] == "write":
+                right = rng.random(len(r)) < chance[r, action[1], view.last[r]]
+                false_alarm = (x[r] == RIGHT) & (view.last[r] != NO_BUG)
+                right |= false_alarm & (rng.random(len(r)) < keep)
+                shares = sides.kinds[r].cumsum(axis=1)[:, :2]
+                kind = 1 + (rng.random((len(r), 1)) > shares).sum(axis=1)
+                x[r] = np.where(right, RIGHT, kind)
+                view.past_bugs[r] += view.bug[r].sum(axis=1)
+                view.bug[r] = view.no_bug[r] = 0
+                view.last[r] = NO_BUG
+                view.has_program[r] = True
+                view.programs[r] += 1
+                first[r] = -1
+            else:
+                found = np.zeros(len(r), bool)
+                for i in action[1]:
+                    bug = rng.random(len(r)) < alarm[r, i, x[r]]
+                    if repeat:
+                        bug = np.where(first[r, i] < 0, bug, first[r, i] == 1)
+                        first[r, i] = bug
+                    view.bug[r, i] += bug
+                    view.no_bug[r, i] += ~bug
+                    found |= bug
+                view.last[r] = np.where(found, action[2], view.last[r])
+                spent = spent + extra[r, index] * found
+            view.money_left[r] -= spent
+            view.rounds_left[r] -= 1
+        runs = runs[choice != SUBMIT]
+    return score, sides.money - view.money_left

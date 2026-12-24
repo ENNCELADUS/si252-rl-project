@@ -1,4 +1,5 @@
 .venv/
+.vscode/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -15,3 +16,5 @@ dist/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+data/liveoibench/
+runs/

@@ -26,7 +26,7 @@ line-length = 88
 respect-gitignore = false
 force-exclude = true
 include = ["*.py", "*.pyi", "pyproject.toml"]
-extend-exclude = [".worktrees", ".venv*", "third_party", "node_modules"]
+extend-exclude = ["data", ".worktrees", ".venv*", "third_party", "node_modules"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I"]

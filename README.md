@@ -1,8 +1,8 @@
-# When Can a Team of Cheap Models Beat One Expensive Model?
+# Can a Cheap Lead with Cheap Workers Beat One Strong Model?
 
 Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*).
 
-An expensive model is strong, but each attempt costs a lot. We study when a team of cheap, different models can beat it with no more money or time, and how the team should share what it learns. The main work is mathematical modeling, theory and simulation. A small test on real models checks the predictions.
+DeepSeek V4.1 Flash leads two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard olympiad problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, and if a rule learned by RL improves the teamwork. The project has four parts: math, theory, simulation with RL, and a test on real models.
 
 **Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
@@ -12,13 +12,13 @@ Read them in this order.
 
 | Document | Question it answers |
 |---|---|
-| [Research question](docs/research-question.md) | What do we study, what counts as a win, and what is new? |
-| [Method](docs/method.md) | What is the problem in math, and how do we solve it? |
-| [Proofs](docs/proofs.md) | Why are the results P1–P6 of the method true? |
-| [Roadmap](docs/roadmap.md) | What do we test, what work is left, and what does each item deliver? |
-| [Results](docs/results.md) | What did we find? |
+| [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
+| [Method](docs/method.md) | What is the problem in math, and what follows from it? |
+| [Proofs](docs/proofs.md) | Why are the results L1 to L5 true? |
+| [Design](docs/lead-team-design.md) | How do we simulate it, and how do we test real models? |
+| [Roadmap](docs/roadmap.md) | What work is left? |
+| [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |
-| [Literature review](docs/literature-review.md) | What does the literature say, and how did it change the design? |
 
 ## Development
 
@@ -42,89 +42,49 @@ uv run --locked ruff format --check .
 uv run --locked python -m pytest -q -rs
 ```
 
-## Model API
+## Simulation
 
-[`cheap_teams.gateway`](src/cheap_teams/gateway.py) sends one prompt to `deepseek-pro`, `kimi` or `gpt-6.1-sol`. The answer has the same form for all three: text, finish reason and token usage. Put `GATEWAY_API_KEY`, `GATEWAY_API_BASE` and `GATEWAY_MODEL` (the default model) in `.env`, and let uv load the file. This command makes a paid call:
-
-```sh
-uv run --locked --env-file .env python -c "from cheap_teams.gateway import complete; print(complete('Say hello.'))"
-```
-
-For OpenRouter, set `OPENROUTER_API_KEY` in the local `.env` file. Keep the school key separate.
-Select `deepseek/deepseek-v4.1-flash-1017`, `google/gemma-4-26b-a4b-it` or `qwen/qwen3.7-flash` by model ID. The client uses one fixed provider for each model.
-This example makes one paid request per model without retries.
+This trains the RL rule and makes the results and figures again:
 
 ```sh
-uv run --locked --env-file .env python - <<'PY'
-from cheap_teams.gateway import OPENROUTER_MODELS, complete
-
-for model in OPENROUTER_MODELS:
-    print(complete("Reply with OK.", model=model, max_tokens=128, retries=0))
-PY
+uv run --locked python scripts/simulate.py
 ```
 
-The tests use a fake connection and make no API calls.
+## Real test
+
+It needs macOS and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
+
+```sh
+npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
+```
+
+Put `OPENROUTER_API_KEY`, `GATEWAY_API_KEY` and `GATEWAY_API_BASE` in `.env`. The last two are for GPT-6.1 Sol on the school gateway. Get the benchmark once (23 GB):
+
+```sh
+mkdir -p data/liveoibench
+base=https://huggingface.co/datasets/LiveOIBench
+curl -L -o data/liveoibench/problems.parquet $base/LiveOIBench/resolve/main/data/liveoibench_v1.parquet
+for year in 2024 2025; do
+  curl -L -C - -o data/liveoibench/tests_$year.parquet $base/LiveOIBench_tests/resolve/main/liveoibench_testcases_v1_$year.parquet
+done
+```
+
+These commands make **paid** calls, except the last one. The script stops before $100 in total.
+
+```sh
+uv run --locked --env-file .env python scripts/run_test.py one --side team --problem "COCI-2025-CONTEST_#4-benzinska"
+uv run --locked --env-file .env python scripts/run_test.py pilot
+uv run --locked --env-file .env python scripts/run_test.py blocks
+uv run --locked python scripts/run_test.py score
+```
 
 ## Layout
 
-- `src/cheap_teams/`: Python package
-- `scripts/`: programs that fetch data and produce the results
-- `tests/`: tests and repository rules
-- `docs/`: research question, method, roadmap, literature review and project brief
-- `docs/literature-review.sqlite`: detailed notes and sources behind the literature review
-- `data/monkey_business.csv`: passes per problem in a [public dataset](https://huggingface.co/datasets/ScalingIntelligence/monkey_business) (MIT license)
-- `results/results.sqlite`: experiment runs and results
-
-Fit the public data again. This takes about a minute and replaces the item 2 tables and figure:
-
-```sh
-uv run --locked python scripts/fit_public_data.py
-```
-
-Compute the win/lose maps again. This takes about a minute and replaces the item 5 tables and figures:
-
-```sh
-uv run --locked python scripts/win_maps.py
-```
-
-Compare the share levels again (item 6). This takes about 30 seconds:
-
-```sh
-uv run --locked python scripts/share_levels.py
-```
-
-Compare the policies on random teams again (item 7). This takes about 15 minutes:
-
-```sh
-uv run --locked python scripts/compare_policies.py
-```
-
-Compute the learning curves again (item 8). This takes about 25 minutes:
-
-```sh
-uv run --locked python scripts/learning_curves.py
-```
-
-Compute the results for teams of eight models again (item 9). This takes about 25 minutes:
-
-```sh
-uv run --locked python scripts/large_team.py
-```
-
-Fetch the data again. This reads about 3 GB over the network and stores less than 1 MB:
-
-```sh
-uv run scripts/fetch_monkey_business.py data/monkey_business.csv
-```
-
-Read the notes on one topic (`novelty`, `model_realism`, `prior_math` or `experiment_soundness`):
-
-```sh
-sqlite3 docs/literature-review.sqlite "SELECT content FROM note WHERE topic = 'novelty' ORDER BY id"
-```
-
-Find every note that cites a paper:
-
-```sh
-sqlite3 -box docs/literature-review.sqlite "SELECT DISTINCT n.id, n.topic, n.kind FROM note n JOIN note_source s ON s.note_id = n.id WHERE s.url LIKE '%2611.09798%'"
-```
+- `src/cheap_teams/lead.py`: the math model, the best plan and the formulas
+- `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
+- `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi
+- `src/cheap_teams/scorer.py`: the official score of a program
+- `scripts/`: programs that make the results
+- `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
+- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule.
+- `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.
