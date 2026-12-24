@@ -42,6 +42,16 @@ uv run --locked ruff format --check .
 uv run --locked python -m pytest -q -rs
 ```
 
+## Model API
+
+[`cheap_teams.gateway`](src/cheap_teams/gateway.py) sends one prompt to `deepseek-pro`, `kimi` or `gpt-6.1-sol`. The answer has the same form for all three: text, finish reason and token usage. Put `GATEWAY_API_KEY`, `GATEWAY_API_BASE` and `GATEWAY_MODEL` (the default model) in `.env`, and let uv load the file. This command makes a paid call:
+
+```sh
+uv run --locked --env-file .env python -c "from cheap_teams.gateway import complete; print(complete('Say hello.'))"
+```
+
+The tests use a fake connection and make no API calls.
+
 ## Layout
 
 - `src/cheap_teams/`: Python package
