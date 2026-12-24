@@ -50,6 +50,19 @@ uv run --locked python -m pytest -q -rs
 uv run --locked --env-file .env python -c "from cheap_teams.gateway import complete; print(complete('Say hello.'))"
 ```
 
+For OpenRouter, set `OPENROUTER_API_KEY` in the local `.env` file. Keep the school key separate.
+Select `qwen/qwen3.7-flash` or `google/gemma-4-26b-a4b-it` by model ID.
+This example makes one paid request per model without retries.
+
+```sh
+uv run --locked --env-file .env python - <<'PY'
+from cheap_teams.gateway import OPENROUTER_MODELS, complete
+
+for model in OPENROUTER_MODELS:
+    print(complete("Reply with OK.", model=model, max_tokens=128, retries=0))
+PY
+```
+
 The tests use a fake connection and make no API calls.
 
 ## Layout

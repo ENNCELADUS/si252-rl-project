@@ -1,4 +1,4 @@
-"""One client for the three models behind the API gateway.
+"""One client for the school gateway and OpenRouter.
 
 The formats follow gateway.ts of the PPI-Agent-RSI project. deepseek-pro and kimi use
 Chat Completions at /start, and gpt-6.1-sol uses Responses at /response. All answers are
@@ -16,7 +16,8 @@ from itertools import count
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-MODELS = ("deepseek-pro", "kimi", "gpt-6.1-sol")
+OPENROUTER_MODELS = ("qwen/qwen3.7-flash", "google/gemma-4-26b-a4b-it")
+MODELS = ("deepseek-pro", "kimi", "gpt-6.1-sol", *OPENROUTER_MODELS)
 FINISH = {
     "stop": "stop",
     "end": "stop",
@@ -85,16 +86,20 @@ def complete(
     """Send one prompt and return the full answer.
 
     `model` replaces GATEWAY_MODEL. `effort` is "off", "low", "medium" or "high", and
-    None keeps the default of the model. kimi has no such setting. `max_tokens` includes
+    None keeps the default. Use None for Kimi and OpenRouter. `max_tokens` includes
     reasoning. `timeout` is in seconds, for the whole call with its retries. A failed
     try can cost money, but its tokens are not in the returned usage.
     """
     model = model or _setting("GATEWAY_MODEL")
     if model not in MODELS:
         raise ValueError(f"unsupported model {model!r}, use one of {MODELS}")
-    if effort is not None and model == "kimi":
-        raise ValueError("kimi has no effort setting")
-    key, base = _setting("GATEWAY_API_KEY"), _setting("GATEWAY_API_BASE")
+    if effort is not None and model not in ("deepseek-pro", "gpt-6.1-sol"):
+        raise ValueError(f"effort is not supported for {model}")
+    if model in OPENROUTER_MODELS:
+        key = _setting("OPENROUTER_API_KEY")
+        base = "https://openrouter.ai/api/v1"
+    else:
+        key, base = _setting("GATEWAY_API_KEY"), _setting("GATEWAY_API_BASE")
     url = urlsplit(base)
     if url.scheme not in ("http", "https") or not url.hostname or "@" in url.netloc:
         raise ValueError("GATEWAY_API_BASE must be an HTTP(S) URL without credentials")
@@ -103,7 +108,8 @@ def complete(
         route, read = "/response", _read_responses
         body = _responses_body(model, system, prompt, effort, max_tokens)
     else:
-        route, read = "/start", _read_chat
+        route = "/chat/completions" if model in OPENROUTER_MODELS else "/start"
+        read = _read_chat
         body = _chat_body(model, system, prompt, effort, max_tokens)
     request = urllib.request.Request(
         base.rstrip("/") + route,
@@ -146,8 +152,10 @@ def _chat_body(model, system, prompt, effort, max_tokens) -> dict:
         "messages": [*messages, {"role": "user", "content": prompt}],
         "stream": True,
         "stream_options": {"include_usage": True},
-        "max_completion_tokens": max_tokens,
     }
+    if model in OPENROUTER_MODELS:
+        return {**body, "max_tokens": max_tokens}
+    body["max_completion_tokens"] = max_tokens
     if effort == "off":
         body["thinking"] = {"type": "disabled"}
     elif effort is not None:

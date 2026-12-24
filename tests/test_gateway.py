@@ -98,6 +98,28 @@ def net(monkeypatch):
     return fake
 
 
+@pytest.mark.parametrize("model", ["qwen/qwen3.7-flash", "google/gemma-4-26b-a4b-it"])
+def test_openrouter(net, monkeypatch, model):
+    monkeypatch.delenv("GATEWAY_API_BASE")
+    monkeypatch.delenv("GATEWAY_API_KEY")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "router-test")
+    net.replies = [Reply(chat("OK", {"prompt_tokens": 4, "completion_tokens": 1}))]
+    result = complete("Hi", model=model, max_tokens=64)
+    (request,) = net.requests
+    assert request.full_url == "https://openrouter.ai/api/v1/chat/completions"
+    assert request.get_header("Authorization") == "Bearer router-test"
+    body = json.loads(request.data)
+    assert body["model"] == model and body["max_tokens"] == 64
+    assert result.text == "OK" and result.usage == Usage(4, 0, 0, 1, 0)
+
+
+def test_openrouter_never_uses_school_key(net, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        complete("Hi", model="qwen/qwen3.7-flash")
+    assert not net.requests
+
+
 CHAT_BODY = {
     "messages": [
         {"role": "system", "content": "Be short."},
