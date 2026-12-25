@@ -1,11 +1,12 @@
 import json
 
 import pytest
+from test_sandbox import works
 
 from cheap_teams import scorer
 
-if not scorer.EVALUATOR.exists():
-    pytest.skip("the evaluator is not on this computer", allow_module_level=True)
+if not works() or not scorer.EVALUATOR.exists():
+    pytest.skip("needs bubblewrap and the evaluator", allow_module_level=True)
 
 ADD = "#include <bits/stdc++.h>\nint main() { long long a, b; std::cin >> a >> b; %s }"
 SUM = "std::cout << a + b;"

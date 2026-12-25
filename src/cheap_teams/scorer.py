@@ -1,7 +1,7 @@
 """Score C++ programs on LiveOIBench problems with the official evaluator.
 
-The evaluator is written for Linux. `prepare` downloads one fixed commit and changes
-the few lines that do not work, or are not safe, on a Mac.
+`prepare` downloads one fixed commit of the evaluator, and changes the few lines that
+are not safe or not right with our sandbox.
 """
 
 import io
@@ -11,8 +11,6 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from cheap_teams import sandbox
-
 DATA = Path(__file__).resolve().parents[2] / "data" / "liveoibench"
 EVALUATOR = DATA / "evaluator"
 PROBLEMS = DATA / "problems"
@@ -20,11 +18,9 @@ PROBLEMS = DATA / "problems"
 COMMIT = "7759e3b8672307cfbdc8ab8e679bd87cc1dd4c12"
 URL = f"https://codeload.github.com/LiveOIBench/LiveOIBench-Evaluation/tar.gz/{COMMIT}"
 
-IMPORT = "import psutil\nfrom cheap_teams.sandbox import TOOLS, wrap\n"
+IMPORT = "import psutil\nfrom cheap_teams.sandbox import STACK_KB, wrap\n"
 # File, old text, new text, and how often the old text must occur.
 PATCHES = [
-    # macOS has no static linking.
-    ("base_judge.py", '"-static", ', "", 3),
     # A program can also attack the compiler.
     ("base_judge.py", "import math\n", IMPORT, 1),
     (
@@ -33,11 +29,8 @@ PATCHES = [
         "                wrap(compile_command, Path(self.evaluation_path)),\n"
         "                timeout=60,\n"
         "                env={\n"
-        '                    "PATH": f"{self.evaluation_path}/.bin:/usr/bin:/bin",\n'
-        '                    "SDKROOT": f"{TOOLS}/SDKs/MacOSX.sdk",\n'
+        '                    "PATH": "/usr/bin:/bin",\n'
         '                    "TMPDIR": os.path.dirname(executable_path),\n'
-        '                    "CPLUS_INCLUDE_PATH":'
-        ' f"{self.evaluation_path}/.include",\n'
         "                },\n",
         2,
     ),
@@ -78,24 +71,22 @@ PATCHES = [
         'stdout_data.decode(errors="replace")',
         1,
     ),
-    # macOS has no RLIMIT_AS, so the monitor stops a program that uses too much memory.
     (
         "batch_judge.py",
-        "RLIMIT_AS, (memory_limit_bytes, memory_limit_bytes)",
-        "RLIMIT_FSIZE, (1 << 28, 1 << 28)",
+        "    resource.setrlimit(resource.RLIMIT_AS,",
+        "    resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 28, 1 << 28))\n"
+        "    resource.setrlimit(resource.RLIMIT_STACK, (STACK_KB << 10,) * 2)\n"
+        "    resource.setrlimit(resource.RLIMIT_AS,",
         1,
     ),
-    ("batch_judge.py", "(proc, time_limit,", "(proc, time_limit, memory_limit,", 1),
+    # The program is a child of the sandbox.
     (
         "batch_judge.py",
-        "if cpu_time > time_limit:",
-        "if cpu_time > time_limit or mem_usage > memory_limit:",
-        1,
-    ),
-    (
-        "batch_judge.py",
-        "(proc, cpu_time_limit, monitor_data)",
-        "(proc, cpu_time_limit, memory_limit_mb, monitor_data)",
+        "            cpu_time = proc.cpu_times().user + proc.cpu_times().system\n"
+        "            mem_usage = proc.memory_info().rss / (1024 * 1024)  # in MB\n",
+        "            family = [proc, *proc.children(recursive=True)]\n"
+        "            cpu_time = sum(sum(p.cpu_times()[:2]) for p in family)\n"
+        "            mem_usage = max(p.memory_info().rss for p in family) / 2**20\n",
         1,
     ),
 ]
@@ -133,11 +124,10 @@ def score(problem_id: str, cpp_source: str) -> float:
     # The evaluator puts the names in shell commands, so give it plain ones.
     problem = Problem(str(folder), "task", "0", "contest", "round", "")
     with tempfile.TemporaryDirectory() as work:
-        sandbox.prepare(Path(work))
         source = Path(work, "solution.cpp")
         source.write_text(cpp_source)
         best = 0.0
-        for _ in range(2):  # a busy Mac can make a program too slow, so try again
+        for _ in range(2):  # a busy computer can make a program too slow, so try again
             result, _ = BatchJudge(work).judge(
                 problem, str(source), stop_on_failure=True
             )

@@ -1,4 +1,9 @@
-"""Runs commands of a model without network, and with writes only in one folder."""
+"""Runs commands of a model without network, and with writes only in one folder.
+
+It needs Linux and bubblewrap (`bwrap`). A command sees only the system programs in /usr
+and its folder: no user files, no folder of another agent, no process outside, and no
+drives or programs of Windows under WSL.
+"""
 
 import os
 import signal
@@ -7,88 +12,32 @@ import tempfile
 import time
 from pathlib import Path
 
-# Model code must not read the user's files, the folder of another agent, or the keys
-# of another process.
-PROFILE = """(version 1)
-(allow default)
-{network}
-(deny file-write*)
-(allow file-write* (subpath "{folder}") (literal "/dev/null"))
-(deny file-read* (subpath "{home}"))
-(deny file-read* (subpath "/private/var/folders") (subpath "/private/tmp"))
-(allow file-read-metadata (subpath "/private/var/folders") (subpath "/private/tmp"))
-(allow file-read* (subpath "{folder}"))
-(deny process-info*)
-(allow process-info* (target self))
-(deny signal)
-(allow signal (target same-sandbox))
-(deny process-exec (literal "/bin/ps"))
-"""
-TOOLS = "/Library/Developer/CommandLineTools"
 OUTPUT = 4000
-HEADERS = (
-    "algorithm any array atomic bitset cassert cctype cerrno cfloat charconv chrono "
-    "cinttypes climits cmath complex condition_variable cstdarg cstddef cstdint "
-    "cstdio cstdlib cstring ctime deque exception forward_list fstream functional "
-    "future initializer_list iomanip iostream iterator limits list locale map "
-    "memory mutex new numeric optional queue random ratio regex set shared_mutex "
-    "sstream stack stdexcept string string_view system_error thread tuple "
-    "type_traits typeindex typeinfo unordered_map unordered_set utility valarray "
-    "variant vector"
-)
-
-# On macOS, std::cin needs 1.4 microseconds for a number, and with this buffer 0.2.
-# Without it, correct programs with a large input are too slow. scanf still works.
-FAST_CIN = """#include <cstdio>
-#include <iostream>
-static struct FastCin : std::streambuf {
-    FastCin() { std::cin.rdbuf(this); }
-    int underflow() {
-        return stdin->_r > 0 ? *stdin->_p : ungetc(getc_unlocked(stdin), stdin);
-    }
-    int uflow() { return getc_unlocked(stdin); }
-    int pbackfail(int c) { return ungetc(c, stdin); }
-} &fast_cin = *new FastCin;
-"""
-# Contest servers give the stack more than the 8 MB of macOS.
-COMPILER = f"""#!/bin/sh
-exec {TOOLS}/usr/bin/clang++ -include "${{0%/*}}/../.include/fast_cin.h" \\
-  -Wno-unused-command-line-argument -Wl,-stack_size,0x10000000 "$@"
-"""
+STACK_KB = 262_144  # contest servers give the stack more than the usual 8 MB
 
 
-def wrap(command: list[str], folder: Path, network: bool = False) -> list[str]:
-    """The command in a sandbox. `folder` must be outside the home folder."""
-    profile = PROFILE.format(
-        network="" if network else "(deny network*)",
-        folder=Path(folder).resolve(),
-        home=Path.home().resolve(),
-    )
-    return ["/usr/bin/sandbox-exec", "-p", profile, *command]
-
-
-def prepare(folder: Path) -> None:
-    """Adds bits/stdc++.h, and a g++ with fast input and a large stack."""
-    header = folder / ".include/bits/stdc++.h"
-    header.parent.mkdir(parents=True)
-    header.write_text("".join(f"#include <{name}>\n" for name in HEADERS.split()))
-    (folder / ".include/fast_cin.h").write_text(FAST_CIN)
-    (folder / ".bin").mkdir()
-    (folder / ".bin/g++").write_text(COMPILER)
-    (folder / ".bin/g++").chmod(0o755)
+def wrap(command: list[str], folder: Path, network=False, readable=()) -> list[str]:
+    """The command in a sandbox. It can also read the paths in `readable`."""
+    line = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent"]
+    line += ["--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev"]
+    for name in ("bin", "sbin", "lib", "lib64"):
+        line += ["--symlink", f"usr/{name}", f"/{name}"]
+    paths = ["/etc/alternatives", "/etc/ld.so.cache", *readable]
+    if network:
+        line.append("--share-net")
+        paths += ["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"]
+    for path in paths:
+        line += ["--ro-bind", str(path), str(path)]
+    folder = str(Path(folder).resolve())
+    return [*line, "--bind", folder, folder, "--remount-ro", "/", "--", *command]
 
 
 def run(command: str, folder: Path, seconds: float = 30, memory_mb: int = 1024) -> str:
     """Run a shell command. Returns the exit state and the shortened output."""
     # The limit on written files stops endless output before it fills the disk.
-    line = ["/bin/bash", "-c", f"ulimit -f 400000\n{command}"]
-    env = {
-        "PATH": f"{folder}/.bin:{TOOLS}/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-        "SDKROOT": f"{TOOLS}/SDKs/MacOSX.sdk",
-        "HOME": str(folder),
-        "TMPDIR": str(folder),
-        "CPLUS_INCLUDE_PATH": str(folder / ".include"),
-    }
+    limits = f"ulimit -f 200000; ulimit -s {STACK_KB}"
+    line = ["/bin/bash", "-c", f"{limits}\n{command}"]
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "TMPDIR": str(folder)}
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen(
             wrap(line, folder),
@@ -124,13 +73,16 @@ def stop(process: subprocess.Popen) -> None:
     """Stop a process that has its own session, with all its children."""
     try:
         os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass  # macOS gives a permission error if only finished processes are left
+    except ProcessLookupError:
+        pass
     process.wait()
 
 
 def _memory_mb(group: int) -> float:
-    command = ["/bin/ps", "-axo", "pgid=,rss="]
+    """The memory of a process group, without the compiler: g++ needs 300 MB for
+    bits/stdc++.h, and some problems allow only 256 MB."""
+    command = ["/usr/bin/ps", "-axo", "pgid=,rss=,comm="]
     listing = subprocess.run(command, capture_output=True, text=True).stdout
-    rows = (line.split() for line in listing.splitlines())
-    return sum(int(rss) for pgid, rss in rows if int(pgid) == group) / 1024
+    rows = (line.split(None, 2) for line in listing.splitlines())
+    used = (int(r) for g, r, name in rows if int(g) == group and name != "cc1plus")
+    return sum(used) / 1024

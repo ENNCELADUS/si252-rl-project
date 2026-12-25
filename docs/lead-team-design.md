@@ -249,7 +249,7 @@ Each agent is one process of [pi](https://github.com/earendil-works/pi), a codin
 - The [runner](../src/cheap_teams/team.py) owns only the limits, the files, the posts, the controller and the log. It gives no hint about the quality of a program.
 - The rules about testing are the same text on all sides: test the examples, compare with a slow program on small inputs, and try large inputs. The team text adds only the job.
 - There is one more tool, `direct`, only for DeepSeek as the director. It only names jobs or submits.
-- No side gets the skills, files or settings that pi finds on the Mac.
+- No side gets the skills, files or settings that pi finds on the computer.
 
 ### Problems
 
@@ -257,7 +257,7 @@ Take the problems of [LiveOIBench](https://liveoibench.github.io/) that meet all
 
 - **Main test:** 20 problems. Take 2025 first, then 2024, each from high to low difficulty. Break ties by problem name.
 - **Pilot:** 4 problems at places 3, 9, 15 and 21 of this order, so that they are as hard as the main problems. The main test takes the first 20 of the rest.
-- **Before use:** a correct reference solution must get full points on this Mac. If this fails, if there is no such solution, or if the statement accepts several right answers, take the next problem. There are no problems left after these 24.
+- **Before use:** a correct reference solution must get full points on the computer of the real test. If this fails, if there is no such solution, or if the statement accepts several right answers, take the next problem. There are no problems left after these 24.
 
 The models can know these problems, because they are older than the models. This is true for all sides, but not equally. The report says so.
 
@@ -265,7 +265,7 @@ The models can know these problems, because they are older than the models. This
 
 - The agents get the problem statement, with its examples and limits. They do not get the subtask results, the official tests, the source or the name of the contest.
 - A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts, as in [End](#end).
-- The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. Output is cut to 4,000 characters.
+- The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. The memory of the compiler does not count. Output is cut to 4,000 characters.
 - The final program is in C++17.
 - A call that did not reach the provider costs nothing, and pi tries it again. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
 
@@ -282,13 +282,13 @@ Count tokens from the usage that the API reports, at the prices in the [roadmap]
 3. **Plan for 2 blocks. Stop after 3.** The team runs of the first design cost at most $0.065. If the new ones cost about the same, a block costs about $15: at most $10 for GPT, and about $5 for the other sides.
 4. At $100 the runner stops all calls. An incomplete block does not count in the main comparison.
 
-### Time on the Mac
+### Time on the computer
 
 12 runs at the same time, so one block takes at most 9 hours. A run is stored before it starts, with its highest cost of $0.50. So a crash or a second process cannot pass the $100. After a stop, only the unfinished runs start again. The final programs are scored first, and then the other saved main programs, with a limit of 12 hours.
 
 ### Scorer
 
-Use the [LiveOIBench evaluator](https://github.com/LiveOIBench/LiveOIBench-Evaluation) (Apache-2.0) with changes for macOS: no static linking, a `bits/stdc++.h` file, and no `RLIMIT_AS`. The sandbox gives agents and scorer the same compiler, with a large stack and fast `std::cin`, because `std::cin` on macOS is about 7 times slower. A busy Mac can make a right program too slow. So if a program gets less than 100 points, score it again and keep the better score. Without `RLIMIT_AS`, stop a program that uses more than the memory limit. Run all programs without network. The official comparison accepts a small relative error (`1e-6`) if the answer is one number, also for whole numbers. We keep it, so full points do not always mean a right program.
+Use the [LiveOIBench evaluator](https://github.com/LiveOIBench/LiveOIBench-Evaluation) (Apache-2.0) with a few changes: it runs the compiler and the programs in our sandbox, limits the output, and gives a stack of 256 MB, as contest servers do. A busy computer can make a right program too slow. So if a program gets less than 100 points, score it again and keep the better score. The official comparison accepts a small relative error (`1e-6`) if the answer is one number, also for whole numbers. We keep it, so full points do not always mean a right program.
 
 Download the test files of 2024 and 2025 once (23 GB) to a folder that Git ignores.
 

@@ -53,9 +53,10 @@ uv run --locked python scripts/simulate.py
 
 ## Real test
 
-It needs macOS and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
+It needs Linux (we use Ubuntu 26.04 under WSL), `g++`, [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox, and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
 
 ```sh
+sudo apt install g++ bubblewrap
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
 ```
 
@@ -70,7 +71,7 @@ for year in 2024 2025; do
 done
 ```
 
-These commands make **paid** calls, except the last one. The script stops before $100 in total. It keeps the Mac awake, but connect the power and leave the lid open.
+These commands make **paid** calls, except the last one. The script stops before $100 in total. Start it in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows).
 
 ```sh
 uv run --locked --env-file .env python scripts/run_test.py one --side rl --problem "COCI-2025-CONTEST_#4-benzinska"

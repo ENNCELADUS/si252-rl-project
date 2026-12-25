@@ -197,7 +197,6 @@ class Agent:
         self.root = Path(tempfile.mkdtemp(prefix="agent-")).resolve()
         self.folder = self.root / "work"
         self.folder.mkdir()
-        sandbox.prepare(self.folder)
         self.reserved, self.error = 0.0, None
         # Bytes of the prompt without the answers: now, and in the last finished call.
         # `known` also has the tokens of that call, with its answer.
@@ -256,7 +255,15 @@ class Agent:
     def talk(self, prompt: str) -> None:
         """Run pi until the agent ends its turn. It keeps the history of the agent."""
         self._write_spec()
-        command = ["pi", "--mode", "json", "--offline", "--no-extensions", "--no-mcp"]
+        pi = Path(shutil.which("pi")).resolve()  # <package>/dist/bundle/cli.js
+        command = [
+            str(pi),
+            "--mode",
+            "json",
+            "--offline",
+            "--no-extensions",
+            "--no-mcp",
+        ]
         command += ["--extension", str(self.root / "pi_extension.ts")]
         command += ["--no-skills", "--no-prompt-templates", "--no-themes"]
         command += ["--no-context-files", "--no-approve"]
@@ -266,7 +273,7 @@ class Agent:
         command += ["--continue"] * self.started + ["--", prompt]
         self.started = True
         env = {
-            "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+            "PATH": "/usr/bin:/bin",
             "HOME": str(self.root),
             "TMPDIR": str(self.root),
             "PI_CODING_AGENT_DIR": str(self.root),
@@ -276,7 +283,7 @@ class Agent:
         log = self.root / "pi.log"
         with log.open("ab") as output:
             process = subprocess.Popen(
-                sandbox.wrap(command, self.root, network=True),
+                sandbox.wrap(command, self.root, True, [pi.parents[2]]),
                 cwd=self.folder,
                 env=env,
                 stdin=subprocess.DEVNULL,

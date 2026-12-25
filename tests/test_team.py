@@ -26,7 +26,7 @@ from cheap_teams.lead import (
 )
 
 pytestmark = pytest.mark.skipif(
-    not works() or not shutil.which("pi"), reason="needs macOS, its sandbox and pi"
+    not works() or not shutil.which("pi"), reason="needs bubblewrap and pi"
 )
 CODE = "#include <bits/stdc++.h>\nint main() { std::cout << 1; }\n"
 PROBLEM = team.Problem("p", "Print 1.", 256)

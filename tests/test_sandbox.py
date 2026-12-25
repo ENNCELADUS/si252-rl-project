@@ -1,7 +1,7 @@
-"""The sandbox for programs that models write. It needs macOS."""
+"""The sandbox for programs that models write. It needs Linux."""
 
 import subprocess
-import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -10,32 +10,26 @@ from cheap_teams import sandbox
 
 
 def works() -> bool:
-    if sys.platform != "darwin":
+    if not Path("/usr/bin/bwrap").exists():
         return False
     command = sandbox.wrap(["/usr/bin/true"], Path("/tmp"))
     return subprocess.run(command, capture_output=True).returncode == 0
 
 
 pytestmark = pytest.mark.skipif(
-    not works(), reason="sandbox-exec needs macOS and cannot run in another sandbox"
+    not works(), reason="needs bubblewrap, and the right to use it"
 )
 
 
-@pytest.fixture
-def folder(tmp_path):
-    sandbox.prepare(tmp_path)
-    return tmp_path
-
-
-def test_compiles_and_runs(folder):
+def test_compiles_and_runs(tmp_path):
     code = "#include <bits/stdc++.h>\nint main() { std::regex r; std::cout << 6 * 7; }"
-    (folder / "a.cpp").write_text(code)
-    result = sandbox.run("g++ -std=c++17 -O2 a.cpp -o a && ./a", folder)
+    (tmp_path / "a.cpp").write_text(code)
+    result = sandbox.run("g++ -std=c++17 -O2 a.cpp -o a && ./a", tmp_path)
     assert result == "[exit code 0]\n42"
-    assert sandbox.run("python3 -c 'print(1)'", folder) == "[exit code 0]\n1\n"
+    assert sandbox.run("python3 -c 'print(1)'", tmp_path) == "[exit code 0]\n1\n"
 
 
-def test_input_is_fast_and_the_stack_is_large(folder):
+def test_input_is_fast_and_the_stack_is_large(tmp_path):
     code = """#include <iostream>
     int deep(int n) {
       volatile char a[1000];
@@ -45,13 +39,13 @@ def test_input_is_fast_and_the_stack_is_large(folder):
     int main() { long long s = 0, x; while (std::cin >> x) s += x;
       std::cout << s << " " << (deep(100000) != 7); }
     """
-    (folder / "a.cpp").write_text(code)
-    (folder / "in").write_text("1 " * 5_000_000)
-    assert "[exit code 0]" in sandbox.run("g++ -O2 a.cpp -o a", folder)
-    assert sandbox.run("./a < in", folder, 4) == "[exit code 0]\n5000000 1"
+    (tmp_path / "a.cpp").write_text(code)
+    (tmp_path / "in").write_text("1 " * 5_000_000)
+    assert "[exit code 0]" in sandbox.run("g++ -O2 a.cpp -o a", tmp_path)
+    assert sandbox.run("./a < in", tmp_path, 4) == "[exit code 0]\n5000000 1"
 
 
-def test_blocks_escape(folder, monkeypatch, tmp_path_factory):
+def test_blocks_escape(tmp_path, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("SECRET_KEY", "do-not-leak")
     outside = tmp_path_factory.mktemp("outside") / "x"
     other_agent = tmp_path_factory.mktemp("agent") / "main.cpp"
@@ -64,17 +58,35 @@ def test_blocks_escape(folder, monkeypatch, tmp_path_factory):
             f"cat {other_agent}",
             f"ls {other_agent.parent}",
             f"kill -9 {other.pid}",
+            "ls /mnt/c",  # the Windows drive under WSL
+            "echo x > /tmp/x",
+            "echo x > /x",
         ):
-            assert "[exit code 0]" not in sandbox.run(command, folder), command
+            assert "[exit code 0]" not in sandbox.run(command, tmp_path), command
         assert other.poll() is None
         other.kill()
     assert not outside.exists()
-    assert "do-not-leak" not in sandbox.run("env; ps -Eww -ax", folder)
+    assert "do-not-leak" not in sandbox.run("env; ps axeww", tmp_path)
 
 
-def test_limits(folder):
-    assert "stopped after 1 seconds" in sandbox.run("sleep 9", folder, seconds=1)
+def test_limits(tmp_path):
+    assert "stopped after 1 seconds" in sandbox.run("sleep 9", tmp_path, seconds=1)
     eat = "python3 -c 'x = b\"1\" * (600 << 20); import time; time.sleep(9)'"
-    assert "of memory" in sandbox.run(eat, folder, memory_mb=300)
-    long = sandbox.run("yes | head -c 9000000", folder)
+    assert "of memory" in sandbox.run(eat, tmp_path, memory_mb=300)
+    long = sandbox.run("yes | head -c 9000000", tmp_path)
     assert len(long) < sandbox.OUTPUT + 100 and "[... cut ...]" in long
+
+
+def test_the_compiler_can_use_more_memory_than_the_program(tmp_path):
+    code = "#include <bits/stdc++.h>\nint main() { std::regex r; std::cout << 1; }"
+    (tmp_path / "a.cpp").write_text(code)
+    command = "g++ -O2 a.cpp -o a && ./a"
+    assert sandbox.run(command, tmp_path, 60, memory_mb=100) == "[exit code 0]\n1"
+
+
+def test_a_stopped_command_leaves_no_process(tmp_path):
+    """Also not one that left its session and its group."""
+    sandbox.run("setsid sleep 987 & sleep 9", tmp_path, seconds=1)
+    time.sleep(0.5)
+    listing = subprocess.run(["ps", "-axo", "args="], capture_output=True, text=True)
+    assert "sleep 987" not in listing.stdout.splitlines()

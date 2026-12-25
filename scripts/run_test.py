@@ -10,10 +10,7 @@
 import argparse
 import csv
 import json
-import os
 import sqlite3
-import subprocess
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -160,8 +157,6 @@ def main() -> None:
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--problem")
     args = parser.parse_args()
-    if sys.platform == "darwin":  # sleep would cut the calls and stop the clock
-        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     if args.command == "one":
         if not args.side or not args.problem:
             parser.error("one needs --side and --problem")
