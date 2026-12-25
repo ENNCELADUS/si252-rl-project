@@ -8,8 +8,8 @@ The first design had RL only as advice, and DeepSeek without a call limit. It is
 
 - [x] **1. Theory.** The [method](method.md) in code, and L1 to L6 with [proofs](proofs.md) and numerical checks.
   - The [model](../src/cheap_teams/lead.py) has all jobs of the runner, and the [tests](../tests/test_lead.py) check each result and the planner.
-- [ ] **2. Runner.** Jobs, call limits, three directors, and no test of a program by the runner. A live test of the three cheap models on two easier problems.
-  - Now: the [runner](../src/cheap_teams/team.py) works in all tests with the real pi and a fake provider. The live test is left.
+- [x] **2. Runner.** Jobs, call limits, three directors, and no test of a program by the runner. A live test of the three cheap models on two easier problems.
+  - The [runner](../src/cheap_teams/team.py) works with the three real models, in 4 runs on 2 problems for $0.15 (runs 18 to 21 in `results/results.sqlite`). The first RL run showed that the workers lost most of their work. After the [fixes](lead-team-design.md#limits), all 6 finished jobs of Qwen ended with a post, before 0 of 4. One run failed because a provider did not answer.
 - [x] **3. Simulation and RL.** The simulator with the jobs of the runner, the best fixed routine, a rule trained by PPO, the win/lose map, and the price of communication. Settles H9, and H10 in simulation.
   - Both hold, but the gain of RL is small: 0.3 ± 0.3 points more than the best routine ([results](results.md)).
 - [x] **4. Review.** Codex reviews the theory and the code once, after items 1 to 3.
