@@ -43,6 +43,7 @@ from cheap_teams.lead import (
     STOP,
     TEST,
     Side,
+    allowed,
     best_plan,
     has,
     more_odds,
@@ -186,14 +187,17 @@ def check(pool, teams=160):
     show("Lost to the best plan, random teams, 4 steps", lost)
 
 
-def decisions(sides, seed):
-    """What the RL rule does, and how often the best routine does the same."""
+def decisions(sides, seed, best):
+    """What the RL rule does, and how often two routines do something else: the one of
+    the real test, and `best`."""
     steps = []
     result = play(sides, rule(load_rule(RULE)), np.random.default_rng(seed), steps)
-    views = [ROUTINES[FIXED](view) for _, view, _ in steps]
     mine = np.concatenate([choice for *_, choice in steps])
-    routine = np.concatenate(views)
-    full = np.concatenate([v.bug[:, GEMMA:].any(axis=1) for _, v, _ in steps])
+    routine, other = (
+        np.concatenate([ROUTINES[name](view) for _, view, _ in steps])
+        for name in (FIXED, best)
+    )
+    full = np.concatenate([allowed(v)[:, has(FULL)].any(axis=1) for _, v, _ in steps])
 
     def share(chosen, among):
         return chosen[mine][among].mean()
@@ -206,7 +210,8 @@ def decisions(sides, seed):
     runs = len(result.score)
     return {
         "steps in one run": len(mine) / runs,
-        "steps where the routine differs": (mine != routine).mean(),
+        "steps where the fixed routine differs": (mine != routine).mean(),
+        "steps where the best routine differs": (mine != other).mean(),
         "fixes with full posts, if possible": share(has(FULL), fixes & full),
         "test steps with a reader": share(has(READ), tests),
         "test steps with both workers": share(workers, tests),
@@ -227,21 +232,30 @@ def compare(team, gpt):
 
 
 def worlds(pool, teams=1000, runs=200):
-    """Outputs 1 and 5: all policies and GPT in each world."""
-    sides, foes = draw_sides(np.random.default_rng(SEED + 4), teams)
+    """Outputs 1 and 5: all policies and GPT in each world.
+
+    One half of the teams selects the best routines, and the other half gives the
+    results. So the intervals for the best routines are valid."""
+    sides, foes = draw_sides(np.random.default_rng(SEED + 4), 2 * teams)
+    lone_sides, last = alone(sides), slice(teams, None)
     names = [("team", p) for p in ("RL rule", *ROUTINES)]
     names += [("GPT", p) for p in ALONE_ROUTINES]
-    jobs = [
-        (sides if side == "team" else foes, p, world, runs, SEED + 5)
-        for world in WORLDS
-        for side, p in names
-    ]
+
+    def models(side, policy):
+        if side == "GPT":
+            return foes
+        return lone_sides if policy in ALONE_ROUTINES else sides
+
+    jobs = [(models(*n), n[1], w, runs, SEED + 5) for w in WORLDS for n in names]
     results = iter(pool.imap(simulate, jobs, chunksize=1))
     rows, wins = [], []
+    sides, foes = pick(sides, last), pick(foes, last)
     weaker = foes.skill[:, 0] < sides.skill[:, 0]
     groups = {"all": weaker | True, "below 1": weaker, "above 1": ~weaker}
     for world in WORLDS:
-        played = {name: next(results) for name in names}
+        everything = {name: next(results) for name in names}
+        first = {n: r.objective[:teams].mean() for n, r in everything.items()}
+        played = {n: pick(r, last) for n, r in everything.items()}
         mine = played["team", "RL rule"].objective
         for (side, p), r in played.items():
             row = [world, side, p, 100 * r.score.mean(), r.money.mean()]
@@ -250,7 +264,7 @@ def worlds(pool, teams=1000, runs=200):
             rows.append(row)
 
         def best(side, policies):
-            top = max(policies, key=lambda p: played[side, p].objective.mean())
+            top = max(policies, key=lambda p: first[side, p])
             return top, played[side, top]
 
         helped, lone = best("team", WORKER_ROUTINES), best("team", ALONE_ROUTINES)
@@ -261,6 +275,8 @@ def worlds(pool, teams=1000, runs=200):
             f"RL rule minus GPT, {foe}": mine - gpt.objective,
         }
         show(f"World {world}, objective", gap)
+        if world == "model":
+            routine = helped[0]
         team = {"RL rule": played["team", "RL rule"], helped[0]: helped[1]}
         for p, r in (team | {f"lead alone, {lone[0]}": lone[1]}).items():
             shares = compare(r, gpt)
@@ -276,7 +292,8 @@ def worlds(pool, teams=1000, runs=200):
     store("sim_outcomes", (*columns, "objective_gap", "objective_error"), wins)
 
     print("\nOutput 1, decisions of the RL rule")
-    what = decisions(pick(sides, np.repeat(np.arange(teams), 20)), SEED + 6)
+    many = pick(sides, np.repeat(np.arange(teams), 20))
+    what = decisions(many, SEED + 6, routine)
     store("sim_actions", ("measure", "value"), what.items())
     for name, value in what.items():
         print(f"  {name:36} {value:.3f}")
@@ -398,9 +415,10 @@ def train_limited(name, seed):
     return average(sides, rule(net, LIMITS[name]), 200, SEED + 5)
 
 
-def value(pool, seeds=3):
+def value(pool, seeds=4):
     """Output 3. Each rule is trained again, with the same number of updates. One
-    training changes the result by some tenths of a point, so take several seeds."""
+    training changes the result by some tenths of a point, so take several seeds. The
+    interval is over teams, and `low` and `high` are the lowest and highest seed."""
     jobs = [(name, seed) for name in LIMITS for seed in range(seeds)]
     tables = np.array(pool.starmap(train_limited, jobs, chunksize=1))
     tables = tables.reshape(len(LIMITS), seeds, 3, -1)
@@ -411,8 +429,14 @@ def value(pool, seeds=3):
     whole = results["nothing"].objective
     lost = {name: whole - r.objective for name, r in results.items()}
     show("Lost without one decision", lost)
-    rows = [(n, *map(np.mean, r), *interval(lost[n])) for n, r in results.items()]
-    columns = ("removed", "score", "money", "minutes", "lost", "error")
+    seeds_lost = each[0] - each
+    for name, values in zip(LIMITS, seeds_lost, strict=True):
+        print(f"  {name:34} for each seed: {np.round(values, 2)}")
+    rows = [
+        (n, *map(np.mean, r), *interval(lost[n]), min(by_seed), max(by_seed))
+        for (n, r), by_seed in zip(results.items(), seeds_lost, strict=True)
+    ]
+    columns = ("removed", "score", "money", "minutes", "lost", "error", "low", "high")
     store("sim_decisions", columns, rows)
 
 
@@ -425,12 +449,14 @@ def talk(pool, teams=1000):
         names = ("RL rule", *WORKER_ROUTINES)
         jobs = [(sides, p, "model", 200, SEED + 5) for p in names]
         played = dict(zip(names, pool.map(simulate, jobs, chunksize=1), strict=True))
-        what = decisions(pick(sides, np.repeat(np.arange(teams), 20)), SEED + 6)
-        mine = played.pop("RL rule").objective
-        for level in ("full", "short"):
+        mine, half = played.pop("RL rule").objective, teams // 2
+        for level in ("short", "full"):  # one half of the teams selects the routine
             group = {p: r.objective for p, r in played.items() if level in p}
-            top = max(group, key=lambda p: group[p].mean())
-            rows.append((factor, f"rule minus {top}", *interval(mine - group[top])))
+            top = max(group, key=lambda p: group[p][:half].mean())
+            gap = (mine - group[top])[half:]
+            rows.append((factor, f"rule minus {top}", *interval(gap)))
+        many = pick(sides, np.repeat(np.arange(teams), 20))
+        what = decisions(many, SEED + 6, top)
         rows += [(factor, name, v, None) for name, v in what.items()]
     store("sim_talk", ("factor", "measure", "value", "error"), rows)
     print("\nOutput 4, price of reading")
@@ -458,9 +484,7 @@ def drivers(pool, teams=100):
         side, cost = pick(sides, k), sides.cost[k].copy()
         a, b, c = side.kinds
         kinds, repair = side.kinds, side.repair
-        if case == "the lead finds B bugs too":
-            kinds = np.array([a + b, 0, c])
-        elif case == "nobody finds B bugs":
+        if case == "nobody finds B bugs":
             kinds = np.array([a, 0, b + c])
         elif case == "workers cost as much as the lead":
             cost[GEMMA:] = cost[LEAD]
@@ -470,11 +494,17 @@ def drivers(pool, teams=100):
             repair = repair[[0, 1, 1]]
         left = ~gone.get(case, np.zeros(len(ACTIONS), bool))
         actions = tuple(a for a, stay in zip(ACTIONS, left, strict=True) if stay)
-        return side._replace(cost=cost, kinds=kinds, repair=repair), actions
+        finds = case == "the lead finds B bugs too"
+        side = side._replace(cost=cost, kinds=kinds, repair=repair)
+        return side, actions, finds
+
+    def without_workers(side, _, finds):
+        a, b, c = side.kinds
+        return alone(side._replace(kinds=np.array([a + b, 0, c])) if finds else side)
 
     changed = [change(k, case) for case in cases for k in range(teams)]
     team = pool.starmap(best_plan, changed, chunksize=1)
-    lead = pool.map(best_plan, [alone(side) for side, _ in changed], chunksize=20)
+    lead = pool.map(best_plan, [without_workers(*c) for c in changed], chunksize=20)
     names = [(case, k) for case in cases for k in range(teams)]
     store(
         "sim_drivers",

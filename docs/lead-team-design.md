@@ -71,7 +71,7 @@ repeat:
 | Job | Who | What the model gets | Result |
 |---|---|---|---|
 | **write** | DeepSeek | The statement | A new main program |
-| **fix** | DeepSeek | The current program, and the posts about it: **short** or **full** | A new main program |
+| **fix** | DeepSeek | The current program, the prepared files, and the posts of the workers about it: **short** or **full** | A new main program |
 | **prepare** | Qwen: `slow.cpp`. Gemma: `small.py` and `large.py`. | Only the statement | Files for later tests |
 | **test** | All | The current program and the prepared files | A verdict |
 | **test and read** | Workers | The same, and the full posts about the current program | A verdict |
@@ -79,7 +79,7 @@ repeat:
 
 The controller decides all of this in every step, also in the first one. There is no fixed pipeline. For example, it can let all three start at the same time, let DeepSeek start alone, or call only Qwen for one more test.
 
-**Rules of the runner.** A test or a fix needs a main program. A fix needs a reported bug, and a fix with full posts needs a bug that a worker reported. Nobody tests while DeepSeek writes or fixes, because the program is about to change. Each worker prepares at most once with success, and success needs all its files. If DeepSeek is sure that a bug report is wrong, it saves the same program again. This also ends the fix. During a test, a worker can correct its own prepared files, for example a wrong `slow.cpp` or a generator that prints invalid inputs. The new version replaces the old one from the next step on. These rules leave 44 possible combinations of jobs, with submit. Most of them are not allowed at any one time.
+**Rules of the runner.** A test or a fix needs a main program. A fix needs a reported bug, and a fix with full posts needs a bug that a worker reported. Nobody tests while DeepSeek writes or fixes, because the program is about to change. Each worker prepares at most once with success, and success needs all its files. If DeepSeek is sure that a bug report is wrong, it saves the same program again. This also ends the fix. During a test, a worker can correct its own prepared files, for example a wrong `slow.cpp` or a generator that prints invalid inputs. The new version replaces the old one from the next step on. Submit is always allowed. These rules leave 44 possible combinations of jobs, with submit. Most of them are not allowed at any one time.
 
 ### Posts
 
@@ -89,7 +89,7 @@ A post has these fields:
 - `summary`: at most 300 characters.
 - `text`: at most 6,000 characters.
 
-**Short** is the verdict, the failed input and the summary. **Full** is everything. A model sees a post only if the controller gives it. So a tester that does not read is independent of the idea of DeepSeek.
+**Short** is the verdict and the summary, and for a bug also the input, the expected and the actual output. **Full** also has the text. DeepSeek does not get its own posts again, because it has them in its history. A model sees a post only if the controller gives it. So a tester that does not read is independent of the idea of DeepSeek.
 
 ### Memory
 
@@ -109,7 +109,7 @@ All three select from the same combinations of jobs.
 | **Fixed routine** | Step 1: DeepSeek writes, Qwen and Gemma prepare. Then both workers test. After a reported bug, DeepSeek fixes with full posts, and both test again. After two test steps without a reported bug, submit. | The same |
 | **DeepSeek** | One call for each decision, with a list of the allowed jobs. After two invalid answers, the fixed routine decides this step. | The same, and all posts in full. It pays for this reading. |
 
-The [simulation](results.md#controllers) selected two test steps. It compared 27 routines, with other testers, short or full posts, and one to three test steps.
+The [simulation](results.md#controllers) compared 27 routines, with other testers, short or full posts, and one to three test steps. It also gives the reason for this choice.
 
 ## 4. Call limits
 
@@ -124,7 +124,7 @@ One API call is one answer of a model. A model usually needs one call for each c
 
 - **One run has at most 80 calls**, on every side. A combination of jobs is allowed only if its limits fit in the calls that are left. Calls that a job does not use come back.
 - **Models alone** have no jobs and no limits inside the run. They save and submit when they want. Only the last 2 of the 80 calls are kept for `save` and `post`.
-- **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50.
+- **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50. For this, it knows the tokens of the last call, and it counts one token for each new byte.
 - If an answer is cut off, it counts as a call, and the model gets a message to think less.
 
 | Example | Calls at most |
@@ -158,8 +158,8 @@ A test is always a paid action of a model, and its verdict can be wrong or missi
 | # | Assumption | Evidence that supports it | If it is false |
 |---|---|---|---|
 | **H8** | There are realistic values where the team gets a higher score than GPT. | The map has a team region that contains the values that fit the real runs | We show how far the team is from a win, and what stops it |
-| **H9** | Workers help more because they find bugs that the lead misses than because they are cheap. | In simulation, on the same random teams, the gain of the workers falls more when the lead can find the bugs of kind B too than when the workers cost as much as the lead. The 95% interval of the difference is above 0. | We report what drives the gain |
-| **H10** | A team that the RL rule directs is better than the same team with another controller. | *Simulation:* the RL rule has a higher objective than the best fixed routine, and the 95% interval is above 0. *Real test:* the same for RL minus the fixed routine, and RL minus DeepSeek as the director. | We report the differences, and in which states the choices differ |
+| **H9** | Workers help more because they find bugs that the lead misses than because they are cheap. | In simulation, on the same random teams with 4 steps and the best plan, the gain of the workers falls more when the lead can find the bugs of kind B too than when the workers cost as much as the lead. The 95% interval of the difference is above 0. | We report what drives the gain |
+| **H10** | A team that the RL rule directs is better than the same team with another controller. | *Simulation:* the RL rule has a higher objective than the best fixed routine, and the 95% interval is above 0. Some teams select the best routine, and other teams give the interval. *Real test:* the same for RL minus the fixed routine, and RL minus DeepSeek as the director. | We report the differences, and in which states the choices differ |
 | **H11** | The model predicts the mean score difference *team minus GPT* on problems that it has not seen. | The two-halves test in [Analysis](#analysis) | We report where the model is wrong |
 | **H12** | The team with the RL rule gets a higher score than DeepSeek alone. | The average difference in the real test is positive, and the 95% interval is above 0 | We report which jobs had no effect |
 
@@ -209,9 +209,9 @@ DeepSeek as the director has no reliable model, so it is only in the real test.
 
 ### Outputs
 
-1. **Controllers:** RL rule against the fixed routines and the best plan. Also the share of steps in which the RL rule and the best routine select different jobs. If this share is below 10%, RL has no real influence, and we report this.
-2. **Win/lose map:** team against GPT over `κ_B`, `φ` and the odds of GPT, on score, money and minutes.
-3. **Value of each decision:** take away one choice at a time from the rule: who works, who reads, prepare, and when to stop.
+1. **Controllers:** RL rule against the fixed routines and the best plan. Also the share of steps in which the RL rule and a fixed routine select different jobs, for the best one and for the one of the real test. If this share is below 10%, RL has no real influence, and we report this.
+2. **Win/lose map:** team against GPT over `κ_B`, `φ` and the odds of GPT. The color is the difference in the objective. The table `sim_win_map` also has score, money and minutes, for the win rule.
+3. **Value of each decision:** take away one choice at a time from the rule: who works, who reads, prepare, and when to stop. Train each case with 4 seeds, and report the interval over teams and the range over seeds.
 4. **Price of communication:** multiply the reading cost by 1 to 30, and show when the rule stops to give posts.
 5. **Wrong model:** a tester repeats its first verdict with chance 0 to 1, and a fix after a false alarm keeps a right program with chance 0.5. The code has both switches.
 

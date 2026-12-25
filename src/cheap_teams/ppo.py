@@ -130,13 +130,9 @@ def log_chances(net: Net, inputs, mask) -> np.ndarray:
 
 
 def choices(view: View, used, limit=None) -> np.ndarray:
-    """The allowed actions, without those that `limit` takes away. If nothing is left,
-    `limit` has no effect: a run without a program often cannot submit."""
+    """The allowed actions, without those that `limit` takes away."""
     mask = allowed(view, used)
-    if limit is None:
-        return mask
-    fewer = limit(view, mask)
-    return np.where(fewer.any(axis=1, keepdims=True), fewer, mask)
+    return mask if limit is None else limit(view, mask)
 
 
 def rule(net: Net, limit=None):

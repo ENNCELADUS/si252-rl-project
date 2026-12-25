@@ -46,6 +46,8 @@ _IS = {job: has(job) for job in (*WRITES, PREPARE, TEST, READ)}
 _TESTS = _IS[TEST] | _IS[READ]
 _MAKES_SLOW, _MAKES_INPUTS = has(PREPARE, QWEN), has(PREPARE, GEMMA)
 _LEAD_ONLY = has(REST, GEMMA) & has(REST, QWEN)
+# The same jobs without the preparations.
+_LESS = [tuple(REST if job == PREPARE else job for job in a) for a in ACTIONS]
 _READS = np.stack([has(READ, m) for m in MODELS], axis=1).astype(float)
 
 
@@ -160,7 +162,7 @@ def allowed(view: View, used=None) -> np.ndarray:
     mask &= ~(view.slow[:, None] & _MAKES_SLOW)
     mask &= ~(view.inputs[:, None] & _MAKES_INPUTS)
     mask &= team | _LEAD_ONLY
-    mask[:, STOP] = view.has_program | view.slow | ~mask[:, :STOP].any(axis=1)
+    mask[:, STOP] = True  # without any program, this gives 0 points
     return mask
 
 
@@ -196,10 +198,11 @@ def alarms(sides: Side, slow, inputs):
     return np.stack([plain, reads], axis=-2)
 
 
-def best_plan(side: Side, actions=ACTIONS) -> float:
+def best_plan(side: Side, actions=ACTIONS, lead_finds_b=False) -> float:
     """The highest objective of any policy that knows the values of `side`.
 
-    `actions` can leave out some of the actions.
+    `actions` can leave out some of the actions. With `lead_finds_b`, the lead finds the
+    bugs of kind B as well as those of kind A. Nothing changes for the workers.
     shortcut: exact for at most 4 steps, each extra step takes about 40 times longer.
     """
     score = np.column_stack([np.ones(3), *[side.partial] * 3])
@@ -209,6 +212,10 @@ def best_plan(side: Side, actions=ACTIONS) -> float:
         (s, g): alarms(Side(*map(np.asarray, side)), s, g)
         for s, g in product((False, True), repeat=2)
     }
+    if lead_finds_b:
+        for table in kits.values():
+            table[LEAD, :, B] = table[LEAD, :, A]
+    useless = _IS[PREPARE] & [set(a) == {REST} or a in actions for a in _LESS]
     one = {f: np.asarray(getattr(side, f))[None] for f in ("cost", "read", "minutes")}
     one |= {"calls": side.calls[None], "team": np.array([side.team])}
 
@@ -238,7 +245,7 @@ def best_plan(side: Side, actions=ACTIONS) -> float:
         mask = allowed(view, used)[0] & ~left_out
         if program:  # these cannot change the last program any more
             if steps < 3:
-                mask &= ~_IS[PREPARE]
+                mask &= ~useless
             if steps < 2:
                 mask &= ~_TESTS
         mass = table.sum(axis=(1, 2))
@@ -319,7 +326,7 @@ def loop_chance(skill, again, kinds, find, false, testers, programs) -> float:
 
 def ceiling(skill, blind):
     """L2: no policy passes more often when nobody sees the score."""
-    return skill / (skill + (1 - skill) * blind)
+    return skill / (skill + (1 - skill) * blind) if skill else 0.0
 
 
 def test_pays(weights, right, bug_right, bug_wrong, again, partial) -> bool:

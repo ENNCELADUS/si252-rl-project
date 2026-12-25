@@ -1,6 +1,6 @@
 # Proofs of L1–L6
 
-The statements and the symbols are in the [method](method.md#results). L1 to L5 have a numerical check in [test_lead.py](../tests/test_lead.py).
+The statements and the symbols are in the [method](method.md#results). Each result has a numerical check in [test_lead.py](../tests/test_lead.py).
 
 **One fact that we use often.** Fix `z`. Between two writes, the tests see only the current program. A tester reports a bug with chance `φ_i` if the program is right, and also if it has a bug that `i` cannot find. Call a wrong program *blind* if no tester in use can find its bug. So the reports about a blind program and about a right program have the same distribution, for any order of tests.
 
@@ -26,15 +26,15 @@ $$P(\text{submit } n, \text{blind}\mid H_n) = (1-p_n)\,\beta\,\sigma_n \ \ge\ \f
 
 Take the mean over `H_n`, and add over `n`. Let `R` be the chance to submit a right program. The chance to submit a blind one is at least `R·(1 − a)β/a`. Both together are at most 1, so `R ≤ a/(a + (1 − a)β)`. ∎ With several difficulties, use this for each `z`, and take the average.
 
-**Proof that we can come near.** Let `β < 1` and `a > 0`. Let writer `i` with repair factor `g` give the largest `a`.
+**Proof that we can come near.** Let the conditions of the [method](method.md#l2-a-hidden-score-sets-a-ceiling) hold, and `a > 0`. If a job gives no result, repeat it: this needs only a finite mean number of jobs. Let writer `i` with repair factor `g` give the largest `a`.
 
 1. *Get the repair factor.* If `g = 1`, write two times in a row when a report is open. If not, write and test until there is a reported bug in the format with factor `g`. Each program gets one with a positive chance, because a part `1 − β` of the wrong programs can be found. (If all programs are right, `a = 1`, and one program is enough.)
-2. *Test for a long time.* Write with `i`, so the program is right with chance `a`. Test it `K` times. A right or blind program has reports at the rate `φ` for each tester. All other programs have a higher rate `t > φ` for at least one tester. Reject the program if one rate is above a limit between `φ` and `t`. After a rejection, go back to step 1, because the last report can have another format.
+2. *Test for a long time.* Write with `i`, so the program is right with chance `a`. Let each tester give `K` verdicts. A right or blind program has reports at the rate `φ` for each tester. All other programs have a higher rate `t > φ` for at least one tester, by the second condition. Reject the program if one rate is above a limit between `φ` and `t`. After a rejection, go back to step 1, because the last report can have another format.
 3. For large `K`, almost all right and blind programs are accepted, and almost all others are rejected. So the accepted program is right with a chance near `a/(a + (1 − a)β)`. Each program is accepted with a positive chance, so with enough rounds the loop ends with a chance near 1. ∎
 
 **The comparison.** The ceiling is `1/(1 + β(1 − a)/a)`. It rises with `(a/(1 − a))/β`. If the two ceilings are different, and both sides have `β < 1`, then with enough money and rounds, the side with the higher ceiling can pass more often than the ceiling of the other side.
 
-Both conditions are necessary. With `β = 1`, a test tells nothing about the program, and with `φ = 0` nobody ever reports a bug, so a repair factor above 1 is never used. Example: GPT has `β = 1`, `φ = 0`, a first chance of 0.3 and `g_R = 3`. Its largest `a` is 0.56, but it always passes with chance 0.3. A team with `a = 0.4` and `β = 0.9` comes near to 0.43 and wins, although `0.67/0.9 < 1.29/1`. If the two ceilings are equal, the winner depends on the budget.
+The conditions are necessary. If no test ever gives a verdict, a policy cannot choose between programs, and it passes with chance `a` at most. With `β = 1`, a test tells nothing about the program, and with `φ = 0` nobody ever reports a bug, so a repair factor above 1 is never used. Example: GPT has `β = 1`, `φ = 0`, a first chance of 0.3 and `g_R = 3`. Its largest `a` is 0.56, but it always passes with chance 0.3. A team with `a = 0.4` and `β = 0.9` comes near to 0.43 and wins, although `0.67/0.9 < 1.29/1`. If the two ceilings are equal, the winner depends on the budget.
 
 *Check:* `test_l2_…`: no best plan is above the ceiling, and the policy of this proof comes near to it. The example above is also a test.
 
@@ -42,7 +42,7 @@ Both conditions are necessary. With `β = 1`, a test tells nothing about the pro
 
 **Proof.** Compare "test, then write again after a reported bug, else submit" with "submit". If there is no reported bug, both submit the same program. So only the reported bugs count. Given `z` and a reported bug, a program that is right with chance `y` has the reward `y + (1 − y)s_z = s_z + (1 − s_z)y`. The new program has `y = a(z)`, and the old one has `y = P(right | z, bug)`. The difference, multiplied by `P(z, bug)` and added over `z`, is the condition.
 
-*One difficulty*, with `s < 1`, `0 < p < 1`, `0 < a < 1` and `φ > 0`. After a reported bug, the odds of the old program are `p/(1 − p)·φ/t̄` by Bayes' rule. The new program is better exactly when its odds are higher: `p/(1 − p)·φ/t̄ < a/(1 − a)`. If `φ = 0`, a program with a reported bug is always wrong, so the test pays if `t̄ > 0`.
+*One difficulty*, with `s < 1`, `0 < p < 1`, `0 < a < 1` and `φ > 0`. After a reported bug, the odds of the old program are `p/(1 − p)·φ/t̄` by Bayes' rule. The new program is better exactly when its odds are higher: `p/(1 − p)·φ/t̄ < a/(1 − a)`. If `φ = 0`, a program with a reported bug is always wrong, so with the same conditions on `s`, `p` and `a` the test pays if `t̄ > 0`.
 
 *No new program.* Then the tests can only be followed by submit. The mean of the belief after a test is the belief before it, and the value of submit is linear in the belief. So the expected reward does not change, and a test has no value. ∎
 
@@ -66,7 +66,7 @@ Both conditions are necessary. With `β = 1`, a test tells nothing about the pro
 
 **R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ·Δh`. ∎
 
-*Check:* `test_l5_…`: the best plan uses F exactly when `g_F > g_R`, and not when the money for the explanation is missing. `test_l5_price_limit` checks the price condition on both sides of the limit.
+*Check:* `test_l5_price_…`: the price condition against the simulator, below, at and above the limit. `test_l5_the_planner_…`: the best plan uses F if F is better, and R if the money for F is missing.
 
 ## L6. When a tester should read
 
@@ -76,8 +76,8 @@ $$\kappa_A(t'-t)+\kappa_B\big((1-\rho)t'+\rho\varphi-t\big)=\Delta .$$
 
 A report on a wrong program changes the reward from `s_z` to `s_z + (1 − s_z)a(z) − C_w`. So the mean reward changes by `Δ·Σ_z P(z, wrong)·[a(z)(1 − s_z) − C_w]`, and the worker pays `C_h` for reading. This gives the condition. If the sum is positive and `Δ < 0`, the left side is negative, so reading is worse for each `C_h ≥ 0`. ∎
 
-**After earlier tests.** Let `ℓ_x` be the chance of the earlier verdicts for the state `x`. It does not depend on `z`. By Bayes' rule, `P(z, k | verdicts) ∝ b(z, wrong)·κ_k·ℓ_k`. So, given `z` and a wrong program, the kind has the chance `κ̃_k = κ_kℓ_k/Σ_j κ_jℓ_j`, the same for each `z`. Given `x`, the new test is independent of the old ones. So the proof stays the same with `κ̃` for `κ` and with the present belief for `P(z, wrong)`. ∎
+**After earlier tests.** Let `ℓ_x` be the chance of the earlier verdicts for the state `x`. It does not depend on `z`. By Bayes' rule, `P(z, k | verdicts) ∝ b(z, wrong)·κ_k·ℓ_k`. So, given `z` and a wrong program, the kind has the chance `κ̃_k = κ_kℓ_k/Σ_j κ_jℓ_j`, the same for each `z`. This needs `Σ_j κ_jℓ_j > 0`. If it is 0, no wrong program is possible, and reading has no value. Given `x`, the new test is independent of the old ones. So the proof stays the same with `κ̃` for `κ` and with the present belief for `P(z, wrong)`. ∎
 
-For prepared files, put `ρ = 0`: they change only `t`.
+For prepared files, put `ρ = 0`: they change only `t`. With chance `f` the preparation fails and nothing changes, so the mean gain has the factor `1 − f`.
 
-*Check:* the formula agrees with a full enumeration for 20,000 random cases with three difficulties and three bug kinds. Work item 1 adds this check to the tests.
+*Check:* `test_l6_…`: the formula against a full enumeration for 300 random cases with three difficulties and three bug kinds, for fresh programs and after two earlier tests.

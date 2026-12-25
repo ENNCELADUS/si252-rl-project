@@ -36,7 +36,12 @@ export default function (pi: ExtensionAPI) {
 	// The runner allows each call, and lowers its token limit to the money that is left.
 	pi.on("before_provider_request", async (event, ctx) => {
 		const payload = event.payload as Record<string, unknown>;
-		const answer = await post("request", { size: JSON.stringify(payload).length });
+		// The runner knows the tokens of the model's own answers, so count only other text.
+		const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+		const own = ((payload.messages ?? payload.input) as any[]).filter(
+			(item) => item.role === "assistant" || ["reasoning", "function_call"].includes(item.type),
+		);
+		const answer = await post("request", { size: bytes(payload) - bytes(own) });
 		if (answer.stop) ctx.abort();
 		const limit = spec.model.api === "openai-responses" ? "max_output_tokens" : "max_tokens";
 		const next = { ...payload, ...spec.extra, [limit]: Math.max(answer.max_tokens ?? 0, 16) } as any;

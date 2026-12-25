@@ -41,7 +41,7 @@ In each step, the controller submits, or gives each model one job. The jobs of o
 
 If a write or a fix gives no program (chance `n_z`), the old one stays. Nobody tests in a step with a write or a fix.
 
-**Verdicts.** A test gives no verdict with chance `ν_i`. If it gives one, model `i` reports a bug with chance `t` if the program has a bug that it can find, and else with chance `φ_i`. So for this model, a program with a bug that it cannot find looks the same as a right one. Assume `φ_i < t`. Given `z` and `x`, tests are independent.
+**Verdicts.** A test gives no verdict with chance `ν_i`. If it gives one, model `i` reports a bug with chance `t` if the program has a bug that it can find, and else with chance `φ_i`. So for this model, a program with a bug that it cannot find looks the same as a right one. Assume `φ_i ≤ t`. If a factor below pushes `t` under `φ_i`, use `φ_i`: this test then tells nothing about the bug. Given `z` and `x`, tests are independent.
 
 - `t` is `t_i` with its odds multiplied by `m_S` if `S` exists, by `m_G` if `G` exists, and by `m_F` if the worker reads.
 - **Who can find B.** A worker that does not read. The lead, only if `S` exists, because `S` was made without the idea of the lead. A worker that reads copies the view of the lead with chance `ρ` in each test, and then it cannot find B.
@@ -50,7 +50,7 @@ If a write or a fix gives no program (chance `n_z`), the old one stays. Nobody t
 
 - A job of model `i` costs money `c`, and uses calls and minutes. Each post that a model reads costs `h_R` (short) or `h_F` (full) more. This is the communication cost of the [brief](project-brief.md). The network that makes the decisions costs nothing.
 - One step takes the minutes of its slowest job. So parallel jobs save time, and not money.
-- A combination of jobs is allowed only if its call limits fit in the calls that are left, and if the money and the minutes pay for its expected use. The runner also stops a call that could pass the money limit.
+- Submit is always allowed. A combination of jobs is allowed only if its call limits fit in the calls that are left, and if the money and the minutes pay for its expected use. The runner also stops a call that could pass the money limit.
 - **Score.** 1 if the submitted program is right, and `s_z < 1` if it is wrong. Without a main program, the slow program `S` gives `σ_z < 1`, and nothing gives 0.
 - **Objective.** The score, minus `0.05·money/$0.50`, minus `0.05·minutes/60`. So the full budget costs 10 points in total. The best plan and the RL rule use the same objective. We always report score, money and minutes separately.
 
@@ -87,11 +87,18 @@ Fix `z`. Let `a` be the largest chance that a new program is right, over all wri
 
 $$\frac{a}{a+(1-a)\beta},$$
 
-for any budget. If `β < 1`, a policy with enough money and rounds comes as near to this value as we want. So with one difficulty, and `β < 1` for both sides, the side with the higher ceiling can get full points more often, if both sides have the same large limits. It can use more money and time for this. For `0 < a < 1` and `β > 0` on both sides, the team has the higher ceiling exactly when
+for any budget. A policy comes as near to this value as we want if all of these are true:
+
+- A write gives a program with a chance above 0.
+- `β < 1`. For each bug kind that is not in `β`, some tester gives a verdict with a chance above 0 and has `t > φ`. It can test again and again.
+- The side can get the repair factor that gives `a`, and the prepared files that `β` needs.
+- Money, minutes and calls are all large enough.
+
+So with one difficulty, and these conditions for both sides, the side with the higher ceiling can get full points more often, if both sides have the same large limits. It can use more money and time for this. For `0 < a < 1` and `β > 0` on both sides, the team has the higher ceiling exactly when
 
 $$\frac{a_T/(1-a_T)}{\beta_T} > \frac{a_G/(1-a_G)}{\beta_G}.$$
 
-In the other cases, compare the two ceilings directly: for `β = 0` or `a = 1` the ceiling is 1. With several difficulties, the average of the ceiling over `z` is a limit, but perhaps no single policy comes near to it.
+In the other cases, compare the two ceilings directly: for `a = 1`, or for `β = 0` and `a > 0`, the ceiling is 1. With several difficulties, the average of the ceiling over `z` is a limit, but perhaps no single policy comes near to it.
 
 *Why it matters.* The ceiling comes from wrong programs that no tester can tell from right ones. With a visible score, more money always brings a team nearer to full points. With a hidden score it does not. A team with `a = 0.3` and `β = 0.2` has a ceiling of 0.68. A stronger model with `a = 0.5` and `β = 0.5` has 0.67.
 
@@ -110,7 +117,7 @@ With several testers, `φ` is the chance of at least one false alarm. The condit
 ### L4. When workers help
 
 - **Large budgets.** Assume that the workers do not raise the largest `a`. Then the ceiling rises when workers test, or when the lead tests with `S`, exactly when `κ_B > 0` (for `0 < a < 1`). Their price does not matter. If an explanation of a worker gives a better repair than the own test of the lead, the workers can raise the ceiling also with `κ_B = 0`, if `κ_C > 0`.
-- **More testers in one round.** Take the loop of L1 with a fixed `N`, and money that does not run out. If all `φ_i = 0`, one more tester never makes the loop worse. If `φ_i > 0`, it can, because right programs are thrown away. If money runs out, it can also hurt with `φ_i = 0`, because the money for a new program is gone. This is about a fixed loop. A lead with the best plan can ignore a worker, so for this lead one more worker is never worse.
+- **More testers in one round.** Take the loop of L1 with a fixed `N`, and money that does not run out. If all `φ_i = 0`, one more tester never makes the loop worse. If `φ_i > 0`, it can, because right programs are thrown away. If money runs out, it can also hurt with `φ_i = 0`, because the money for a new program is gone. This is about a fixed loop. A lead with the best plan can ignore a worker, so for this lead one more worker is never worse, if the call rules are the same. In our runs they are not: a job of the team needs its full call limit, and a model alone has no such limit.
 
 *Example* for one kind of tester, `a = 0.5, β = 0.2, t = 0.4, φ = 0.2, N = 3`: 1, 2, 3 and 6 testers give 0.551, 0.582, 0.595 and 0.579. Two testers can already be worse than one: `a = 0.5, β = 0, t = 0.6, φ = 0.5, N = 2` gives 0.525 and 0.5225.
 
@@ -142,9 +149,9 @@ $$\kappa_B\,\rho\,(t'-\varphi) > (\kappa_A+\kappa_B)(t'-t).$$
 
 $$\tilde\kappa_k=\frac{\kappa_k\,\ell_k}{\sum_j\kappa_j\,\ell_j},$$
 
-where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Also use the present belief for `P(z, wrong)`. The shares are the same for each `z`, because `κ` and the test chances do not depend on `z`. For example, a clean test by the lead without `S` lowers `κ̃_A` and raises `κ̃_B`. So after it, an independent view is worth more, and reading is worth less.
+where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Also use the present belief for `P(z, wrong)`. The shares are the same for each `z`, because `κ` and the test chances do not depend on `z`. For example, after a clean test by the lead without `S`, `κ̃_A` is lower and `κ̃_B` is higher (if `0 < κ_A`, `0 < κ_B` and `t > φ` for the lead). So the loss of an independent view has more weight in `Δ`. But a wrong program is now also less probable, so gains and losses are both smaller. Always calculate the full condition again. If no wrong program is possible any more, reading has no value.
 
-With `ρ = 0` and `Δ = (κ_A + κ_B)(t' − t)`, the same condition tells when prepared files pay for one test of a worker. Then `C_h` is the price of the preparation.
+**Prepared files.** Put `ρ = 0`, so `Δ = (κ_A + κ_B)(t' − t)`. A preparation fails with chance `f`, and then the test runs without the files. So the files pay for one test of a worker exactly when `(1 − f)` times the left side is above `C_h`. Here `C_h` is the price of the preparation, with the minutes that it adds to the run.
 
 ## What the model does not cover
 
@@ -154,6 +161,8 @@ With `ρ = 0` and `Δ = (κ_A + κ_B)(t' − t)`, the same condition tells when 
 - A false alarm helps the next program as much as a true report.
 - The lead can also find bugs that the workers miss.
 - All wrong programs of one difficulty get the same score.
+- In the runner, a fix also gets the prepared files. In the model, only tests use them.
+- Two testers of one step can make the same mistake, because they use the same prepared files.
 - The prepared files are always useful, or missing. A real slow program can be wrong, and its worker can correct it during a test.
 - DeepSeek keeps its history, so its later calls cost more than its first ones.
 

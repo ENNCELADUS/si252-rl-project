@@ -70,6 +70,7 @@ NOT_SENT = re.compile(
     r"before secure TLS connection|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|^[45]\d\d\b"
 )
 ANSWER_TOKENS, WORKER_TOKENS = 64_000, 16_000
+EXTRA_TOKENS = 200  # for the text that pi_extension.ts adds after it reports the size
 RESERVED = (2, 1, 2, 1)  # last calls of each kind of work that can only save and post
 SUMMARY, TEXT_LENGTH, PROOF, NUDGES = 300, 6_000, 2_000, 3
 KITS = {GEMMA: ("small.py", "large.py"), QWEN: ("slow.cpp",)}  # prepared files
@@ -106,9 +107,10 @@ well and found nothing, and none if you could not test it.
 JOBS = {
     WRITE: """Write a new and complete solution that is right and fast enough for \
 full points. Save it as main.cpp. Explain your idea in the text of post.""",
-    SHORT: """A test found a bug in the current program. Check the report below, \
-because it can be wrong. Repair the program or write a better one, and save it as \
-main.cpp. If you are sure that the report is wrong, save the same program again.""",
+    SHORT: """A test found a bug in the current program. The posts of the workers are \
+below, and your own are above. Check the report, because it can be wrong. Repair the \
+program or write a better one, and save it as main.cpp. If you are sure that the \
+report is wrong, save the same program again.""",
     TEST: """Try to find a bug in the current program, team/main.cpp. Do not repair \
 it. Post your verdict.""",
 }
@@ -197,6 +199,9 @@ class Agent:
         self.folder.mkdir()
         sandbox.prepare(self.folder)
         self.reserved, self.error = 0.0, None
+        # Bytes of the prompt without the answers: now, and in the last finished call.
+        # `known` also has the tokens of that call, with its answer.
+        self.size, self.known = 0, (0, 0)
         self.started = False
         self.directs = member == LEAD and run.side == "lead"
         self.begin(REST, 0, 0)
@@ -375,7 +380,11 @@ class Run:
         """Reserve the money for one call, or stop the agent."""
         with self.lock:
             self.settle(agent, None)
-            tokens = size / 2  # more than the real number for text and code
+            # The tokens up to the last answer are known. New text has at most one token
+            # for each byte.
+            before, tokens = agent.known
+            tokens += max(size - before, 0) + EXTRA_TOKENS
+            agent.size = size
             rates = PRICES[agent.model]
             if agent.model == WORKERS["qwen"] and tokens > 32_000:
                 rates = QWEN_LONG
@@ -415,6 +424,8 @@ class Run:
             if row["output"] or row["input"]:
                 row["cost"] = price(agent.model, row)
                 self.spent += row["cost"]
+                parts = ("input", "cacheRead", "cacheWrite", "output")
+                agent.known = (agent.size, sum(row[k] for k in parts))
             else:
                 error = (call or {}).get("error") or ""
                 row["cost"] = 0.0 if NOT_SENT.search(error) else agent.reserved
@@ -613,11 +624,8 @@ class Run:
                 lines.append(OWN_FILES.format(names=names).strip())
         if job in (SHORT, FULL):
             form = _short if job == SHORT else _full
-            lines += [
-                form(*post)
-                for post in self.posts
-                if post[1] != LEAD or post[2]["verdict"] == "bug"
-            ]
+            # The lead has its own posts in its history.
+            lines += [form(*post) for post in self.posts if post[1] != LEAD]
         if job == READ:
             lines += ["Posts about this program:"] + [_full(*p) for p in self.posts]
         return agent, self._first(agent) + "\n\n".join(lines)

@@ -198,10 +198,12 @@ def routine(testers=(), level=FULL, clean=1, prepare=False):
         tests = (view.bug + view.no_bug + view.none)[:, list(testers)].min(
             axis=1, initial=1_000
         )
-        # Money, minutes and calls for one more fix after the test.
+        # Money, minutes and calls for one more fix with short posts after the test.
         lefts = (view.money_left, view.minutes_left, view.calls_left)
+        posts = (view.bug + view.no_bug + view.none)[:, GEMMA:].sum(axis=1)
+        posts += len(testers.keys() - {LEAD})
         needs = [
-            view.cost[:, LEAD, FIXING],
+            view.cost[:, LEAD, FIXING] + posts * view.read[:, LEAD, 1],
             view.minutes[:, LEAD, FIXING],
             np.where(view.team, CAPS[FIXING], view.calls[:, LEAD, FIXING]),
         ]
@@ -244,7 +246,8 @@ WORKER_ROUTINES = {
     for clean in (1, 2, 3)
 }
 
-FIXED = "both, full, 2 clean"  # the best one in scripts/simulate.py
+# The routine of the real test. docs/results.md#controllers says why.
+FIXED = "both, full, 2 clean"
 
 
 def play(sides, policy, rng, steps=None, repeat=0.0, keep=0.0) -> Result:

@@ -23,6 +23,7 @@ from cheap_teams.lead import (
     CAPS,
     FULL,
     GEMMA,
+    KIND,
     LEAD,
     MODELS,
     PREPARE,
@@ -116,6 +117,11 @@ def test_l2_no_plan_is_above_the_ceiling(sides):
         for side in (team, alone(team)):
             best = more_odds(side.skill[1], side.repair.max())
             assert best_plan(side) <= ceiling(best, side.kinds[2]) + 1e-9
+
+
+def test_l2_ceiling_at_the_ends_of_the_ranges():
+    ends = {pair: ceiling(*pair) for pair in product((0, 1), repeat=2)}
+    assert ends == {(0, 0): 0, (0, 1): 0, (1, 0): 1, (1, 1): 1}
 
 
 def test_l2_long_tests_come_near_the_ceiling(sides):
@@ -222,6 +228,21 @@ def test_l5_price_of_full_posts(sides):
         assert share == 1 or abs(expected) > error
 
 
+def test_l5_the_planner_selects_the_better_posts_that_it_can_pay(sides):
+    side = free(pick(sides[0], 0), steps=3, repair=np.array([1, 1.5, 4.0]))
+    jobs = [(WRITE, REST, REST), (REST, TEST, REST), ACTIONS[STOP]]
+    short, full = (SHORT, REST, REST), (FULL, REST, REST)
+
+    def plan(side, *fixes):
+        return best_plan(side, (*jobs, *fixes))
+
+    assert plan(side, short, full) == plan(side, full) > plan(side, short) + 1e-3
+    read = np.zeros((3, 3))
+    read[LEAD, 2] = 1.0  # more than the budget
+    dear = side._replace(read=read)
+    assert plan(dear, short, full) == plan(side, short) > plan(dear, full) + 1e-3
+
+
 def test_l6_when_a_tester_should_read():
     rng = np.random.default_rng(6)
     seen = set()
@@ -233,7 +254,8 @@ def test_l6_when_a_tester_should_read():
         )
         if case % 2:  # earlier tests of the same program by the lead and by Gemma
             before = alarms(side, False, False)[[LEAD, GEMMA], 0]
-            belief = belief * (1 - before[0]) * np.where(case % 4 == 1, *before[[1, 1]])
+            gemma = before[1] if case % 4 == 1 else 1 - before[1]
+            belief = belief * (1 - before[0]) * gemma
             belief /= belief.sum()
         again, fix_price, read_price = rng.random(3), 0.02, rng.uniform(0, 0.01)
         score = np.column_stack([np.ones(3), *[side.partial] * 3])
@@ -365,11 +387,37 @@ def test_planner_agrees_with_direct_search(sides):
             assert plan == pytest.approx(direct, abs=1e-9)
 
 
+def test_planner_keeps_a_test_that_comes_only_with_a_preparation(sides):
+    # Write, test and fix gives 0.5 + 0.5 * 0.5. The only test also prepares a file.
+    side = one_level(free(pick(sides[0], 0)))._replace(
+        skill=np.full(3, 0.5),
+        kinds=np.array([1.0, 0, 0]),
+        find=np.ones(3),
+        false=np.zeros(3),
+        repair=np.ones(3),
+    )
+    jobs = [(WRITE, REST, REST), (TEST, PREPARE, REST), (SHORT, REST, REST)]
+    assert best_plan(side, (*jobs, ACTIONS[STOP])) == pytest.approx(0.75)
+
+
+def test_a_lead_that_finds_b_changes_nothing_for_the_workers(sides):
+    side = pick(sides[0], 0)
+    lead = [a for a in ACTIONS if a[1:] == (REST, REST)] + [ACTIONS[STOP]]
+    a, b, c = side.kinds
+    converted = side._replace(kinds=np.array([a + b, 0, c]))
+    both = best_plan(side, lead, lead_finds_b=True)
+    assert both == pytest.approx(best_plan(converted, lead))
+    assert both > best_plan(side, lead)
+    workers = [a for a in ACTIONS if a[0] != TEST]
+    assert best_plan(side, workers, lead_finds_b=True) == best_plan(side, workers)
+
+
 def test_planner_is_never_below_simple_policies(sides):
     for k in range(3):
         team, gpt = pick(sides[0], k), pick(sides[1], k)
         best = best_plan(team)
-        assert best >= best_plan(alone(team)) - 1e-9
+        no_workers = [a for a in ACTIONS if a[1:] == (REST, REST)] + [ACTIONS[STOP]]
+        assert best >= best_plan(team, no_workers) - 1e-9
         for policy in (ALONE_ROUTINES | WORKER_ROUTINES).values():
             mean, error = average(team, policy, runs=20_000)
             assert best >= mean - error
@@ -419,9 +467,34 @@ def test_the_rules_of_the_runner():
 def test_one_full_loop_fits_in_the_calls():
     view = first_view(copies(pick(draw_sides(np.random.default_rng(0), 1)[0], 0), 1))
     jobs = [(WRITE, PREPARE, PREPARE), (REST, TEST, TEST), (FULL, REST, REST)]
-    calls = [sum(CAPS[0 if j == WRITE else 2 if j == PREPARE else 1]
-                 for j in a if j != REST) for a in jobs]  # fmt: skip
+    calls = [sum(CAPS[KIND[job]] for job in a if job != REST) for a in jobs]
     assert sum(calls) + calls[1] == view.calls_left[0] == 80
+    view.has_program[:], view.bug[0, GEMMA], view.calls_left[:] = True, 1, calls[1]
+    both = ACTIONS.index(jobs[1])
+    assert allowed(view)[0, both]
+    view.calls_left[:] -= 1
+    assert not allowed(view)[0, both]
+
+
+def test_submit_is_always_allowed(sides):
+    # No program, and only preparations that always fail: it is best to submit nothing.
+    side = pick(sides[0], 0)._replace(limit=10.0, steps=1.0, fail=np.ones(2))
+    view = first_view(copies(side, 1))
+    assert allowed(view)[0, STOP] and allowed(view)[0].sum() == 3
+    assert best_plan(side) == 0
+    assert routine(BOTH, prepare=True)(view)[0] == STOP
+
+
+def test_a_routine_keeps_the_money_to_read_the_new_posts(sides):
+    side = pick(sides[0], 0)
+    cost, read = np.full((3, 4), 0.005), np.zeros((3, 3))
+    cost[LEAD, 1], read[LEAD, 1] = 0.010, 0.001
+    view = first_view(copies(side._replace(cost=cost, read=read), 1))
+    view.has_program[:] = True
+    test = ACTIONS.index((REST, TEST, REST))
+    for money, choice in ((0.0155, STOP), (0.0165, test)):
+        view.money_left[:] = money
+        assert routine({GEMMA: TEST}, SHORT)(view)[0] == choice
 
 
 def test_prices_and_posts(sides):
@@ -503,8 +576,6 @@ def test_a_limited_rule_leaves_choices_out():
     policy = rule(net, lambda view, mask: mask & ~gone)
     result = play(many, policy, np.random.default_rng(0), steps=steps)
     for _, view, choice in steps:
-        mask = allowed(view)
-        assert mask[np.arange(len(choice)), choice].all()
-        # Only a run without another choice takes them.
-        assert not (mask & ~gone)[gone[choice]].any()
+        assert allowed(view)[np.arange(len(choice)), choice].all()
+        assert not gone[choice].any()
     assert (result.money <= 0.5 + 1e-9).all()

@@ -18,6 +18,7 @@ from cheap_teams.lead import (
     PREPARE,
     READ,
     REST,
+    SHORT,
     STOP,
     TEST,
     WRITE,
@@ -248,6 +249,18 @@ def test_requests_and_prices(provider, tmp_path):
     assert any((tmp_path / "log/gemma-1").rglob("*.jsonl"))
 
 
+def test_the_lead_does_not_pay_twice_for_its_own_report(provider, tmp_path):
+    script, seen = provider
+    own = post("bug", input="own case", expected="1", actual="2")
+    script[team.LEAD_MODEL] = [[MAKE, SAVE], post(), own, SAVE, post()]
+    script[team.WORKERS["gemma"]] = [BUG]
+    controller = plan((WRITE, REST, REST), (TEST, TEST, REST), (SHORT, REST, REST))
+    assert start(tmp_path, controller=controller)["error"] is None
+    fix = [b for *_, b in seen if b["model"] == team.LEAD_MODEL][3]
+    assert "own case" in json.dumps(fix["messages"][:-1])
+    assert "own case" not in last_text(fix) and "input:\\n7" in last_text(fix)
+
+
 def test_the_lead_can_reject_a_wrong_report(provider, tmp_path):
     script, _ = provider
     script[team.LEAD_MODEL] = [[MAKE, SAVE], post(), SAVE, post()]
@@ -362,6 +375,25 @@ def test_without_a_program_the_slow_one_counts(provider, tmp_path):
     result = start(tmp_path, controller=plan((WRITE, REST, PREPARE)))
     assert result["end"] == "submitted"
     assert result["programs"] == [{"author": "qwen", "source": "slow"}]
+
+
+def test_the_reserve_covers_text_with_one_token_for_each_byte(tmp_path):
+    run = team.Run(PROBLEM, "gpt", tmp_path / "log")
+    agent = team.Agent(run, "lead", team.LEAD, team.GPT, "")
+    agent.begin(WRITE, 80, 2)
+    try:
+        run.allow(agent, 10_000)
+        assert agent.reserved >= (10_000 * 2.5 + 1000 * 10) / 1e6
+        usage = {"input": 4000, "output": 300}
+        run.settle(agent, {"usage": usage, "reason": "stop"})
+        run.spent = team.MONEY - 0.04
+        limit = run.allow(agent, 12_000)["max_tokens"]
+        # The last prompt and answer are known, and 2,000 bytes are new.
+        most = (6300 * 2.5 + limit * 10) / 1e6
+        assert 1000 <= limit and most <= agent.reserved <= 0.04
+    finally:
+        run.settle(agent, {"usage": usage, "reason": "stop"})
+        shutil.rmtree(agent.root)
 
 
 def test_money_limit_ends_the_run(provider, tmp_path, monkeypatch):
