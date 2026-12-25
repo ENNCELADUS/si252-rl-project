@@ -7,13 +7,17 @@ import tempfile
 import time
 from pathlib import Path
 
-# Model code must not read the user's files, or the keys of another process.
+# Model code must not read the user's files, the folder of another agent, or the keys
+# of another process.
 PROFILE = """(version 1)
 (allow default)
 {network}
 (deny file-write*)
 (allow file-write* (subpath "{folder}") (literal "/dev/null"))
 (deny file-read* (subpath "{home}"))
+(deny file-read* (subpath "/private/var/folders") (subpath "/private/tmp"))
+(allow file-read-metadata (subpath "/private/var/folders") (subpath "/private/tmp"))
+(allow file-read* (subpath "{folder}"))
 (deny process-info*)
 (allow process-info* (target self))
 (deny signal)
@@ -23,11 +27,34 @@ PROFILE = """(version 1)
 TOOLS = "/Library/Developer/CommandLineTools"
 OUTPUT = 4000
 HEADERS = (
-    "algorithm array bitset cassert cctype chrono climits cmath complex cstdint "
-    "cstdio cstdlib cstring deque fstream functional iomanip iostream iterator limits "
-    "list map memory numeric optional queue random set sstream stack string tuple "
-    "unordered_map unordered_set utility variant vector"
+    "algorithm any array atomic bitset cassert cctype cerrno cfloat charconv chrono "
+    "cinttypes climits cmath complex condition_variable cstdarg cstddef cstdint "
+    "cstdio cstdlib cstring ctime deque exception forward_list fstream functional "
+    "future initializer_list iomanip iostream iterator limits list locale map "
+    "memory mutex new numeric optional queue random ratio regex set shared_mutex "
+    "sstream stack stdexcept string string_view system_error thread tuple "
+    "type_traits typeindex typeinfo unordered_map unordered_set utility valarray "
+    "variant vector"
 )
+
+# On macOS, std::cin needs 1.4 microseconds for a number, and with this buffer 0.2.
+# Without it, correct programs with a large input are too slow. scanf still works.
+FAST_CIN = """#include <cstdio>
+#include <iostream>
+static struct FastCin : std::streambuf {
+    FastCin() { std::cin.rdbuf(this); }
+    int underflow() {
+        return stdin->_r > 0 ? *stdin->_p : ungetc(getc_unlocked(stdin), stdin);
+    }
+    int uflow() { return getc_unlocked(stdin); }
+    int pbackfail(int c) { return ungetc(c, stdin); }
+} &fast_cin = *new FastCin;
+"""
+# Contest servers give the stack more than the 8 MB of macOS.
+COMPILER = f"""#!/bin/sh
+exec {TOOLS}/usr/bin/clang++ -include "${{0%/*}}/../.include/fast_cin.h" \\
+  -Wno-unused-command-line-argument -Wl,-stack_size,0x10000000 "$@"
+"""
 
 
 def wrap(command: list[str], folder: Path, network: bool = False) -> list[str]:
@@ -41,12 +68,14 @@ def wrap(command: list[str], folder: Path, network: bool = False) -> list[str]:
 
 
 def prepare(folder: Path) -> None:
-    """Adds the header bits/stdc++.h and a g++ that prints no errors in the sandbox."""
+    """Adds bits/stdc++.h, and a g++ with fast input and a large stack."""
     header = folder / ".include/bits/stdc++.h"
     header.parent.mkdir(parents=True)
     header.write_text("".join(f"#include <{name}>\n" for name in HEADERS.split()))
+    (folder / ".include/fast_cin.h").write_text(FAST_CIN)
     (folder / ".bin").mkdir()
-    (folder / ".bin/g++").symlink_to(f"{TOOLS}/usr/bin/clang++")
+    (folder / ".bin/g++").write_text(COMPILER)
+    (folder / ".bin/g++").chmod(0o755)
 
 
 def run(command: str, folder: Path, seconds: float = 30, memory_mb: int = 1024) -> str:

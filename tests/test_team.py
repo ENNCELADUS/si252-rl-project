@@ -25,15 +25,20 @@ def tool(name, **args):
 
 WRITE = tool("write", path="main.cpp", content=CODE)
 SAVE = tool("save", file="main.cpp", own_test="none", old_bug=False)
-SUBMIT = tool("submit", own_test="no_bug")
+SUBMIT = tool("submit")
+RUN = tool("bash", command="g++ main.cpp -o a && ./a")
+CUT_OFF, LOST = "I think and", "lost"
 
 
 def chat(call) -> list[dict]:
     if isinstance(call, str):
-        delta, reason = {"content": call}, "stop"
+        delta, reason = {"content": call}, "length" if call == CUT_OFF else "stop"
     else:
-        function = {"name": call[0], "arguments": json.dumps(call[1])}
-        calls = [{"index": 0, "id": "c", "type": "function", "function": function}]
+        calls = [
+            {"index": n, "id": f"c{n}", "type": "function"}
+            | {"function": {"name": name, "arguments": json.dumps(args)}}
+            for n, (name, args) in enumerate(call if isinstance(call, list) else [call])
+        ]
         delta, reason = {"tool_calls": calls}, "tool_calls"
     return [
         {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
@@ -74,9 +79,10 @@ def provider(monkeypatch):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            for event in events:
+            for event in events[:1] if step == LOST else events:
                 self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
-            self.wfile.write(b"data: [DONE]\n\n")
+            if step != LOST:
+                self.wfile.write(b"data: [DONE]\n\n")
 
         def log_message(self, *args):
             pass
@@ -111,7 +117,9 @@ def test_team_with_advice(provider, tmp_path, monkeypatch):
         }
 
     ask = tool("ask", tasks=[task("gemma"), task("qwen")], own_test="no_bug")
-    script[team.LEAD_MODEL] = [WRITE, SAVE, ask, "Done.", SUBMIT]
+    # The lead tests once, and gives the verdict two times. It must count once.
+    tested = tool("save", file="main.cpp", own_test="no_bug", old_bug=False)
+    script[team.LEAD_MODEL] = [WRITE, RUN, tested, ask, "Done.", SUBMIT]
     compile_ = tool("bash", command="g++ main.cpp -o a && ./a && echo x > in.txt")
     bug = tool("report", text="It fails for 7.", verdict="bug", files=["in.txt"])
     script[team.WORKERS["gemma"]] = [compile_, bug]
@@ -128,7 +136,6 @@ def test_team_with_advice(provider, tmp_path, monkeypatch):
         ("lead", False, REPORT),
         ("gemma", True, EXPLAIN),
         ("qwen", False, REPORT),
-        ("lead", False, REPORT),
     ]
     assert told[0]["has_program"] is False and told[1]["programs"] == 1
     assert told[2]["bug"] == (0, 1, 0) and told[2]["last"] == EXPLAIN
@@ -144,13 +151,14 @@ def test_team_with_advice(provider, tmp_path, monkeypatch):
         routing = {"only": [team.PROVIDERS[model]], "allow_fallbacks": False}
         assert body["provider"] == routing and body["service_tier"] == "default"
         lead = model == team.LEAD_MODEL
-        assert body["max_tokens"] == (32_000 if lead else 16_000)
+        assert body["max_tokens"] == (team.ANSWER_TOKENS if lead else 16_000)
+        assert "max_completion_tokens" not in body
         assert body["reasoning"] == {"effort": "high"}
     assert all(key == "Bearer test-key" for _, key, _ in seen)
 
-    assert len(result["calls"]) == len(seen) == 8 and result["wasted"] == 0
+    assert len(result["calls"]) == len(seen) == 9 and result["wasted"] == 0
     expected = sum((1000 * i + 100 * o) / 1e6 * n for i, o, n in (
-        (0.098, 0.294, 5), (0.075, 0.225, 2), (0.03, 0.13, 1)))  # fmt: skip
+        (0.098, 0.294, 6), (0.075, 0.225, 2), (0.03, 0.13, 1)))  # fmt: skip
     assert result["money"] == pytest.approx(expected)
     assert any((tmp_path / "log/gemma-1").rglob("*.jsonl"))
 
@@ -161,9 +169,9 @@ def test_silent_worker_must_report(provider, tmp_path):
     ask = tool("ask", tasks=[task | {"files": ["main.cpp"]}], own_test="none")
     better = tool("save", file="b.cpp", own_test="no_bug", old_bug=True)
     second = tool("write", path="b.cpp", content=CODE + "// better")
-    script[team.LEAD_MODEL] = [WRITE, SAVE, ask, second, better, SUBMIT]
+    script[team.LEAD_MODEL] = [WRITE, SAVE, ask, second, RUN, better, SUBMIT]
     report = tool("report", text="Bug for 3.", verdict="bug", files=[])
-    script[team.WORKERS["qwen"]] = ["I am done.", report]
+    script[team.WORKERS["qwen"]] = ["I am done.", tool("bash", command="ls"), report]
     result = team.Run(PROBLEM, "team", tmp_path / "log").go()
     assert result["end"] == "submitted"
     tests = [e for e in result["events"] if e["kind"] == "test"]
@@ -171,11 +179,13 @@ def test_silent_worker_must_report(provider, tmp_path):
         ("qwen", True, 1),
         ("lead", True, 1),
         ("lead", False, 2),
-        ("lead", False, 2),
     ]
     worker = [body for _, _, body in seen if body["model"] == team.WORKERS["qwen"]]
     assert len(worker[0]["tools"]) > 1 and worker[0]["max_tokens"] == 16_000
-    assert [t["function"]["name"] for t in worker[1]["tools"]] == ["report"]
+    for body in worker[1:]:
+        assert [t["function"]["name"] for t in body["tools"]] == ["report"]
+        assert body["reasoning"] == {"effort": "none"}
+    assert "no turns left for this" in json.dumps(worker[2])
 
 
 def test_gpt_alone_uses_the_gateway_route(provider, tmp_path):
@@ -186,7 +196,8 @@ def test_gpt_alone_uses_the_gateway_route(provider, tmp_path):
     assert len(result["programs"]) == 1
     assert {path for path, _, _ in seen} == {"/response"}
     body = seen[0][2]
-    assert body["max_output_tokens"] == team.ANSWER_TOKENS
+    # Here the money is the limit: $0.50 pays for less than 50,000 tokens.
+    assert 45_000 < body["max_output_tokens"] < 50_000
     assert body["reasoning"]["effort"] == "high" and "provider" not in body
     assert {t["name"] for t in body["tools"]} >= {"bash", "write", "save", "submit"}
     assert "ask" not in {t["name"] for t in body["tools"]}
@@ -210,11 +221,18 @@ def test_time_limit_ends_the_run(provider, tmp_path, monkeypatch):
     assert result["end"] == "limit" and result["minutes"] < 0.3
 
 
+def test_lead_can_go_on_after_a_cut_off_answer(provider, tmp_path):
+    script, seen = provider
+    script[team.LEAD_MODEL] = [CUT_OFF, WRITE, SAVE, SUBMIT]
+    assert team.Run(PROBLEM, "team", tmp_path / "log").go()["end"] == "submitted"
+    assert "was cut off" in json.dumps(seen[1][2]["messages"][-1])
+
+
 def test_provider_error_fails_the_run(provider, tmp_path):
     provider[0][team.LEAD_MODEL] = [None]
     result = team.Run(PROBLEM, "team", tmp_path / "log").go()
     assert result["end"] == "failed" and result["error"]
-    assert result["money"] == 0 and result["wasted"] > 0
+    assert result["money"] == result["wasted"] == 0  # a refused call is free
 
 
 def test_lost_connection_costs_nothing(provider, tmp_path, monkeypatch):
@@ -227,10 +245,29 @@ def test_lost_connection_costs_nothing(provider, tmp_path, monkeypatch):
     assert result["money"] == result["wasted"] == 0
 
 
+def test_lost_answer_fails_the_run_at_its_highest_price(provider, tmp_path):
+    script, seen = provider
+    script[team.LEAD_MODEL] = [WRITE, SAVE, LOST, SUBMIT]
+    result = team.Run(PROBLEM, "team", tmp_path / "log").go()
+    assert result["end"] == "failed" and len(seen) == 3
+    assert result["wasted"] > team.ANSWER_TOKENS * 0.294 / 1e6
+
+
+def test_tools_of_one_answer_keep_their_order(provider, tmp_path):
+    script, seen = provider
+    late = tool("write", path="b.cpp", content=CODE + "// late")
+    second = tool("save", file="b.cpp", own_test="none", old_bug=False)
+    script[team.LEAD_MODEL] = [[WRITE, SAVE, late, SUBMIT, second]]
+    result = team.Run(PROBLEM, "team", tmp_path / "log").go()
+    assert result["end"] == "submitted"
+    assert [p["source"] for p in result["programs"]] == [CODE]
+
+
 def test_mistakes_get_a_message(provider, tmp_path):
     script, seen = provider
     script[team.LEAD_MODEL] = [
         SUBMIT,
+        tool("read", path="../spec.json"),
         tool("save", file="../spec.json", own_test="none", old_bug=False),
         tool("write", path="bad.cpp", content="int main( {"),
         tool("save", file="bad.cpp", own_test="none", old_bug=False),
@@ -242,5 +279,10 @@ def test_mistakes_get_a_message(provider, tmp_path):
     assert result["error"] is None and result["end"] == "submitted"
     assert len(result["programs"]) == 1
     last = json.dumps(seen[-1][2])
-    for message in ("use save first", "there is no file", "does not compile"):
+    for message in (
+        "use save first",
+        "only use files in your folder",
+        "there is no file",
+        "does not compile",
+    ):
         assert message in last

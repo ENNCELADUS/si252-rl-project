@@ -6,6 +6,7 @@ the team, the advice of the RL rule, and the log. No agent sees the official sco
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from cheap_teams import sandbox
-from cheap_teams.lead import EXPLAIN, NO_BUG, REPORT
+from cheap_teams.lead import EXPLAIN, LEAD, NO_BUG, REPORT
 from cheap_teams.ppo import advise
 
 GPT = "gpt-6.1-sol"
@@ -40,8 +41,12 @@ QWEN_LONG = (0.10, 0.10, 0.10, 0.40)  # for a prompt of more than 32K tokens
 MONEY, MINUTES = 0.50, 60
 # Waits up to about 8 minutes in total, because the network can drop for minutes.
 RETRY = {"maxRetries": 12, "maxAgentDelayMs": 60_000}
-NOT_SENT = ("before secure TLS connection", "ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN")
-ANSWER_TOKENS, WORKER_TOKENS = 32_000, 16_000
+# These calls did not start, so they cost nothing and pi can try them again. The first
+# number is the HTTP status of a refused call.
+NOT_SENT = re.compile(
+    r"before secure TLS connection|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|^[45]\d\d\b"
+)
+ANSWER_TOKENS, WORKER_TOKENS = 64_000, 16_000
 WORKER_CALLS, NUDGES = 20, 3
 
 RULES = """You solve one hard competitive programming problem in C++17. The final \
@@ -57,17 +62,19 @@ LEAD_RULES = """
 save makes a file your current program. The last saved program is the one that is \
 judged. submit ends the work. Save early, and save again when you have a better one.
 In own_test, say what your own tests showed: bug, no_bug, or none if you did not test. \
-For save, this is about the new file. For all other tools, it is about the current \
-program since your last save or ask. Set old_bug if you replace the current program \
+For save, this is about the new file. For ask, it is about the current program since \
+your last save or ask. Set old_bug if you replace the current program \
 because you found a bug in it yourself.
 
 There is a limit on money and time for the full work. If it is reached, the work ends, \
-and the last saved program is judged.
+and the last saved program is judged. If one answer gets too long, it is cut off, and \
+your thoughts in it are lost. So save a simple program early, and then improve it.
 """
 TEAM_RULES = """
 You lead a team. Your workers gemma and qwen are other language models. With ask, you \
 give a task to one or both of them at the same time, and you wait for their reports. \
-They see only the problem, your task text and the files that you send. Tell them what \
+Save a program before they test it. They see only the problem, your task text and the \
+files that you send. Tell them what \
 to do and how the report must look. They are cheap, and they can find bugs that you \
 miss. You decide everything: who writes, who tests, what to believe, and when to submit.
 """
@@ -106,7 +113,7 @@ SAVE = _tool(
     own_test=OWN_TEST,
     old_bug={"type": "boolean", "description": "you found a bug in the old program"},
 )
-SUBMIT = _tool("submit", "End the work with the current program.", own_test=OWN_TEST)
+SUBMIT = _tool("submit", "End the work with the current program.")
 FILES = {"type": "array", "items": TEXT, "description": "paths in your folder"}
 TASK = _tool(
     "",
@@ -169,7 +176,9 @@ class Agent:
         self.folder.mkdir()
         sandbox.prepare(self.folder)
         self.calls, self.reserved, self.report, self.error = 0, 0.0, None, None
-        self.stopped = self.must_report = False
+        self.stopped = self.must_report = self.cut_off = False
+        self.ran = False  # used bash since its last verdict
+        self.text = ""  # the last text that the agent wrote
         settings = {
             "compaction": {"enabled": False},
             "retry": RETRY,
@@ -198,7 +207,10 @@ class Agent:
                 "contextWindow": 128_000,
                 "maxTokens": ANSWER_TOKENS,
                 "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-                "compat": {"supportsDeveloperRole": False}
+                "compat": {
+                    "supportsDeveloperRole": False,
+                    "maxTokensField": "max_tokens",
+                }
                 | ({} if gpt else {"thinkingFormat": "openrouter"}),
             },
         }
@@ -240,7 +252,7 @@ class Agent:
             finally:
                 sandbox.stop(process)
         # pi also ends with code 0 after a provider error.
-        if (process.returncode or self.error) and not self.stopped:
+        if self.error or (process.returncode and not self.stopped):
             tail = log.read_text(errors="replace")[-500:]
             raise Failed(f"{self.name}: {self.error or tail}")
 
@@ -271,8 +283,9 @@ class Run:
         self.start = time.monotonic()
         self.spent = self.wasted = 0.0
         self.calls, self.events, self.programs = [], [], []
-        self.submitted = False
+        self.submitted, self.failure = False, None
         self.agents: dict[str, Agent] = {}
+        self.returned = {}  # source of a file from a worker -> the worker
         # What the RL rule sees: reports on the current program, and the past.
         self.no_bug, self.bug = [0, 0, 0], [0, 0, 0]
         self.last, self.past_bugs = NO_BUG, 0
@@ -293,13 +306,14 @@ class Run:
         return MINUTES * 60 - (time.monotonic() - self.start)
 
     def money_left(self) -> float:
-        return MONEY - self.spent - sum(a.reserved for a in self.agents.values())
+        reserved = sum(agent.reserved for agent in self.agents.values())
+        return MONEY - self.spent - self.wasted - reserved
 
     def allow(self, agent: Agent, size: int) -> dict:
         """Reserve the money for one call, or stop the agent."""
         with self.lock:
             self.settle(agent, None)
-            tokens = size / 3  # more than the real number for text and code
+            tokens = size / 2  # more than the real number for text and code
             rates = PRICES[agent.model]
             if agent.model == WORKERS["qwen"] and tokens > 32_000:
                 rates = QWEN_LONG
@@ -308,19 +322,21 @@ class Run:
             most = WORKER_TOKENS if worker else ANSWER_TOKENS
             limit = min(most, int(left / rates[3] * 1e6))
             too_many = worker and agent.calls >= WORKER_CALLS
-            if limit < 1000 or self.time_left() <= 0 or too_many or self.submitted:
+            over = self.time_left() <= 0 or self.submitted or self.failure
+            if limit < 1000 or too_many or over:
                 agent.stopped = True
                 return {"stop": True}
             agent.calls += 1
             agent.reserved = (tokens * max(rates[:3]) + limit * rates[3]) / 1e6
             agent.asked = time.monotonic()
             # The last two turns of a worker offer only the tool report.
-            last = worker and (agent.must_report or agent.calls > WORKER_CALLS - 2)
-            return {"max_tokens": limit, "only": "report" if last else None}
+            agent.must_report |= worker and agent.calls > WORKER_CALLS - 2
+            only = "report" if agent.must_report else None
+            return {"max_tokens": limit, "only": only}
 
     def settle(self, agent: Agent, call: dict | None) -> None:
-        """Count one finished call. A call without usage counts at its highest price,
-        except if it did not reach the provider."""
+        """Count one finished call. If a call was lost and we cannot know its price, it
+        counts at its highest price, and the run fails."""
         with self.lock:
             if not agent.reserved:
                 return
@@ -329,18 +345,22 @@ class Run:
             row |= {k: usage.get(k, 0) for k in ("input", "cacheRead", "cacheWrite")}
             row |= {"output": usage.get("output", 0)}
             row["reasoning"] = usage.get("reasoning", 0)
+            row["start"] = (agent.asked - self.start) / 60
             row["seconds"] = time.monotonic() - agent.asked
             row["reason"] = call["reason"] if call else "stopped"
-            if row["output"]:
+            if row["output"] or row["input"]:
                 row["cost"] = price(agent.model, row)
                 self.spent += row["cost"]
             else:
                 error = (call or {}).get("error") or ""
-                sent = not any(sign in error for sign in NOT_SENT)
-                row["cost"] = agent.reserved if sent else 0.0
+                row["cost"] = 0.0 if NOT_SENT.search(error) else agent.reserved
                 self.wasted += row["cost"]
+                if call and row["cost"]:
+                    self.failure = self.failure or Failed(f"{agent.name}: {error}")
             agent.reserved = 0.0
             agent.error = call.get("error") if call else None
+            agent.cut_off = row["reason"] == "length"
+            agent.text = (call or {}).get("text") or agent.text
             self.calls.append(row)
 
     # Tools
@@ -352,22 +372,35 @@ class Run:
     def use(self, agent: Agent, tool: str, args: dict) -> dict:
         """Run one tool. The model gets a clear message if it made a mistake."""
         try:
+            if self.submitted or agent.report:
+                raise ValueError("your work has ended")
+            if agent.must_report and tool != "report":
+                raise ValueError("no turns left for this, use the tool report now")
             if tool == "bash":
-                memory = max(self.problem.memory_mb, 512)
-                text = sandbox.run(args["command"], agent.folder, 30, memory_mb=memory)
+                agent.ran = True
+                seconds = max(min(30, self.time_left()), 0.1)
+                memory = self.problem.memory_mb
+                text = sandbox.run(args["command"], agent.folder, seconds, memory)
                 return {"ok": True, "text": text}
             if tool == "report":
-                for name in args["files"]:
-                    agent.path(name)
+                self._files(agent, args["files"])
                 agent.report = args
                 return {"ok": True, "text": "sent", "end": True}
             return getattr(self, f"_{tool}")(agent, args)
         except (ValueError, OSError) as error:
             return {"ok": False, "text": str(error)}
 
-    def _own_test(self, args: dict) -> None:
-        if args["own_test"] != "none" and self.programs:
+    def _own_test(self, agent: Agent, args: dict) -> None:
+        # The lead often repeats its verdict in the next call without a new test.
+        if args["own_test"] != "none" and self.programs and agent.ran:
             self._verdict("lead", args["own_test"] == "bug", REPORT)
+        agent.ran = False
+
+    def _files(self, agent: Agent, names: list[str]) -> list[Path]:
+        paths = [agent.path(name) for name in names]
+        if len({path.name for path in paths}) < len(paths):
+            raise ValueError("two files have the same name, so rename one")
+        return paths
 
     def _verdict(self, member: str, bug: bool, form: int) -> None:
         (self.bug if bug else self.no_bug)[MEMBERS.index(member)] += 1
@@ -383,17 +416,18 @@ class Run:
         )
         if not checked.startswith("[exit code 0]"):
             raise ValueError(f"not saved, because it does not compile:\n{checked}")
+        if self.time_left() <= 0:
+            raise ValueError("not saved, because the time is over")
         if self.programs and source == self.programs[-1]["source"]:
             raise ValueError("this is already your current program")
-        if args["old_bug"] and self.programs:
+        if args["old_bug"] and self.programs and not self.bug[LEAD]:
             self._verdict("lead", True, REPORT)
-        first = path.relative_to(agent.folder).parts[0].split("-")[0]
-        author = first if first in WORKERS else "lead"
+        author = self.returned.get(source, "lead")
         self.programs.append({"author": author, "source": source})
         self.log("write", member=author, program=len(self.programs))
         self.past_bugs += sum(self.bug)
         self.no_bug, self.bug, self.last = [0, 0, 0], [0, 0, 0], NO_BUG
-        self._own_test(args)
+        self._own_test(agent, args)
         return {
             "ok": True,
             "text": f"Saved as program {len(self.programs)}.{self._advice()}",
@@ -402,7 +436,6 @@ class Run:
     def _submit(self, agent: Agent, args: dict) -> dict:
         if not self.programs:
             raise ValueError("there is no saved program, use save first")
-        self._own_test(args)
         self.submitted = True
         self.log("submit", program=len(self.programs))
         return {"ok": True, "text": "submitted", "end": True}
@@ -411,8 +444,8 @@ class Run:
         tasks = args["tasks"]
         if len({task["worker"] for task in tasks}) < len(tasks):
             raise ValueError("give each worker at most one task at a time")
-        files = [[agent.path(name) for name in task["files"]] for task in tasks]
-        self._own_test(args)
+        files = [self._files(agent, task["files"]) for task in tasks]
+        self._own_test(agent, args)
         jobs = [
             self._worker(task, paths) for task, paths in zip(tasks, files, strict=True)
         ]
@@ -434,7 +467,7 @@ class Run:
         for thread in threads:
             thread.join()
         if errors:
-            self.failure = errors[0]
+            self.failure = self.failure or errors[0]
             raise ValueError("the worker failed")
         texts = [
             self._collect(agent, task, paths, worker)
@@ -460,47 +493,66 @@ class Run:
 
     def _collect(self, lead: Agent, task: dict, paths, worker: Agent) -> str:
         report = worker.report
-        about = any(p.suffix in (".cpp", ".cc") and self._current(p) for p in paths)
+        about = any(self._current(p) for p in paths)
+        form = EXPLAIN if task["explain"] else REPORT
         kind, verdict = task["kind"], report["verdict"] if report else "none"
         self.log(
-            "report", worker=worker.name, task=kind, verdict=verdict, current=about
+            "report",
+            worker=worker.name,
+            task=kind,
+            form=form,
+            verdict=verdict,
+            current=about,
         )
         if not report:
-            return f"## {worker.name}\nNo report. The worker used all its turns."
+            text = worker.text[-2000:] or "nothing"
+            return f"## {worker.name}\nNo report. Its last text was: {text}"
         if kind == "test" and verdict != "none" and about:
-            form = EXPLAIN if task["explain"] else REPORT
             self._verdict(worker.member, verdict == "bug", form)
         target = lead.folder / worker.name
         target.mkdir()
         sent = [shutil.copy(worker.path(name), target) for name in report["files"]]
+        old = {path.read_text(errors="replace") for path in paths}
+        for path in sent:
+            source = Path(path).read_text(errors="replace")
+            if source not in old:
+                self.returned.setdefault(source, worker.member)
         names = ", ".join(f"{worker.name}/{Path(path).name}" for path in sent)
         verdict = f"Verdict: {verdict}\n" if kind == "test" else ""
         files = f"\nFiles: {names}" if sent else ""
         return f"## {worker.name}\n{verdict}{report['text']}{files}"
 
     def _current(self, path: Path) -> bool:
-        return bool(self.programs) and path.read_text() == self.programs[-1]["source"]
+        source = path.read_text(errors="replace")
+        return bool(self.programs) and source == self.programs[-1]["source"]
 
     # Advice
 
     def _advice(self) -> str:
+        state = {
+            "money_left": max(self.money_left(), 0.0),
+            "programs": len(self.programs),
+            "no_bug": tuple(self.no_bug),
+            "bug": tuple(self.bug),
+            "last": self.last,
+            "past_bugs": self.past_bugs,
+        }
+        # All sides, to find later what the rule would say without advice.
+        self.log("state", **state)
         if not self.advisor:
             return ""
         a = self.advisor
         action = advise(
             a.net,
-            money_left=max(self.money_left(), 0.0),
             money=MONEY,
             rounds_left=min(int(self.time_left() / 60 / a.round_minutes), 20),
             has_program=bool(self.programs),
-            programs=len(self.programs),
-            no_bug=tuple(self.no_bug),
-            bug=tuple(self.bug),
-            last=self.last,
-            past_bugs=self.past_bugs,
             cost=a.cost,
             read=a.read,
+            **state,
         )
+        if action == ("submit",) and not self.programs:
+            action = ("write", LEAD)
         self.log("advice", action=action)
         return f"\n\nAdvisor: {advice_text(action)}"
 
@@ -508,9 +560,8 @@ class Run:
 
     def go(self) -> dict:
         """Run to the end. Returns the summary, the calls, the events and programs."""
-        self.failure = None
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
-        self.server.daemon_threads = True
+        self.server.daemon_threads = False  # so that close waits for running tools
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         rules, tools = RULES + LEAD_RULES, [BASH, SAVE, SUBMIT]
         if self.side != "gpt":
@@ -525,7 +576,13 @@ class Run:
             for _ in range(NUDGES):
                 if self.submitted or lead.stopped or self.failure:
                     break
-                lead.talk("The work is not finished. Go on, or use submit.", True)
+                text = "The work is not finished. Go on, or use submit."
+                if lead.cut_off:
+                    text = (
+                        "Your answer was too long and was cut off. Your thoughts in it "
+                    )
+                    text += "are lost. Think less, and save a simple program first."
+                lead.talk(text, True)
         except Failed as error:
             self.failure = error
         finally:
