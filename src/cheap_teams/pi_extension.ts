@@ -52,14 +52,14 @@ export default function (pi: ExtensionAPI) {
 			next.tools = next.tools.filter((tool: any) => answer.only.includes(name(tool)));
 			const one = answer.only.length === 1 && !answer.think;
 			next.tool_choice = one ? { type: "function", function: { name: answer.only[0] } } : "required";
-			if (!answer.think) {
-				const text = `Your last turns: use ${answer.only.join(" and ")} now.`;
-				if (next.messages) {
-					next.messages = [...next.messages, { role: "user", content: text }];
-					next.reasoning = { effort: "none" }; // a model can think in circles until its limit
-				} else next.input = [...next.input, { role: "user", content: [{ type: "input_text", text }] }];
-			}
 		}
+		if (answer.text) {
+			const content = next.messages ? answer.text : [{ type: "input_text", text: answer.text }];
+			const list = next.messages ? "messages" : "input";
+			next[list] = [...next[list], { role: "user", content }];
+		}
+		// A model can think in circles until its limit.
+		if (!answer.think && next.messages) next.reasoning = { effort: "none" };
 		return next;
 	});
 	pi.on("message_end", async (event) => {
@@ -81,6 +81,8 @@ export default function (pi: ExtensionAPI) {
 	};
 	pi.on("tool_call", async (event, ctx) => {
 		const path = (event.input as { path?: string }).path;
+		if (["read", "write", "edit"].includes(event.toolName) && !path?.trim())
+			return { block: true, reason: 'give a file in path, for example "test.cpp"' };
 		if (path === undefined) return;
 		const place = relative(real(ctx.cwd), real(resolve(ctx.cwd, path)));
 		if (/^(~|file:)/.test(path) || /^(\.\.|\/)/.test(place)) // pi expands the first two

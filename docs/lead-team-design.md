@@ -123,10 +123,11 @@ One API call is one answer of a model. A model usually needs one call for each c
 | decision of DeepSeek as the director | 1, and 1 retry | – |
 
 - **One run has at most 80 calls**, on every side. A combination of jobs is allowed only if its limits fit in the calls that are left. Calls that a job does not use come back.
-- **Last calls of a worker.** Qwen uses `bash` even if only `save` and `post` are offered. So a worker must use one named tool: `save` if one file is missing, else `post`. Gemma can choose while its two files are missing.
+- **Last calls of a worker.** Qwen uses `bash` even if only `save` and `post` are offered. So a worker must use one named tool: `save` if one written file is not saved, else `post`. Gemma can choose while its two files are not saved. A tester is told to use `none` if it is not sure, because a false report can damage a right program.
+- **The tested program.** A tester cannot change `team/main.cpp`. If it replaces the file, its verdict is refused, and it gets the right file again.
 - **Models alone** have no jobs and no limits inside the run. They save and submit when they want. Only the last 2 of the 80 calls are kept for `save` and `post`.
 - **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50. For this, it knows the tokens of the last call, and it counts one token for each new byte.
-- If an answer is cut off, it counts as a call, and the model gets a message to think less.
+- If an answer is cut off, it counts as a call, and the model gets a message to think less. The next answer of a worker is then without thinking. In the first live run, Qwen thought in circles in 6 answers, and this took 16 of its 24 minutes.
 
 | Example | Calls at most |
 |---|---|
@@ -272,7 +273,7 @@ The models can know these problems, because they are older than the models. This
 
 ### Thinking levels
 
-All models use `high`. If the money limit cuts off more than a quarter of GPT's answers in the pilot, GPT uses `medium`.
+All models use `high`, except workers after a cut off answer and in their last calls. If the money limit cuts off more than a quarter of GPT's answers in the pilot, GPT uses `medium`.
 
 ### Money
 
@@ -301,7 +302,8 @@ The pilot can change only these points, before the main test:
 - **Call limits of a job:** if more than a quarter of the write jobs end without a program, set write to 25 calls. If more than a quarter of the test jobs end without a verdict, set test and fix to 10. The 80 calls of a run stay.
 - **The time limit:** change the 60 minutes, equally for all sides, only if more than a quarter of the runs reach it.
 - **The thinking level of GPT**, as above.
-- **The ranges** of the simulation, and then the final training of the RL rule.
+- **The ranges** of the simulation, and then the final training of the RL rule. Fit the missing verdicts, the failed prepare jobs, the calls and the minutes for each worker, with the failed jobs included. In the first live run, Qwen needed 10.8 minutes for one job, and the range ends at 6.
+- **Tests that come too late:** allow a test only if the calls that are left after it are enough for a fix. In simulation, the first RL rule orders such a useless test in 37% of its runs. This costs 0.16 ± 0.07 points.
 
 ### Analysis
 

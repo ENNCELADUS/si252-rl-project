@@ -70,57 +70,64 @@ NOT_SENT = re.compile(
     r"before secure TLS connection|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|^[45]\d\d\b"
 )
 ANSWER_TOKENS, WORKER_TOKENS = 64_000, 16_000
-EXTRA_TOKENS = 200  # for the text that pi_extension.ts adds after it reports the size
+EXTRA_TOKENS = 400  # for the text that pi_extension.ts adds after it reports the size
 RESERVED = (2, 1, 2, 1)  # last calls of each kind of work that can only save and post
-SUMMARY, TEXT_LENGTH, PROOF, NUDGES = 300, 6_000, 2_000, 3
+SUMMARY, TEXT_LENGTH, PROOF = 300, 6_000, 2_000
 KITS = {GEMMA: ("small.py", "large.py"), QWEN: ("slow.cpp",)}  # prepared files
 
 RULES = """You work on one hard competitive programming problem in C++17. The final \
 program is judged later with hidden official tests, with points for each subtask. \
 Nobody ever sees that score before the end, as in an exam. Nobody tests a program for \
 you. A good test uses the examples, many small cases against a slow and simple \
-solution, and large cases for the time limit.
+solution, and large cases for the time limit. Check that your inputs are valid. If two \
+programs disagree, find the right answer from the statement, because each of them can \
+be wrong.
 
 You work in your own folder, without internet. Use write, edit, read and bash. bash \
 has g++ and python3. Use relative paths. Each command stops after 30 seconds, and long \
-output is cut.
+output is cut. Do several things in one command, to save turns.
 
 save stores a file. It does not compile or test it. The program that is judged is the \
 last version of main.cpp that was saved. post ends your work.
 
 The number of your turns, the money and the time are limited. If one answer gets too \
-long, it is cut off, and your thoughts in it are lost. So save a simple version early, \
-and then improve it.
+long, it is cut off, and your thoughts in it are lost.
 """
 SOLO_RULES = f"""
-You work alone. post submits main.cpp and ends everything. In post, set verdict to \
-none. You have at most {CALLS} turns.
+You work alone. Save a simple version early, and then improve it. post submits \
+main.cpp and ends everything. In post, set verdict to none. You have at most {CALLS} \
+turns.
 """
 TEAM_RULES = """
 You work in a team of three language models. You get one job at a time. Do only this \
 job, and end it with post. In post, summary is one or two sentences, and text has the \
 details that help the others. Set verdict only in a test job: bug, if you have a \
-concrete input for which the program is wrong, too slow, or crashes. Then give this \
-input, the expected output, and what the program does. Use no_bug if you tested it \
-well and found nothing, and none if you could not test it.
+concrete input for which the program is wrong, too slow, or crashes. Then fill the \
+fields input, expected and actual, and explain in text why the expected output is \
+right. Use no_bug if you tested it well and found nothing, and none if you could not \
+test it or are not sure.
 """
 JOBS = {
     WRITE: """Write a new and complete solution that is right and fast enough for \
-full points. Save it as main.cpp. Explain your idea in the text of post.""",
+full points. Save it as main.cpp. Save a simple version early, and then improve it. \
+Explain your idea in the text of post.""",
     SHORT: """A test found a bug in the current program. The posts of the workers are \
 below, and your own are above. Check the report, because it can be wrong. Repair the \
 program or write a better one, and save it as main.cpp. If you are sure that the \
 report is wrong, save the same program again.""",
-    TEST: """Try to find a bug in the current program, team/main.cpp. Do not repair \
-it. Post your verdict.""",
+    TEST: """Try to find a bug in the current program, team/main.cpp. Compile it as it \
+is. Never change, repair or replace it, and give your own files other names. Use the \
+other files of the team, if there are any, but they can be wrong. Post your verdict.""",
 }
 JOBS |= {FULL: JOBS[SHORT], READ: JOBS[TEST]}
 PREPARATION = {
     QWEN: """Write slow.cpp: a simple program that is surely right for small inputs. \
-Its speed does not matter. The team will compare other programs with it. Save it.""",
+Its speed does not matter. The team will compare other programs with it. Write it \
+first, then check it with all examples, and save it.""",
     GEMMA: """Write two Python programs. Each gets a seed as its only argument, and \
 prints one valid input of this problem. small.py prints small inputs with many special \
-cases. large.py prints inputs near the limits. Save both.""",
+cases. large.py prints inputs near the limits. Write them first, then run both with \
+some seeds and check that the inputs are valid. Save both.""",
 }
 OWN_FILES = """
 If you find a mistake in your own file {names} during this job, repair it and save it \
@@ -220,6 +227,7 @@ class Agent:
         self.job, self.limit, self.reserve = job, calls, reserve
         self.calls, self.post, self.choice, self.text = 0, None, None, ""
         self.saved = self.stopped = self.cut_off = self.last = False
+        self.refused = None  # why its last post was not accepted
         self.files: dict[str, str] = {}  # prepared files that it saved in this job
 
     def _write_spec(self) -> None:
@@ -305,14 +313,19 @@ class Agent:
     def work(self, prompt: str) -> None:
         """Talk until the agent posts or chooses, or its limit is reached."""
         self.talk(prompt)
-        # A team gets a new job after this one. A model alone ends only at a limit.
-        for _ in range(NUDGES if self.run.side in TEAMS else CALLS):
+        for _ in range(CALLS):  # each talk uses a call, so the limits end this
             if self.post or self.choice is not None or self.stopped or self.run.over():
                 return
             text = "Your work is not finished. Go on, or use post."
             if self.cut_off:
                 text = "Your answer was too long and was cut off. Your thoughts in it "
-                text += "are lost. Think less, and save a simple version first."
+                text += "are lost. Think less. "
+                if self.job in (TEST, READ):
+                    text += "Run one concrete test of team/main.cpp now."
+                elif self.job == PREPARE:
+                    text += f"Write {' and '.join(KITS[self.member])} now."
+                else:
+                    text += "Save a simple version first."
             self.talk(text)
 
     def path(self, name: str) -> Path:
@@ -401,7 +414,8 @@ class Run:
             most = ANSWER_TOKENS if agent.member == LEAD else WORKER_TOKENS
             limit = min(most, int(left / rates[3] * 1e6))
             turns = min(agent.limit - agent.calls, CALLS - self.used)
-            if limit < 1000 or turns <= 0 or self.over():
+            done = agent.post or agent.choice is not None
+            if limit < 1000 or turns <= 0 or self.over() or done:
                 agent.stopped = True
                 return {"stop": True}
             agent.calls += 1
@@ -409,18 +423,32 @@ class Run:
             agent.reserved = (tokens * max(rates[:3]) + limit * rates[3]) / 1e6
             agent.asked = time.monotonic()
             agent.last = turns <= agent.reserve
-            only = ["save", "post"] if agent.last else None
-            if agent.last and agent.member != LEAD:
-                # Qwen follows only a choice with one tool. Gemma has two files to save,
-                # and it saves both only if it can choose.
-                files = KITS[agent.member] if agent.job == PREPARE else ()
-                missing = len(files) - len(agent.files)
-                only = [["post"], ["save"], only][missing]
+            only, text = self._last_turn(agent) if agent.last else (None, None)
             if agent.job == "direct":
                 only = ["direct"]
             hide = [] if agent.job == "direct" else ["direct"]
-            answer = {"max_tokens": limit, "only": only, "hide": hide}
-            return answer | {"think": not agent.last}
+            answer = {"max_tokens": limit, "only": only, "hide": hide, "text": text}
+            # A worker that thought in circles until its limit often does it again.
+            circles = agent.cut_off and agent.member != LEAD
+            return answer | {"think": not agent.last and not circles}
+
+    def _last_turn(self, agent: Agent) -> tuple[list[str], str]:
+        """The tools that are left, and a text. Qwen follows only a choice with one
+        tool. Gemma has two files to save, and it saves both only if it can choose."""
+        if agent.member == LEAD:
+            return ["save", "post"], "Your last turns: use save and post now."
+        if agent.job != PREPARE:
+            text = (
+                "Your last turn: use post now. Use bug only for an input that you ran "
+            )
+            text += "on the unchanged program, with input, expected and actual. If you "
+            return ["post"], text + "are not sure, use none."
+        left = [f for f in KITS[agent.member] if f not in agent.files]
+        left = [f for f in left if (agent.folder / f).is_file()]
+        if not left:
+            return ["post"], "Your last turn: use post now, with the verdict none."
+        text = f"Your last turns: save {' and '.join(left)} now."
+        return ["save"] if len(left) == 1 else ["save", "post"], text
 
     def settle(self, agent: Agent, call: dict | None) -> None:
         """Count one finished call. If a call was lost and we cannot know its price, it
@@ -480,6 +508,8 @@ class Run:
                 return {"ok": True, "text": text}
             return getattr(self, f"_{tool}")(agent, args)
         except (ValueError, OSError) as error:
+            if tool == "post":
+                agent.refused = str(error)
             return {"ok": False, "text": str(error)}
 
     def _save(self, agent: Agent, args: dict) -> dict:
@@ -513,9 +543,13 @@ class Run:
         return {"ok": True, "text": f"Saved as program {len(self.programs)}."}
 
     def _post(self, agent: Agent, args: dict) -> dict:
-        proof = [args.get(key, "").strip() for key in ("input", "expected", "actual")]
-        if args["verdict"] == "bug" and not all(proof):
-            raise ValueError("a bug needs input, expected and actual")
+        proof = ("input", "expected", "actual")
+        empty = [key for key in proof if not args.get(key, "").strip()]
+        if args["verdict"] == "bug" and empty:
+            text = "a bug needs input, expected and actual. Fill the field "
+            raise ValueError(text + " and ".join(empty) + ", or use none")
+        if agent.job in (TEST, READ) and args["verdict"] != "none":
+            self._same_program(agent)
         if self.side in ALONE:
             if not self.programs:
                 raise ValueError("there is no saved program, use save first")
@@ -526,6 +560,17 @@ class Run:
             args[key] = args[key][:PROOF]
         agent.post = args
         return {"ok": True, "text": "sent", "end": True}
+
+    def _same_program(self, agent: Agent) -> None:
+        """A verdict counts only if the tester still has the program of the team."""
+        path, source = agent.folder / "team/main.cpp", self.programs[-1]["source"]
+        same = path.is_file() and not path.is_symlink()
+        if not same or path.read_text(errors="replace") != source:
+            path.unlink(missing_ok=True)
+            path.write_text(source)
+            path.chmod(0o444)
+            text = "you changed team/main.cpp. It is the program of the team again. "
+            raise ValueError(text + "Test it as it is, or use none")
 
     def _direct(self, agent: Agent, args: dict) -> dict:
         if args["number"] not in agent.options:
@@ -628,7 +673,7 @@ class Run:
             (agent.folder / "team").mkdir()
             for file, source in files.items():
                 (agent.folder / "team" / file).write_text(source)
-            if job in (TEST, READ):  # else a tester changes it, and tests its own text
+            if job in (TEST, READ):
                 (agent.folder / "team/main.cpp").chmod(0o444)
             lines.append(f"Files of the team: {', '.join(f'team/{f}' for f in files)}.")
             about = {
@@ -688,6 +733,7 @@ class Run:
                 calls=agent.calls,
                 minutes=agent.took,
                 posted=agent.post is not None,
+                refused=agent.refused,
                 saved=[*agent.files] or agent.saved,
                 program=before,
                 post=post,

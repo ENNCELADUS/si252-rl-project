@@ -318,11 +318,49 @@ def test_last_turns_of_a_worker_that_prepares(provider, tmp_path, monkeypatch):
         bodies = [b for _, _, b in seen if b["model"] == team.WORKERS[worker]][2:]
         return [([t["function"]["name"] for t in b["tools"]], b) for b in bodies]
 
-    # One missing file, then no missing file. Gemma has two files, and saves none.
     assert [names for names, _ in last("qwen")] == [["save"], ["post"]]
     assert last("qwen")[0][1]["tool_choice"]["function"] == {"name": "save"}
-    assert all(set(names) == {"save", "post"} for names, _ in last("gemma"))
-    assert all(b["tool_choice"] == "required" for _, b in last("gemma"))
+    assert "save slow.cpp now" in last_text(last("qwen")[0][1])
+    # Gemma wrote no file, so there is nothing to save.
+    assert [names for names, _ in last("gemma")] == [["post"], ["post"]]
+
+
+def test_last_turns_with_two_files(provider, tmp_path, monkeypatch):
+    monkeypatch.setattr(team, "CAPS", np.array([4, 8, 3, 3]))
+    script, seen = provider
+    script[team.LEAD_MODEL] = [MAKE, SAVE, post()]
+    files = ("small.py", "large.py")
+    make = [tool("write", path=f, content=f"# {f}") for f in files]
+    script[team.WORKERS["gemma"]] = [make, *(tool("save", file=f) for f in files)]
+    result = start(tmp_path, controller=plan((WRITE, PREPARE, REST)))
+    bodies = [b for _, _, b in seen if b["model"] == team.WORKERS["gemma"]][1:]
+    names = [{t["function"]["name"] for t in b["tools"]} for b in bodies]
+    assert names == [{"save", "post"}, {"save"}]
+    assert "save small.py and large.py now" in last_text(bodies[0])
+    assert "save large.py now" in last_text(bodies[1])
+    assert events(result, "decision")[-1]["state"]["inputs"]
+
+
+def test_a_worker_thinks_less_after_a_cut_off_answer(provider, tmp_path):
+    script, seen = provider
+    script[team.LEAD_MODEL] = [CUT_OFF, [MAKE, SAVE], post()]
+    look = tool("bash", command="true")
+    script[team.WORKERS["qwen"]] = [CUT_OFF, look, look, post("no_bug")]
+    start(tmp_path, controller=plan((WRITE, REST, REST), (REST, REST, TEST)))
+    effort = [b["reasoning"]["effort"] for _, _, b in seen]
+    assert effort == ["high"] * 3 + ["high", "none", "high", "high"]
+    after = seen[4][2]
+    assert "one concrete test" in last_text(after) and len(after["tools"]) == 6
+    assert "tool_choice" not in after
+
+
+def test_a_job_ends_after_its_post(provider, tmp_path):
+    """pi goes on if the other tools of the answer do not end the work."""
+    script, seen = provider
+    look = tool("bash", command="true")
+    script[team.LEAD_MODEL] = [[MAKE, SAVE, look, post()]]
+    result = start(tmp_path)
+    assert result["end"] == "submitted" and len(seen) == len(result["calls"]) == 1
 
 
 def test_a_tester_cannot_change_the_program(provider, tmp_path):
@@ -335,6 +373,20 @@ def test_a_tester_cannot_change_the_program(provider, tmp_path):
     text = json.dumps(seen[-1][2])
     assert "EACCES" in text and "Permission denied" in text
     assert "int main" in last_text(seen[-1][2])
+
+
+@pytest.mark.parametrize("change", ["rm", "echo x > a; mv -f a", "ln -sf /dev/zero"])
+def test_a_verdict_about_another_program_does_not_count(provider, tmp_path, change):
+    script, seen = provider
+    script[team.LEAD_MODEL] = [MAKE, SAVE, post()]
+    swap = tool("bash", command=f"{change} team/main.cpp")
+    look = tool("bash", command="cat team/main.cpp")
+    script[team.WORKERS["qwen"]] = [swap, post("no_bug"), look, post("no_bug")]
+    result = start(tmp_path, controller=plan((WRITE, REST, REST), (REST, REST, TEST)))
+    assert "you changed team/main.cpp" in last_text(seen[5][2])
+    assert "int main" in last_text(seen[6][2])
+    job = events(result, "job")[-1]
+    assert job["posted"] and "you changed" in job["refused"]
 
 
 def test_a_model_alone_has_only_the_limit_of_the_run(provider, tmp_path, monkeypatch):
@@ -522,6 +574,7 @@ def test_mistakes_get_a_message(provider, tmp_path):
         tool("read", path="link"),
         tool("write", path="new", content="x"),
         tool("read", path="~/spec.json"),
+        tool("edit", path=" ", edits=[{"oldText": "a", "newText": "b"}]),
         tool("read", path="file:///proc/self/environ"),
         tool("save", file="../spec.json"),
         [tool("write", path="b.cpp", content=CODE), tool("save", file="b.cpp")],
@@ -539,7 +592,8 @@ def test_mistakes_get_a_message(provider, tmp_path):
         "use save first",
         "there is no file",
         "must have the name main.cpp",
-        "a bug needs input, expected and actual",
+        "Fill the field expected and actual, or use none",
+        "give a file in path",
         "already the current program",
     ):
         assert message in last
