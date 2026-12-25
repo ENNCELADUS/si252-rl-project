@@ -139,7 +139,8 @@ def average(sides, policy, runs, seed, **world) -> Result:
     rows = np.repeat(np.arange(len(sides.money)), runs)
     rng = np.random.default_rng(seed)
     total = np.zeros((3, len(sides.money)))
-    for chunk in np.array_split(rows, max(1, len(rows) // 50_000)):
+    # Small batches stay in the cache of the processor.
+    for chunk in np.array_split(rows, max(1, len(rows) // 4_000)):
         result = play(pick(sides, chunk), policy, rng, **world)
         for sums, values in zip(total, result, strict=True):
             sums += np.bincount(chunk, values, len(sums))

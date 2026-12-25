@@ -49,6 +49,13 @@ _LEAD_ONLY = has(REST, GEMMA) & has(REST, QWEN)
 # The same jobs without the preparations.
 _LESS = [tuple(REST if job == PREPARE else job for job in a) for a in ACTIONS]
 _READS = np.stack([has(READ, m) for m in MODELS], axis=1).astype(float)
+# What an action pays: the jobs, short and full posts for the lead, posts for a reader.
+_FLAT = _KINDS.reshape(len(ACTIONS), -1).T
+_PAID = np.vstack([_FLAT, _IS[SHORT], _IS[FULL], _READS.T])
+# [model, action]: the column of its job in a flat [model, kind] table, 12 for a rest.
+_COLUMN = np.array(
+    [[4 * m + KIND.get(a[m], 12 - 4 * m) for a in ACTIONS] for m in MODELS]
+)
 
 
 class Side(NamedTuple):
@@ -137,15 +144,14 @@ def use(view: View):
     posts = view.bug + view.no_bug + view.none
     others = posts[:, GEMMA:].sum(axis=1)  # the lead does not pay for its own posts
     every = 1 + posts.sum(axis=1)  # a worker also reads the post of the writer
-    flat = _KINDS.reshape(len(ACTIONS), -1).T
-    money = view.cost.reshape(len(others), -1) @ flat
-    money += others[:, None] * (
-        view.read[:, LEAD, 1:2] * _IS[SHORT] + view.read[:, LEAD, 2:] * _IS[FULL]
-    )
-    money += every[:, None] * (view.read[:, :, 2] @ _READS.T)
-    minutes = np.einsum("rmk,amk->ram", view.minutes, _KINDS).max(axis=2)
-    calls = view.calls.reshape(len(others), -1) @ flat
-    return money, minutes, calls
+    n = len(others)
+    paid = [view.cost.reshape(n, -1), others[:, None] * view.read[:, LEAD, 1:]]
+    money = np.hstack([*paid, every[:, None] * view.read[:, :, 2]]) @ _PAID
+    times = np.hstack([view.minutes.reshape(n, -1), np.zeros((n, 1))])
+    minutes = times.take(_COLUMN[LEAD], axis=1)
+    for model in (GEMMA, QWEN):
+        np.maximum(minutes, times.take(_COLUMN[model], axis=1), out=minutes)
+    return money, minutes, view.calls.reshape(n, -1) @ _FLAT
 
 
 def allowed(view: View, used=None) -> np.ndarray:

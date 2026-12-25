@@ -51,6 +51,8 @@ This trains the RL rule and makes the results and figures again. You can also na
 uv run --locked python scripts/simulate.py
 ```
 
+On Linux with an NVIDIA card, add `--group gpu` after `--locked`. Then the training uses the card.
+
 ## Real test
 
 It needs Linux (we use Ubuntu 26.04 under WSL), `g++`, [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox, and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:

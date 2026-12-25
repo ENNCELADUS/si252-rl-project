@@ -1,6 +1,8 @@
 """PPO in NumPy. It learns one rule for the lead from runs with random teams.
 
-The rule does not see the values of its team, only what happened in the run.
+The rule does not see the values of its team, only what happened in the run. The
+learning step uses an NVIDIA card if CuPy is installed. NumPy functions also accept
+its arrays.
 """
 
 from collections.abc import Iterator
@@ -22,6 +24,13 @@ from cheap_teams.lead import (
     allowed,
     use,
 )
+
+try:
+    import cupy
+
+    _send, _fetch = cupy.asarray, cupy.asnumpy
+except ImportError:
+    _send = _fetch = np.asarray
 
 INPUTS = 44
 # Budgets are shown as the number of these jobs that they can still pay.
@@ -113,8 +122,8 @@ class Adam:
 
     def step(self, grads, rate, most=0.5):
         self.time += 1
-        norm = np.sqrt(sum(float((g**2).sum()) for g in grads))
-        scale = min(1.0, most / (norm + 1e-8))
+        norm = np.sqrt(sum((g**2).sum() for g in grads))
+        scale = np.minimum(1.0, most / (norm + 1e-8))
         for p, g, m, v in zip(self.params, grads, self.first, self.second, strict=True):
             g = g * scale
             m += 0.1 * (g - m)
@@ -181,8 +190,10 @@ def train(
 
     `teams` draws the sides of one update. `limit` is the same as in `rule`.
     """
-    critic = Net(1, rng)
-    learn_net, learn_critic = Adam(net.params), Adam(critic.params)
+    learner, critic = Net(len(net.params[-1]), rng), Net(1, rng)
+    learner.params = [_send(p.copy()) for p in net.params]
+    critic.params = [_send(p) for p in critic.params]
+    learn_net, learn_critic = Adam(learner.params), Adam(critic.params)
 
     for update in range(updates):
         left = 1 - update / updates
@@ -200,20 +211,21 @@ def train(
 
         steps = []
         reward = play(teams(rng, runs), explore, rng, steps=steps).objective
-        x, mask, choice, old = (np.concatenate(part) for part in zip(*kept))
+        x, mask, choice, old = (_send(np.concatenate(part)) for part in zip(*kept))
         value = critic.forward(x)[:, 0]
         # The reward comes only at the end, so with lambda = 1 in the generalized
         # advantages, it is the target of every step.
         target = reward[np.concatenate([active for active, *_ in steps])]
+        target = _send(target.astype(np.float32))
         gain = target - value
         gain = (gain - gain.mean()) / (gain.std() + 1e-8)
 
         for _ in range(epochs):
-            order = rng.permutation(len(x))
+            order = _send(rng.permutation(len(x)))
             for start in range(0, len(x), batch):
                 b = order[start : start + batch]
-                n, each = len(b), np.arange(len(b))
-                logs = log_chances(net, x[b], mask[b])
+                n, each = len(b), np.arange(len(b), like=b)
+                logs = log_chances(learner, x[b], mask[b])
                 chance = np.exp(logs)
                 ratio = np.exp(logs[each, choice[b]] - old[b])
                 low, high = ratio < 1 - clip, ratio > 1 + clip
@@ -225,9 +237,10 @@ def train(
                 mean_log = (chance * real).sum(axis=1, keepdims=True)
                 slope = push * (chance - chosen)
                 slope += entropy * left * chance * (real - mean_log)
-                grads = net.backward((slope / n).astype(np.float32))
+                grads = learner.backward((slope / n).astype(np.float32))
                 learn_net.step(grads, rate * left)
                 error = critic.forward(x[b])[:, 0] - target[b]
                 grads = critic.backward((error / n).astype(np.float32)[:, None])
                 learn_critic.step(grads, rate * left)
+        net.params = [_fetch(p).copy() for p in learner.params]
         yield float(reward.mean())

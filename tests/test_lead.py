@@ -49,7 +49,7 @@ from cheap_teams.lead import (
     use,
 )
 from cheap_teams.lead import test_pays as pays
-from cheap_teams.ppo import INPUTS, Net, features, load_rule, rule, save_rule
+from cheap_teams.ppo import INPUTS, Net, features, load_rule, rule, save_rule, train
 
 WORKERS = (GEMMA, QWEN)
 
@@ -549,6 +549,14 @@ def test_network_gradient():
         low = (net.forward(x) * push).sum()
         param += step
         assert (high - low) / 2e-6 == pytest.approx(grad.flat[1], abs=1e-6)
+
+
+def test_training_makes_the_rule_better():
+    rng = np.random.default_rng(0)
+    net = Net(len(ACTIONS), rng)
+    gains = list(train(net, rng, 25, runs=2048))
+    assert np.mean(gains[-5:]) > gains[0] + 0.05
+    assert all(isinstance(p, np.ndarray) for p in net.params)
 
 
 def test_the_rule_is_saved_and_takes_allowed_actions(tmp_path):
