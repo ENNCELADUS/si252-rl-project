@@ -1,0 +1,25 @@
+problem_id,role,place,difficulty,year,reference
+BOI-2025-contest-dev,main,1,26,2025,https://boi2025.mat.umk.pl/tasks/solutions_and_checkers.zip dev.cpp
+JOI-2025-JOI-2025-ho-t5_Post_Office,main,2,26,2025,https://www2.ioi-jp.org/joi/2024/2025-ho/2025-ho-t5-sample.cpp
+BOI-2025-contest-boi,pilot,3,25,2025,https://boi2025.mat.umk.pl/tasks/solutions_and_checkers.zip boi.cpp
+BOI-2025-contest-exp,main,4,25,2025,https://boi2025.mat.umk.pl/tasks/solutions_and_checkers.zip exp.cpp (changed: C++20 names and constructors to C++17)
+JOI-2025-JOI-2025-ho-t4_Just_Long_Neckties_2,main,5,24,2025,https://www2.ioi-jp.org/joi/2024/2025-ho/2025-ho-t4-sample.cpp (changed: C++20 popcount to C++17)
+JOI-2024-JOI-2024-ho-t5_Road_Service_2,main,6,26,2024,https://www2.ioi-jp.org/joi/2023/2024-ho/2024-ho-t5-sample.cpp
+COCI-2024-CONTEST_#3-vrsar,main,7,25,2024,https://hsin.hr/coci/archive/2023_2024/contest3_solutions.zip vrsar.cpp
+IATI-2024-junior-aquarelle,main,8,25,2024,https://infos.infosbg.com/files/Contests/IATI/2024/day1/Junior/problems/C1_aquarelle.zip aquarelle/solutions/aquarelle_100p.cpp
+IATI-2024-senior-five,pilot,9,25,2024,https://infos.infosbg.com/files/Contests/IATI/2024/day1/Senior/problems/A3_five.zip solutions/author.cpp
+IATI-2024-senior-lexgcd,main,10,25,2024,https://infos.infosbg.com/files/Contests/PSI/2024/A/problems/A6_lex_gcd.zip solutions/author.cpp
+NOINordic-2024-contest-thinice,main,11,25,2024,https://github.com/nordicolympiad/nordic-olympiad-2024/blob/main/problems/thinice/submissions/accepted/solver.cpp
+OOI-2024-qualification-Egors_Gaming_Addiction,main,12,25,2024,https://inf-open.ru/files/2024-25/zaoch-2024-2025-E.zip (web.archive.org) solutions/golikovnik_ac.cpp
+OOI-2024-qualification-Road_Lighting,main,13,25,2024,https://inf-open.ru/files/2024-25/zaoch-2024-2025-C.zip (web.archive.org) solutions/izhtskiy_ok.cpp
+CCO-2024-Canadian_Computing_Olympiad-d1p3,main,14,24,2024,https://github.com/ryanbai1412/cp-lang/blob/main/corpus/problems/cco24p3/orig.cpp
+CEOI-2024-contest-stations,pilot,15,24,2024,https://ceoi2024.fi.muni.cz/page/tasks/tasks/stations.zip stations/solutions/pepa_optimal.cpp
+COCI-2024-CONTEST_#1-mostovi,main,16,24,2024,https://hsin.hr/coci/archive/2023_2024/contest1_solutions.zip mostovi.cpp
+COCI-2024-CONTEST_#4-lepeze,main,17,24,2024,https://hsin.hr/coci/archive/2023_2024/contest4_solutions.zip lepeze.cpp
+COCI-2024-CONTEST_#5-trokut,main,18,24,2024,https://hsin.hr/coci/archive/2023_2024/contest5_solutions.zip trokut.cpp
+EJOI-2024-contest-cfduels,main,19,24,2024,https://ejoi2024.gov.md/wp-content/uploads/2024/10/cfduels.txt
+JOI-2024-JOI_open-2024-open-t2_Heat_Stroke,main,20,24,2024,https://s3-ap-northeast-1.amazonaws.com/data.cms.ioi-jp.org/open-2024/heat/2024-open-heat-sol-sub8.cpp
+JOI-2024-JOI_spring-2024-sp_Board_Game,pilot,21,24,2024,https://www2.ioi-jp.org/camp/2024/2024-sp-tasks/contest2/boardgame-sample.cpp
+JOI-2024-JOI_spring-2024-sp_Card_Collection,main,22,24,2024,https://www2.ioi-jp.org/camp/2024/2024-sp-tasks/contest3/collection-sample.cpp
+JOI-2024-JOI_spring-2024-sp_Growing_Vegetables_is_Fun_5,main,23,24,2024,https://www2.ioi-jp.org/camp/2024/2024-sp-tasks/contest2/vegetables5-sample.cpp
+OOI-2024-final-Strong_Connectivity_Strikes_Back,main,24,24,2024,https://github.com/VaHiX/CodeForces/blob/main/CPP/ByRound/2080/2080_A_Strong_Connectivity_Strikes_Back.cpp
