@@ -82,6 +82,8 @@ uv run --locked --env-file .env python scripts/run_test.py blocks
 uv run --locked python scripts/run_test.py score
 ```
 
+Run `score` only when nothing else uses the processor. Beside other heavy work, right programs get too slow for the time limits and lose points.
+
 ## Layout
 
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas

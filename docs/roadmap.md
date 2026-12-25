@@ -6,13 +6,14 @@ The first design had RL only as advice, and DeepSeek without a call limit. It is
 
 ## Work items
 
-- [ ] **1. Theory.** The [method](method.md) in code, and L1 to L6 with [proofs](proofs.md) and numerical checks.
-  - Now: the text and the proofs are written. The code and the tests still have the first model.
+- [x] **1. Theory.** The [method](method.md) in code, and L1 to L6 with [proofs](proofs.md) and numerical checks.
+  - The [model](../src/cheap_teams/lead.py) has all jobs of the runner, and the [tests](../tests/test_lead.py) check each result and the planner.
 - [ ] **2. Runner.** Jobs, call limits, three directors, and no test of a program by the runner. A live test of the three cheap models on two easier problems.
-  - Now: the first runner works. It still has the tools `ask` and `report`, and `save` compiles the program.
-- [ ] **3. Simulation and RL.** The simulator with the jobs of the runner, the best fixed routine, a rule trained by PPO, the win/lose map, and the price of communication. Settles H9, and H10 in simulation.
-  - Now: the [results](results.md) are from the first model.
-- [ ] **4. Review.** Codex reviews the theory and the code once, after items 1 to 3.
+  - Now: the [runner](../src/cheap_teams/team.py) works in all tests with the real pi and a fake provider. The live test is left.
+- [x] **3. Simulation and RL.** The simulator with the jobs of the runner, the best fixed routine, a rule trained by PPO, the win/lose map, and the price of communication. Settles H9, and H10 in simulation.
+  - Both hold, but the gain of RL is small: 0.3 ± 0.3 points more than the best routine ([results](results.md)).
+- [x] **4. Review.** Codex reviews the theory and the code once, after items 1 to 3.
+  - It made 35 findings in two rounds, and the fixes are in `981fb03` and `d824047`. Two limits stay: the disk use of a run has no limit, and the money reserve can be a few tokens too low.
 - [ ] **5. Pilot.** 20 runs on 4 problems. Then the final training, and the rule is frozen.
   - Now: the GPT runs wait for the permission of the user.
 - [ ] **6. Main test.** 2 or 3 blocks of 100 runs on 20 problems, with scores. Settles H10 and H12.
