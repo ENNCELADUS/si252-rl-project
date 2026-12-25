@@ -16,6 +16,7 @@ Read them in this order.
 | [Method](docs/method.md) | What is the problem in math, and what follows from it? |
 | [Proofs](docs/proofs.md) | Why are the results L1 to L5 true? |
 | [Design](docs/lead-team-design.md) | How do we simulate it, and how do we test real models? |
+| [Results](docs/results.md) | What did we find? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |
@@ -69,7 +70,7 @@ for year in 2024 2025; do
 done
 ```
 
-These commands make **paid** calls, except the last one. The script stops before $100 in total.
+These commands make **paid** calls, except the last one. The script stops before $100 in total. It keeps the Mac awake, but connect the power and leave the lid open.
 
 ```sh
 uv run --locked --env-file .env python scripts/run_test.py one --side team --problem "COCI-2025-CONTEST_#4-benzinska"

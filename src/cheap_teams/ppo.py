@@ -165,7 +165,7 @@ def train(
         # Less money than $0.50 in some runs, so that the rule learns to save.
         sides, _ = draw_sides(rng, runs, least_money=0.02)
         steps = []
-        score, spent = play(sides, explore, rng, steps=steps)
+        score, spent, _ = play(sides, explore, rng, steps=steps)
         reward = score - 0.01 * spent / sides.money
 
         x = np.concatenate([features(view) for _, view, _ in steps])

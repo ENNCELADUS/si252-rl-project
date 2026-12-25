@@ -16,12 +16,17 @@ from cheap_teams.lead import (
     REPORT,
     RIGHT,
     TEAM_ACTIONS,
+    A,
+    B,
+    C,
     Side,
     alarm_chances,
     more_odds,
     price,
 )
 
+D = 4  # a bug kind outside the model, see `play`
+HEIGHT = np.array([0, 0, 0.5, 1, 0])  # partial score of each kind, before scaling
 SUBMIT = TEAM_ACTIONS.index(("submit",))
 IS_WRITE = np.array([a[0] == "write" for a in TEAM_ACTIONS])
 IS_TEST = np.array([a[0] == "test" for a in TEAM_ACTIONS])
@@ -139,44 +144,66 @@ def allowed(view: View):
 
 def routine(test=None, clean=1):
     """The lead writes, `test` checks each program `clean` times, and the lead writes
-    again after a reported bug. Without a test, the first program is submitted."""
+    again after a reported bug. It tests only if a new program can still be paid.
+    Without a test, the first program is submitted."""
 
     def choose(view):
         new = ~view.has_program | (view.last != NO_BUG)
         if test is None:
             other = SUBMIT
         else:
+            index = TEAM_ACTIONS.index(test)
+            always, extra = prices(view.cost, view.read)
+            after = view.money_left - always[:, index] - extra[:, index]
             enough = view.no_bug.sum(axis=1) >= clean * len(test[1])
-            other = np.where(enough, SUBMIT, TEAM_ACTIONS.index(test))
+            enough |= after < view.cost[:, LEAD] - 1e-9
+            other = np.where(enough, SUBMIT, index)
         choice = np.where(new, TEAM_ACTIONS.index(("write", LEAD)), other)
         return np.where(allowed(view)[np.arange(len(new)), choice], choice, SUBMIT)
 
     return choose
 
 
-OWN_TEST = ("test", (LEAD,), REPORT)
-ROUTINES = {
+OWN = ("test", (LEAD,), REPORT)
+BOTH = ("test", (GEMMA, QWEN), EXPLAIN)
+# One model alone: the lead without its workers, or GPT.
+ALONE_ROUTINES = {
     "write and submit": routine(),
-    "lead tests": routine(OWN_TEST),
+    "own test": routine(OWN),
+    "own test twice": routine(OWN, clean=2),
+    "own test to the end": routine(OWN, clean=np.inf),
+}
+WORKER_ROUTINES = {
     "workers test, R": routine(("test", (GEMMA, QWEN), REPORT)),
-    "workers test, F": routine(("test", (GEMMA, QWEN), EXPLAIN)),
-    "workers test twice, F": routine(("test", (GEMMA, QWEN), EXPLAIN), clean=2),
-    "workers test 3 times, F": routine(("test", (GEMMA, QWEN), EXPLAIN), clean=3),
-}
-GPT_ROUTINES = {
-    "write and submit": routine(),
-    "own test": routine(OWN_TEST),
-    "own test twice": routine(OWN_TEST, clean=2),
+    "workers test, F": routine(BOTH),
+    "workers test twice, F": routine(BOTH, clean=2),
+    "workers test 3 times, F": routine(BOTH, clean=3),
+    "workers test to the end, F": routine(BOTH, clean=np.inf),
 }
 
 
-def play(sides: Side, policy, rng, repeat=False, keep=0.0, steps=None):
-    """Plays one run for each side. Returns the scores and the money spent.
+def play(
+    sides: Side,
+    policy,
+    rng,
+    steps=None,
+    repeat=0.0,
+    keep=0.0,
+    only_true=False,
+    subtle=0,
+    lead_only=0.0,
+):
+    """Plays one run for each side. Returns the scores, the money and the rounds used.
 
     `policy` maps a `View` of the active runs to indices of TEAM_ACTIONS.
-    Two switches break the model. With `repeat`, a tester repeats its first verdict on
-    the same program. `keep` is the chance that a rewrite after a false alarm keeps a
-    right program right. `steps` collects (runs, view, choice) for training.
+    `steps` collects (runs, view, choice) for training. The other switches change the
+    world, and the policy does not know it:
+    - `repeat`: chance that a tester repeats its first verdict on the same program.
+    - `keep`: chance that a rewrite after a false alarm keeps a right program right.
+    - `only_true`: a report helps the repair only if its tester can find the bug.
+    - `subtle`: with 1, the partial score rises from bug kind A to B to C, and with -1
+      it falls. The mean over the kinds stays the same.
+    - `lead_only`: share of the A bugs that only the lead can find.
     """
     count = len(sides.money)
     every = np.arange(count)
@@ -184,6 +211,11 @@ def play(sides: Side, policy, rng, repeat=False, keep=0.0, steps=None):
     x = np.zeros(count, int)
     first = np.full((count, 3), -1)
     alarm = alarm_chances(sides.find, sides.false)
+    # One more kind D, that only the lead can find.
+    only_lead = sides.false.copy()
+    only_lead[:, LEAD] = sides.find[:, LEAD]
+    alarm = np.concatenate([alarm, only_lead[..., None]], axis=2)
+    true_report = np.zeros(count, bool)
     chance = more_odds(sides.skill[every, :, z][..., None], sides.repair[:, None])
     always, extra = prices(sides.cost, sides.read)
     score = np.zeros(count)
@@ -207,17 +239,30 @@ def play(sides: Side, policy, rng, repeat=False, keep=0.0, steps=None):
         if steps is not None:
             steps.append((runs, seen, choice))
         end = runs[choice == SUBMIT]
-        points = np.where(x[end] == RIGHT, 1.0, sides.partial[end, z[end]])
+        partial = sides.partial[end, z[end]]
+        if subtle:
+            mean = sides.kinds[end] @ HEIGHT[A : C + 1]
+            room = np.minimum(partial, 1 - partial)
+            partial = partial + subtle * room * (HEIGHT[x[end]] - mean)
+        points = np.where(x[end] == RIGHT, 1.0, partial)
         score[end] = points * view.has_program[end]
         for index, action in enumerate(TEAM_ACTIONS[:SUBMIT]):
             r = runs[choice == index]
+            if not len(r):
+                continue
             spent = always[r, index]
             if action[0] == "write":
-                right = rng.random(len(r)) < chance[r, action[1], view.last[r]]
+                last = view.last[r]
+                if only_true:
+                    last = np.where(true_report[r], last, NO_BUG)
+                right = rng.random(len(r)) < chance[r, action[1], last]
                 false_alarm = (x[r] == RIGHT) & (view.last[r] != NO_BUG)
                 right |= false_alarm & (rng.random(len(r)) < keep)
                 shares = sides.kinds[r].cumsum(axis=1)[:, :2]
                 kind = 1 + (rng.random((len(r), 1)) > shares).sum(axis=1)
+                if lead_only:
+                    hidden = (kind == A) & (rng.random(len(r)) < lead_only)
+                    kind = np.where(hidden, D, kind)
                 x[r] = np.where(right, RIGHT, kind)
                 view.past_bugs[r] += view.bug[r].sum(axis=1)
                 view.bug[r] = view.no_bug[r] = 0
@@ -226,18 +271,23 @@ def play(sides: Side, policy, rng, repeat=False, keep=0.0, steps=None):
                 view.programs[r] += 1
                 first[r] = -1
             else:
-                found = np.zeros(len(r), bool)
+                found, true = np.zeros(len(r), bool), np.zeros(len(r), bool)
                 for i in action[1]:
                     bug = rng.random(len(r)) < alarm[r, i, x[r]]
                     if repeat:
-                        bug = np.where(first[r, i] < 0, bug, first[r, i] == 1)
-                        first[r, i] = bug
+                        old = first[r, i]
+                        same = (old >= 0) & (rng.random(len(r)) < repeat)
+                        bug = np.where(same, old == 1, bug)
+                        first[r, i] = np.where(old < 0, bug, old)
                     view.bug[r, i] += bug
                     view.no_bug[r, i] += ~bug
                     found |= bug
+                    if only_true:
+                        true |= bug & np.isin(x[r], (A, D) if i == LEAD else (A, B))
                 view.last[r] = np.where(found, action[2], view.last[r])
+                true_report[r] = np.where(found, true, true_report[r])
                 spent = spent + extra[r, index] * found
             view.money_left[r] -= spent
             view.rounds_left[r] -= 1
         runs = runs[choice != SUBMIT]
-    return score, sides.money - view.money_left
+    return score, sides.money - view.money_left, sides.rounds - view.rounds_left

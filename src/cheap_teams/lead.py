@@ -3,7 +3,6 @@
 Symbols and L1-L5 are defined in docs/method.md.
 """
 
-from functools import cache
 from itertools import product
 from typing import NamedTuple
 
@@ -69,17 +68,17 @@ def price(side: Side, action) -> tuple[float, float]:
     return float(always), float(extra)
 
 
-def best_plan(side: Side, digits: int = 2) -> float:
+def best_plan(side: Side, actions=None) -> float:
     """The highest expected score of any policy that knows the values of `side`.
 
-    shortcut: at each new program, the belief about z is rounded to `digits`. Time
-    grows fast with the rounds, so use at most 8. Check with one more digit.
+    `actions` can leave out some of the actions of the side.
+    shortcut: 6 rounds take about 0.1 seconds, and each extra round about 13 times more.
     """
     alarm = alarm_chances(side.find, side.false)
     # [writer, last report, z]
     chance = more_odds(side.skill[:, None], side.repair[None, :, None])
     tests, writes = [], []
-    for action in side.actions:
+    for action in actions or side.actions:
         always, extra = price(side, action)
         if action[0] == "write":
             writes.append((action[1], always))
@@ -91,52 +90,94 @@ def best_plan(side: Side, digits: int = 2) -> float:
                     for i, bug in zip(action[1], bugs, strict=True)
                 ]
                 results.append((np.prod(rows, axis=0), any(bugs)))
-            tests.append((results, action[2], always, extra))
-    dearest = max([c for _, c in writes] + [a + e for *_, a, e in tests])
+            tests.append((action[1], results, action[2], always, extra))
+    dearest = max([c for _, c in writes] + [a + e for *_, a, e in tests], default=0)
     score = np.column_stack([np.ones(len(side.partial)), *[side.partial] * 3])
 
-    def key(belief):
-        # Five digits only join equal beliefs that were reached in another order.
-        return tuple(np.round(belief, 5).ravel().tolist())
+    def value(table, last, money, rounds):
+        # One row per history. Split large batches before expanding the next round.
+        n = len(table)
+        batch = 512
+        if n > batch and rounds > 1:
+            parts = []
+            for i in range(0, n, batch):
+                rows = slice(i, i + batch)
+                parts.append(value(table[rows], last[rows], money[rows], rounds))
+            return np.concatenate(parts)
 
-    @cache
-    def value(belief, written, last, money, rounds):
-        table = np.array(belief).reshape(-1, 4)
-        best = float((table * score).sum()) if written else 0.0
-        if rounds == 0:
-            return best
-        z = table.sum(axis=1)
+        written = rounds < side.rounds
+        best = (table * score).sum(axis=(1, 2)) if written else np.zeros(n)
+        z = table.sum(axis=2)
+        children, reports, budgets, choices = [], [], [], []
 
-        def after(new, last, paid):
-            left = round(money - paid, 9)
-            # Money that cannot run out does not matter, so these states are equal.
-            left = np.inf if left >= dearest * (rounds - 1) else left
-            return value(key(new), True, last, left, rounds - 1)
+        def add(new, report, paid):
+            children.append(new.round(10))
+            reports.append(np.broadcast_to(report, n))
+            # Money that cannot run out no longer limits choices.
+            left = (money - paid).round(9)
+            left[left >= dearest * (rounds - 1)] = np.inf
+            budgets.append(left)
+            return len(children) - 1
 
-        z = np.round(z, digits)
-        z /= z.sum()
         for writer, cost in writes:
-            if cost <= money + 1e-9:
-                p = z * chance[writer, last]
-                new = np.column_stack([p, np.outer(z - p, side.kinds)])
-                best = max(best, after(new, NO_BUG, cost))
-        # A test in the last round cannot change the program (L3).
-        if written and rounds > 1:
-            for results, form, always, extra in tests:
-                if always + extra > money + 1e-9:
+            allowed = cost <= money + 1e-9
+            if not allowed.any():
+                continue
+            p = z * chance[writer, last]
+            new = np.empty_like(table)
+            new[:, :, RIGHT] = p
+            new[:, :, 1:] = (z - p)[..., None] * side.kinds
+            if rounds == 1:
+                points = (new.round(10) * score).sum(axis=(1, 2))
+                np.maximum(best, points, out=best, where=allowed)
+            else:
+                choices.append((allowed, [(add(new, NO_BUG, cost), 1.0)]))
+
+        # A last-round test cannot change the submitted program (L3).
+        available = tests if written and rounds > 1 else ()
+        # A quiet test has the same price and belief for both report formats.
+        quiet = {}
+        for testers, results, form, always, extra in available:
+            allowed = always + extra <= money + 1e-9
+            if not allowed.any():
+                continue
+            outcomes = []
+            for likelihood, bug in results:
+                if not bug and testers in quiet:
+                    outcomes.append(quiet[testers])
                     continue
-                total = 0.0
-                for likelihood, bug in results:
-                    joint = table * likelihood
-                    p = joint.sum()
-                    if p > 1e-9:
-                        paid = always + (extra if bug else 0.0)
-                        total += p * after(joint / p, form if bug else last, paid)
-                best = max(best, total)
+                joint = table * likelihood
+                p = joint.sum(axis=(1, 2))
+                p[p <= 1e-9] = 0
+                if not p.any():
+                    continue
+                joint /= np.where(p, p, 1)[:, None, None]
+                paid = always + extra if bug else always
+                index = add(joint, form if bug else last, paid)
+                outcomes.append((index, p))
+                if not bug:
+                    quiet[testers] = (index, p)
+            choices.append((allowed, outcomes))
+
+        # Solve all children together, then average outcomes within each action.
+        if children:
+            future = value(
+                np.concatenate(children),
+                np.concatenate(reports),
+                np.concatenate(budgets),
+                rounds - 1,
+            ).reshape(-1, n)
+            for allowed, outcomes in choices:
+                total = sum(p * future[i] for i, p in outcomes)
+                np.maximum(best, total, out=best, where=allowed)
         return best
 
-    start = np.column_stack([side.weights, np.zeros((len(side.weights), 3))])
-    return value(key(start), False, NO_BUG, side.money, side.rounds)
+    if side.rounds <= 0:
+        return 0.0
+    start = np.zeros((1, len(side.weights), 4))
+    start[0, :, RIGHT] = side.weights.round(10)
+    money = np.array([side.money], dtype=float)
+    return float(value(start, np.array([NO_BUG]), money, side.rounds)[0])
 
 
 def loop_chance(skill, again, kinds, find, false, testers, programs) -> float:

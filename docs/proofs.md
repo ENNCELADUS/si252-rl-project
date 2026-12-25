@@ -29,12 +29,12 @@ Take the mean over `H_n`, and add over `n`. Let `R` be the chance to submit a ri
 **Proof that we can come near.** Let `β < 1` and `a > 0`. Let writer `i` with repair factor `g` give the largest `a`.
 
 1. *Get the repair factor.* If `g = 1`, write two times in a row when a report is open. If not, write and test until there is a reported bug in the format with factor `g`. Each program gets one with a positive chance, because a part `1 − β` of the wrong programs can be found. (If all programs are right, `a = 1`, and one program is enough.)
-2. *Test for a long time.* Write with `i`, so the program is right with chance `a`. Test it `K` times. A right or blind program has reports at the rate `φ` for each tester. All other programs have a higher rate `t > φ` for at least one tester. Reject the program if one rate is above a limit between `φ` and `t`. A rejected program had a reported bug, so the next program also has the factor `g`.
+2. *Test for a long time.* Write with `i`, so the program is right with chance `a`. Test it `K` times. A right or blind program has reports at the rate `φ` for each tester. All other programs have a higher rate `t > φ` for at least one tester. Reject the program if one rate is above a limit between `φ` and `t`. After a rejection, go back to step 1, because the last report can have another format.
 3. For large `K`, almost all right and blind programs are accepted, and almost all others are rejected. So the accepted program is right with a chance near `a/(a + (1 − a)β)`. Each program is accepted with a positive chance, so with enough rounds the loop ends with a chance near 1. ∎
 
-**The comparison.** The ceiling is `1/(1 + β(1 − a)/a)`. It rises with `(a/(1 − a))/β`. If the two ceilings are different, and both sides have `β < 1`, then for large budgets the side with the higher ceiling is above the ceiling of the other side.
+**The comparison.** The ceiling is `1/(1 + β(1 − a)/a)`. It rises with `(a/(1 − a))/β`. If the two ceilings are different, and both sides have `β < 1`, then with enough money and rounds, the side with the higher ceiling can pass more often than the ceiling of the other side.
 
-Both conditions are necessary. With `β = 1`, a test has no value, and with `φ = 0` nobody ever reports a bug, so a repair factor above 1 is never used. Example: GPT has `β = 1`, `φ = 0`, a first chance of 0.3 and `g_R = 3`. Its largest `a` is 0.56, but it always passes with chance 0.3. A team with `a = 0.4` and `β = 0.9` comes near to 0.43 and wins, although `0.67/0.9 < 1.29/1`. If the two ceilings are equal, the winner depends on the budget.
+Both conditions are necessary. With `β = 1`, a test tells nothing about the program, and with `φ = 0` nobody ever reports a bug, so a repair factor above 1 is never used. Example: GPT has `β = 1`, `φ = 0`, a first chance of 0.3 and `g_R = 3`. Its largest `a` is 0.56, but it always passes with chance 0.3. A team with `a = 0.4` and `β = 0.9` comes near to 0.43 and wins, although `0.67/0.9 < 1.29/1`. If the two ceilings are equal, the winner depends on the budget.
 
 *Check:* `test_l2_…`: no best plan is above the ceiling, and the policy of this proof comes near to it. The example above is also a test.
 
@@ -52,7 +52,7 @@ Both conditions are necessary. With `β = 1`, a test has no value, and with `φ 
 
 **Large budgets.** The team contains the lead, so with workers the largest `a` does not fall. By assumption it does not rise. If workers test, `β` falls from `κ_B + κ_C` to `κ_C`. For `0 < a < 1`, the ceiling falls strictly when `β` rises. So it rises exactly when `κ_B > 0`. No price is in the formula. If `g_F > g_R`, the largest `a` can rise, and then the ceiling rises also with `κ_B = 0`, if `κ_C > 0`. ∎
 
-**More testers, `φ_i = 0`.** Let `W_n` be the chance of a right result when a program was just written and `n` programs are left, this one included. The program is right with chance `p`. With `u = 1`, `W_n = p + (1 − p)(1 − v)·W_{n−1}`, and `W_1 = p`. One more tester multiplies each part of `v` by a factor of at most 1, so `v` does not rise. By induction over `n`, `W_n` does not fall. This is true for each `z`. ∎
+**More testers, `φ_i = 0`.** Let `W_n` be the chance of a right result when a program was just written and `n` programs are left, this one included. A later program is right with chance `a`. With `u = 1`, `W_n = a + (1 − a)(1 − v)·W_{n−1}`, and `W_1 = a`. The first program has `a_1`, so the loop passes with chance `a_1 + (1 − a_1)(1 − v)·W_{N−1}`. One more tester multiplies each part of `v` by a factor of at most 1, so `v` does not rise. By induction over `n`, `W_n` does not fall, and so the loop does not become worse. This is true for each `z`. ∎
 
 **More testers, `φ_i > 0`.** The example in the method shows that the loop can become worse. In general, `u` goes to 0 with many testers. Then the loop almost always submits program `N` without a test.
 
@@ -62,8 +62,8 @@ Both conditions are necessary. With `β = 1`, a test has no value, and with `φ 
 
 ## L5. What to ask for
 
-**Only reported bugs.** Take a policy that asks for an explanation of every report. Let another policy make the same choices, but ask to explain only a reported bug. An explanation changes only the next repair, and a report without a bug starts no repair. So both have the same programs and the same verdicts. The second policy pays `h_F − h_R` less for each report without a bug. ∎
+**Only reported bugs.** Take a policy that asks for an explanation of every report. Let another policy make the same choices, but ask to explain only a reported bug. An explanation changes only the next repair, and a report without a bug starts no repair. So both have the same programs and the same verdicts. The second policy does not pay more for any report, and it pays less when no report has a bug. ∎
 
-**R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ(h_F − h_R)`. If the format is selected before the test, both differences count only if there is a reported bug, so both get the factor `P(bug)`. ∎
+**R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ·Δh`. If the format is selected before the test, both differences count only if there is a reported bug, so both get the factor `P(bug)`. ∎
 
-*Check:* `test_l5_…`: the best plan uses F exactly when `g_F > g_R`, and not when the money for the explanation is missing.
+*Check:* `test_l5_…`: the best plan uses F exactly when `g_F > g_R`, and not when the money for the explanation is missing. `test_l5_price_limit` checks the price condition on both sides of the limit.
