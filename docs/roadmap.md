@@ -4,14 +4,20 @@ What work is left, and what each item delivers. The [design](lead-team-design.md
 
 ## Work items
 
-- [ ] **1. Theory.** The [method](method.md) with L1 to L5, and the [proofs](proofs.md) with numerical checks.
-- [ ] **2. Simulation.** Simulator, best plan, win/lose map, and the value of the workers. Settles H8 and H9 in simulation.
-- [ ] **3. RL.** A rule trained by PPO, compared with the best plan and the fixed routines.
-- [ ] **4. Real team.** Runner with pi, sandbox, official scorer and checked problems. A small live test of the three OpenRouter models.
-- [ ] **5. Review.** Codex reviews the theory and the code once, after items 1 to 4.
+- [x] **1. Theory.** The [method](method.md) with L1 to L5, and the [proofs](proofs.md) with numerical checks.
+  - Answer: a hidden score sets a ceiling. Workers raise it if they find bugs that the lead cannot find, or if their explanations give better repairs.
+- [x] **2. Simulation.** Simulator, best plan, win/lose map, and the value of the workers. Settles H9 in simulation, and shows where H8 can hold.
+  - Answer: the team often gets a higher score for less money, but it needs more rounds, so it seldom wins on all three measures. H9 holds. H8 needs the values of the real runs. See the [results](results.md).
+- [x] **3. RL.** A rule trained by PPO, compared with the best plan and the fixed routines.
+  - Answer: it gains 2.3 points over the best fixed routine in runs of 20 rounds, and almost nothing in short runs or if a second test only repeats the first. See the [results](results.md#does-the-rl-rule-improve-the-teamwork).
+- [x] **4. Real team.** Runner with pi, sandbox, official scorer and checked problems. A small live test of the three OpenRouter models.
+  - Answer: the three models work together through the [runner](../src/cheap_teams/team.py). Ten runs on four easier problems (difficulty 13 to 21) cost $0.01 to $0.06 each and took 4 to 17 minutes. Seven got 100 points, two got 29 and one got 0. The 24 problems of the main test are in [problems.csv](../data/problems.csv).
+- [x] **5. Review.** Codex reviews the problem, the theory and the code once, after items 1 to 4.
+  - Answer: the problem fits the course and real coding agents. We corrected the conditions of L2 to L5, the comparison on all three measures, the limits on money, the sandbox and the scoring of failed runs.
 - [ ] **6. Pilot.** Real cost, time and first values. Final training of the rule.
-- [ ] **7. Main test.** 3 to 5 blocks on 20 problems, with scores. Settles H10.
-- [ ] **8. Fit and analysis.** The model against the real runs. Settles H8 and H11.
+  - Now: waits for the permission of the user, because it uses GPT.
+- [ ] **7. Main test.** 2 to 5 blocks on 20 problems, with scores. Settles H10.
+- [ ] **8. Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 - [ ] **9. Report and slides.** Due 22:59 on January 10, 2027.
 
 ## Small test on real models

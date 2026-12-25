@@ -2,7 +2,7 @@
 
 > Can a cheap lead with cheap workers beat one strong model when nobody sees the score? When does the help of the workers pay? Does a rule learned by RL improve the teamwork?
 
-**Win.** The team wins if its score is at least as good, it uses no more money and no more time, and it is strictly better on at least one of the three. The score is the official score of the submitted program, from 0 to 100.
+**Win.** The team wins if its score is at least as good, it uses no more money and no more time, and it is strictly better on at least one of the three. The score is the official score of the submitted program, from 0 to 100. If one side is better in score and the other in money or time, nobody wins, and we report the trade-off.
 
 **Why this question.** Real coding agents work with a lead that plans, gives tasks to workers, tests, and decides when to submit. Nobody sees the final score before the end. So more attempts alone do not help: the team must find its own mistakes. A worker can see a bug that the lead does not see. But its report costs money, and it can be wrong.
 
