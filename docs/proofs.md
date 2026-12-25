@@ -1,6 +1,6 @@
-# Proofs of L1–L5
+# Proofs of L1–L6
 
-The statements and the symbols are in the [method](method.md#results). Each result has a numerical check in [test_lead.py](../tests/test_lead.py).
+The statements and the symbols are in the [method](method.md#results). L1 to L5 have a numerical check in [test_lead.py](../tests/test_lead.py).
 
 **One fact that we use often.** Fix `z`. Between two writes, the tests see only the current program. A tester reports a bug with chance `φ_i` if the program is right, and also if it has a bug that `i` cannot find. Call a wrong program *blind* if no tester in use can find its bug. So the reports about a blind program and about a right program have the same distribution, for any order of tests.
 
@@ -60,10 +60,24 @@ Both conditions are necessary. With `β = 1`, a test tells nothing about the pro
 
 *Check:* `test_l4_…`: the four numbers of the example, and up to 8 testers with `φ = 0`.
 
-## L5. What to ask for
+## L5. How much the lead should read
 
-**Only reported bugs.** Take a policy that asks for an explanation of every report. Let another policy make the same choices, but ask to explain only a reported bug. An explanation changes only the next repair, and a report without a bug starts no repair. So both have the same programs and the same verdicts. The second policy does not pay more for any report, and it pays less when no report has a bug. ∎
+**Only reported bugs.** Reading changes only the next fix, and without a reported bug there is no fix. So to read then costs money and changes nothing. ∎
 
-**R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ·Δh`. If the format is selected before the test, both differences count only if there is a reported bug, so both get the factor `P(bug)`. ∎
+**R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ·Δh`. ∎
 
 *Check:* `test_l5_…`: the best plan uses F exactly when `g_F > g_R`, and not when the money for the explanation is missing. `test_l5_price_limit` checks the price condition on both sides of the limit.
+
+## L6. When a tester should read
+
+**Proof.** Let the program be fresh, so its bug has kind `k` with chance `κ_k` for each `z`. The policy is "test, then write again after a reported bug, else submit". A worker that does not read reports a bug with chance `t` for the kinds A and B, and `φ` for right programs and kind C. A worker that reads reports one with chance `t'` for A, `(1 − ρ)t' + ρφ` for B, and `φ` for right programs and C. So for right programs nothing changes. For a wrong program of any difficulty, the chance of a reported bug changes by
+
+$$\kappa_A(t'-t)+\kappa_B\big((1-\rho)t'+\rho\varphi-t\big)=\Delta .$$
+
+A report on a wrong program changes the reward from `s_z` to `s_z + (1 − s_z)a(z) − C_w`. So the mean reward changes by `Δ·Σ_z P(z, wrong)·[a(z)(1 − s_z) − C_w]`, and the worker pays `C_h` for reading. This gives the condition. If the sum is positive and `Δ < 0`, the left side is negative, so reading is worse for each `C_h ≥ 0`. ∎
+
+**After earlier tests.** Let `ℓ_x` be the chance of the earlier verdicts for the state `x`. It does not depend on `z`. By Bayes' rule, `P(z, k | verdicts) ∝ b(z, wrong)·κ_k·ℓ_k`. So, given `z` and a wrong program, the kind has the chance `κ̃_k = κ_kℓ_k/Σ_j κ_jℓ_j`, the same for each `z`. Given `x`, the new test is independent of the old ones. So the proof stays the same with `κ̃` for `κ` and with the present belief for `P(z, wrong)`. ∎
+
+For prepared files, put `ρ = 0`: they change only `t`.
+
+*Check:* the formula agrees with a full enumeration for 20,000 random cases with three difficulties and three bug kinds. Work item 1 adds this check to the tests.

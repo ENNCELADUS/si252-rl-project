@@ -1,63 +1,77 @@
 # Method
 
-How we describe one run in math, and what follows from it. The [design](lead-team-design.md) gives the experiments. The [code](../src/cheap_teams/lead.py) uses the same symbols.
+How we describe one run in math, and what follows from it. The [design](lead-team-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) still has the first version of the model: one job in each round, and no preparation, reading by testers or missing verdicts. Work item 1 of the [roadmap](roadmap.md#work-items) changes it.
 
-One run is a partially observable Markov decision process (POMDP) with limits on money and rounds. A lead writes programs, asks for tests, and submits one program. Nobody sees the official score.
+One run is a partially observable Markov decision process (POMDP) with limits on money, minutes and calls. A **controller** selects the jobs of a lead and two workers, and decides when to submit. Nobody sees the official score. No signal is free: each test is a paid job of a model, and its verdict can be wrong or missing.
 
 ## Hidden state
 
 - **Difficulty `z`:** easy, medium or hard for these models, with weights `w_z`. It does not change during a run. All models share it, so a hard problem is hard for every model.
-- **Current program `x`:**
+- **Main program `x`:** none, or
 
 | `x` | Meaning |
 |---|---|
 | right | The program gets full points |
 | A | It has a bug that the lead and the workers can find |
-| B | It has a bug that only the workers can find |
+| B | It has a bug that only a model with its own view of the problem can find |
 | C | It has a bug that nobody in the team can find |
 
 A wrong program has kind A, B or C with chances `κ_A + κ_B + κ_C = 1`. So `κ_B` is the value of a second pair of eyes. A model that works alone has only the kinds A and C, with its own values.
 
+## What the controller sees
+
+- The money, minutes and calls that are left.
+- If there is a main program, and how many there were.
+- The prepared files: `S`, a slow program from one worker, and `G`, input generators from the other one.
+- The verdicts on the main program, and how many posts about it exist.
+
+It does not see `z`, `x` or the text of a post.
+
 ## Actions
 
-Each round, the lead selects one action:
+In each step, the controller submits, or gives each model one job. The jobs of one step run at the same time.
 
-| Action | Effect |
+| Job | Effect |
 |---|---|
-| **Write** (`i`): model `i` writes a new program | The program is right with chance `a_i(z)`. If not, its bug kind is drawn again. |
-| **Test** (`S`, format): the testers `S` test the current program | `S` is the lead alone, or one or two workers at the same time. The lead waits for its workers, so it cannot test in the same round. |
-| **Submit** | The run ends. This takes no round. |
+| **Write** (lead) | The new program is right with chance `a(z)`. If not, its bug kind is drawn again. |
+| **Fix** (lead), after a reported bug, with short posts (**R**) or full posts (**F**) | The same, but the odds of `a(z)` are multiplied by `g_R` or `g_F`. If explanations mislead, `g_F < g_R`. |
+| **Prepare** (worker) | One worker makes `S`, the other one makes `G`, from the statement only. The job can fail, and the controller sees this. |
+| **Test** (any model `i`) | A verdict on the main program, without the posts of others |
+| **Test and read** (worker `i`) | A verdict, after it reads the full posts about the program |
 
-**Tests.** Tester `i` reports a bug with chance `t_i` if the program has a bug that `i` can find. In all other cases it reports a bug with chance `φ_i`: the program is right, or it has a bug that `i` cannot find. So for this tester, a program with such a bug looks the same as a right one. Assume `φ_i < t_i`. Given `z` and `x`, tests are independent.
+If a write or a fix gives no program (chance `n_z`), the old one stays. Nobody tests in a step with a write or a fix.
 
-**Format.** The lead selects what a worker sends back. **R** is the verdict and the failed test. **F** also explains the bug, if there is one. A report without a bug is the same in both formats.
+**Verdicts.** A test gives no verdict with chance `ν_i`. If it gives one, model `i` reports a bug with chance `t` if the program has a bug that it can find, and else with chance `φ_i`. So for this model, a program with a bug that it cannot find looks the same as a right one. Assume `φ_i < t`. Given `z` and `x`, tests are independent.
 
-**Repair.** After a reported bug, the odds that the next program is right are multiplied by `g_R` or `g_F`. The last report with a bug counts. After a new program, the factor is 1 again. If explanations mislead, `g_F < g_R`. The own test of the lead has factor `g_R`.
+- `t` is `t_i` with its odds multiplied by `m_S` if `S` exists, by `m_G` if `G` exists, and by `m_F` if the worker reads.
+- **Who can find B.** A worker that does not read. The lead, only if `S` exists, because `S` was made without the idea of the lead. A worker that reads copies the view of the lead with chance `ρ` in each test, and then it cannot find B.
 
 ## Costs, limits and reward
 
-- Model `i` costs `c_i` per action. The lead pays `h_R` to read a report, and `h_F` if the report explains a bug. If two workers test with F and one of them reports a bug, we count `h_F` for both reports. This is a little too much. This is the communication cost of the [brief](project-brief.md).
-- A run has money `M` and `T` rounds. Workers save time, because two of them test in one round.
-- The reward is 1 if the submitted program is right, and `s_z < 1` if it is wrong. `s_z` is the average partial score at this difficulty. Without a program, the reward is 0.
+- A job of model `i` costs money `c`, and uses calls and minutes. Each post that a model reads costs `h_R` (short) or `h_F` (full) more. This is the communication cost of the [brief](project-brief.md). The network that makes the decisions costs nothing.
+- One step takes the minutes of its slowest job. So parallel jobs save time, and not money.
+- A job is allowed only if the budgets pay for its highest use.
+- **Score.** 1 if the submitted program is right, and `s_z < 1` if it is wrong. Without a main program, the slow program `S` gives `σ_z < 1`, and nothing gives 0.
+- **Objective.** The score, minus `0.05·money/$0.50`, minus `0.05·minutes/60`. So the full budget costs 10 points in total. The best plan and the RL rule use the same objective. We always report score, money and minutes separately.
 
 ## Belief
 
-The lead does not know `z` or `x`. It keeps the chances `b(z, x)`. At the start there is no program and no report, `b(z) = w_z`, and the lead has all money `M` and all `T` rounds.
+The controller keeps the chances `b(z, x)`. At the start there is no program, and `b(z) = w_z`.
 
-- **After a write by `i`:** `b'(z, right) = b(z)·a(z)` and `b'(z, k) = b(z)·(1 − a(z))·κ_k`, where `a(z)` is `a_i(z)` with the repair factor.
-- **After reports `o`:** `b'(z, x) ∝ b(z, x)·∏_{i∈S} P(o_i | x)`.
+- **After a new program:** `b'(z, right) = b(z)·a(z)` and `b'(z, k) = b(z)·(1 − a(z))·κ_k`, where `a(z)` has the factor of the posts that the lead read, and `b(z)` includes what the event "a program came" says about `z`.
+- **After verdicts `o` of the testers `T`:** `b'(z, x) ∝ b(z, x)·∏_{i∈T} P(o_i | x)`.
 
-Let `e` be the last report with a bug (none, R or F). If there is a program, the best value is
+Let `e` be what the controller sees besides the budgets `r`. Let `S(b, e)` be the mean score of submit. The best value is
 
-$$V(b,e,m,t)=\max\Big\{\underbrace{\sum_z b(z,\text{right})+\sum_{z,\,x\ne\text{right}} b(z,x)\,s_z}_{\text{submit}},\ \max_{u}\sum_o P(o\mid b,u)\,V\big(b_{u,o},e',m-c(u,o),t-1\big)\Big\}.$$
+$$V(b,e,r)=\max\Big\{S(b,e),\ \max_{u}\ \mathbb E\big[V(b',e',r')-\text{price}(u)\mid b,e,u\big]\Big\},$$
 
-A test needs a program. After a new program, `e` is none, and a report without a bug does not change `e`. An action is allowed only if the money pays for its most expensive result. When no action is possible, the run ends with the current program. The lead sees only the verdict and the format, and not the text of a report. `best_plan` solves this equation backwards.
+where `u` goes over the allowed combinations of jobs. `best_plan` solves this equation backwards for short runs. For longer runs, PPO learns a rule that sees only `e` and `r`.
 
 ## Results
 
-Each result has a [proof](proofs.md) and a numerical check in the [tests](../tests/test_lead.py).
+Each result has a [proof](proofs.md). L1 to L5 have a numerical check in the [tests](../tests/test_lead.py). The check of L6 comes with the new code. L1 and L3 to L6 assume that each job gives its result (`n_z = ν = 0`).
 
-**Notation.** For a set of testers `S`, let `q_i(x)` be the chance that `i` reports a bug: `t_i` if `i` can find it, else `φ_i`. Let `u = ∏_{i∈S}(1 − φ_i)` be the chance that a right program gets no reported bug. Let `v = Σ_k κ_k ∏_{i∈S}(1 − q_i(k))` be the same chance for a wrong program. The blind share `β` is the share of wrong programs that no tester in use can find: `κ_C` if workers test, and `κ_B + κ_C` if only the lead tests.
+**Notation.** For a set of testers `S`, let `q_i(x)` be the chance that `i` reports a bug: `t_i` if `i` can find it, else `φ_i`. Let `u = ∏_{i∈S}(1 − φ_i)` be the chance that a right program gets no reported bug. Let `v = Σ_k κ_k ∏_{i∈S}(1 − q_i(k))` be the same chance for a wrong program. The blind share `β` is the share of wrong programs that no tester in use can find: `κ_C` if workers test or if the lead tests with `S`, and else `κ_B + κ_C`.
 
 ### L1. Value of the simple loop
 
@@ -83,7 +97,7 @@ In the other cases, compare the two ceilings directly: for `β = 0` or `a = 1` t
 
 ### L3. When a test pays
 
-There is money and time for exactly one test and one new program. Let `P(z, bug)` be the chance of difficulty `z` and a reported bug. Let `a(z)` be the chance that the new program is right. To test, and to write again after a reported bug, is better than to submit exactly when
+There is money and time for exactly one test and one new program, and we compare only the scores. Let `P(z, bug)` be the chance of difficulty `z` and a reported bug. Let `a(z)` be the chance that the new program is right. To test, and to write again after a reported bug, is better than to submit exactly when
 
 $$\sum_z P(z,\text{bug})\,(1-s_z)\,\big[a(z)-P(\text{right}\mid z,\text{bug})\big] > 0 .$$
 
@@ -95,30 +109,52 @@ With several testers, `φ` is the chance of at least one false alarm. The condit
 
 ### L4. When workers help
 
-- **Large budgets.** Assume that the workers do not raise the largest `a`. Then the ceiling rises when workers test exactly when `κ_B > 0` (for `0 < a < 1`). Their price does not matter. If an explanation of a worker gives a better repair than the own test of the lead, the workers can raise the ceiling also with `κ_B = 0`, if `κ_C > 0`.
+- **Large budgets.** Assume that the workers do not raise the largest `a`. Then the ceiling rises when workers test, or when the lead tests with `S`, exactly when `κ_B > 0` (for `0 < a < 1`). Their price does not matter. If an explanation of a worker gives a better repair than the own test of the lead, the workers can raise the ceiling also with `κ_B = 0`, if `κ_C > 0`.
 - **More testers in one round.** Take the loop of L1 with a fixed `N`, and money that does not run out. If all `φ_i = 0`, one more tester never makes the loop worse. If `φ_i > 0`, it can, because right programs are thrown away. If money runs out, it can also hurt with `φ_i = 0`, because the money for a new program is gone. This is about a fixed loop. A lead with the best plan can ignore a worker, so for this lead one more worker is never worse.
 
 *Example* for one kind of tester, `a = 0.5, β = 0.2, t = 0.4, φ = 0.2, N = 3`: 1, 2, 3 and 6 testers give 0.551, 0.582, 0.595 and 0.579. Two testers can already be worse than one: `a = 0.5, β = 0, t = 0.6, φ = 0.5, N = 2` gives 0.525 and 0.5225.
 
-### L5. What to ask for
+### L5. How much the lead should read
 
-Assume that an explanation changes only the next repair.
-
-- To explain only a reported bug is never worse than to explain every report. So the model has only this form.
-- The lead sees a reported bug, will write one repair and then submit, and money has the price `λ`. F costs `Δh` more than R. For one worker, `Δh = h_F − h_R`. For two workers it is twice this value, because we count both reports. The money must pay for the test and the repair in both formats. The repair is right with chance `a_F(z)` or `a_R(z)`. Then F is better than R exactly when
+There is a reported bug. The lead makes one fix and then submits. Full posts cost `Δh` more than short ones, for all posts that the lead reads. Money has the price `λ`, and the budgets pay for both. The fix is right with chance `a_F(z)` or `a_R(z)`. Then full posts are better exactly when
 
 $$\sum_z P(z\mid\text{bug})\,\big(a_F(z)-a_R(z)\big)(1-s_z) > \lambda\,\Delta h.$$
 
-If the lead must select the format before the test, both sides are multiplied by `P(bug)`. For `P(bug) > 0`, the condition is the same.
+Without a reported bug there is no fix, so the lead should not read.
+
+### L6. When a tester should read
+
+There is money and time for exactly one test by one worker and one new program after a reported bug. The program is **fresh**: nobody has tested it. The worker finds a bug with chance `t` without reading, and `t'` with reading, before it copies. Let `C_w` be the price of the new program and `C_h` the extra price of reading, both in points. Let
+
+$$\Delta=(\kappa_A+\kappa_B)(t'-t)-\kappa_B\,\rho\,(t'-\varphi).$$
+
+Then the test with reading is better exactly when
+
+$$\Delta\cdot\sum_z P(z,\text{wrong})\,\big[a(z)(1-s_z)-C_w\big] > C_h .$$
+
+So if a new program is worth its price (the sum is positive), reading is **worse even when it is free** if
+
+$$\kappa_B\,\rho\,(t'-\varphi) > (\kappa_A+\kappa_B)(t'-t).$$
+
+*Why it matters.* Communication has two costs: tokens, and the loss of an independent view. The second one grows with `κ_B`, which is also the reason to have workers.
+
+**After earlier tests of the same program**, replace the shares `κ` by the posterior shares
+
+$$\tilde\kappa_k=\frac{\kappa_k\,\ell_k}{\sum_j\kappa_j\,\ell_j},$$
+
+where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Also use the present belief for `P(z, wrong)`. The shares are the same for each `z`, because `κ` and the test chances do not depend on `z`. For example, a clean test by the lead without `S` lowers `κ̃_A` and raises `κ̃_B`. So after it, an independent view is worth more, and reading is worth less.
+
+With `ρ = 0` and `Δ = (κ_A + κ_B)(t' − t)`, the same condition tells when prepared files pay for one test of a worker. Then `C_h` is the price of the preparation.
 
 ## What the model does not cover
 
-- A run has one current program. Real agents can keep several.
-- A new program does not depend on the old one, except through the repair factor.
+- A run has one main program. Real agents can keep several.
+- A new program does not depend on the old one, except through the factor of a fix.
 - Real tests by one model can repeat the same mistake.
 - A false alarm helps the next program as much as a true report.
 - The lead can also find bugs that the workers miss.
-- All wrong programs of one difficulty get the same score. So the model always prefers a chance of full points to a safe partial score.
-- A write can take much longer than a test, but both are one round.
+- All wrong programs of one difficulty get the same score.
+- The prepared files are always useful, or missing. A real slow program can be wrong, and its worker can correct it during a test.
+- DeepSeek keeps its history, so its later calls cost more than its first ones.
 
-The simulation [tests all these points except the first and the last](lead-team-design.md#outputs).
+The [design](lead-team-design.md#outputs) says which of these points the simulation tests.

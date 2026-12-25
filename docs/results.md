@@ -1,6 +1,8 @@
 # Results in simulation
 
-What the [model](method.md) says about the three questions. All numbers here come from [simulate.py](../scripts/simulate.py), with values from the [ranges of the design](lead-team-design.md#values). They do not come from real models. One point is one percent of the full score. An interval is a 95% interval over random teams. A share of cases compares the mean result of each random team, not single runs. This mean is over 400 runs of each side, or it is the exact value for a best plan.
+**These numbers are from the first model**, in Git at `bfec43b`: one job in each round, and RL only as advice. [Work item 3](roadmap.md#work-items) replaces them.
+
+What the [model](method.md) says about the three questions. All numbers here come from [simulate.py](../scripts/simulate.py), with values from the [ranges of the simulator](../src/cheap_teams/arena.py). They do not come from real models. One point is one percent of the full score. An interval is a 95% interval over random teams. A share of cases compares the mean result of each random team, not single runs. This mean is over 400 runs of each side, or it is the exact value for a best plan.
 
 ## Short answers
 

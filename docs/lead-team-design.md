@@ -1,150 +1,253 @@
-# Design: a team with a lead, and no visible score
+# Design: an RL rule that directs three cheap models, and no visible score
 
-Approved on 2026-12-24. The [roadmap](roadmap.md) shows what is done.
+Approved on 2026-12-25. The design of the first team is in Git at `bfec43b`. The [roadmap](roadmap.md) shows what is done.
 
 ## 1. Purpose
 
-Real coding agents work with a lead. The lead plans, gives tasks to workers, tests the program, and decides when to submit. Nobody sees the final score. This design covers math, theory, simulation with RL, and a test on real models.
+The [course project](project-brief.md) asks when a network of small models, with limited budgets and costly communication, can beat one large model. The [research question](research-question.md) gives our version, and what counts as a win.
 
-**Research question.** Can a cheap lead with cheap workers beat one strong model when nobody sees the score? When does the help of the workers pay? Does a rule learned by RL improve the teamwork?
+In the first design, DeepSeek decided everything, and RL gave one line of advice. In 12 finished team runs:
 
-### Goals
+- DeepSeek wrote all 13 saved programs, and in 3 runs it never called a worker.
+- The workers sent 19 reports. 7 had no verdict, and the 4 reported bugs were all about programs with 100 points.
+- DeepSeek had no call limit. In one run it made 61 calls before its first save. Its largest prompt had 169K tokens.
 
-1. A small math model of a lead that writes, asks for tests, and submits.
-2. Conditions for a win, with proofs.
-3. A win/lose map, and a comparison of the best plan, RL and fixed routines, in simulation.
-4. A real test: GPT alone, the team, and the team with RL advice, on the same problems.
-5. A check of the model against the real runs.
+So three things change:
 
-### Not in scope
-
-- Training or fine-tuning the language models. RL learns only the decision rule of the lead.
-- Workers that talk to each other.
-- A paid run of DeepSeek alone. The simulation makes this comparison.
-- Our own problems or our own scorer.
+1. **An RL rule directs the team.** In each step it selects who works, on which job, who reads which messages, and when to submit. No model can overrule it.
+2. **The models do all tests themselves**, as contestants do. The runner never compiles, runs or compares a program.
+3. **Each job of the team has a call limit**, and each run has the same total limit on every side.
 
 ### What would make this part fail
 
+- One side has a tool, a test result or a budget that another side does not have.
 - An agent sees the official score, the official tests or the subtask results during a run.
-- GPT has fewer tools, less money or less time than the team.
-- The report says that teamwork caused a win, but only the simulation compares the team with its lead alone.
-- The RL rule is changed after the main test starts.
+- The simulator allows an action that the runner cannot do, or the reverse.
+- The RL rule or the fixed routine is changed after the main test starts.
+
+### Not in scope
+
+- Training or fine-tuning the language models. RL learns only the decision rule.
+- Free group chat. Models talk only through the messages that the controller gives to them.
+- Workers that write full solutions. In the simulation of the first model, this helped 13 of 200 teams, by at most 0.6 points.
+- Our own problems or our own scorer.
 
 ## 2. Decisions
 
 | Topic | Decision | From |
 |---|---|---|
 | Strong side | GPT-6.1 Sol works alone | User |
-| Team | DeepSeek V4.1 Flash 1017 leads. Gemma 4 26B A4B and Qwen3.7 Flash are workers. | User |
-| Meaning of "small" | Lower price than GPT-6.1 Sol. The report also gives the size of each model, if it is public. | Proposal |
-| Who decides | DeepSeek decides everything for the team. GPT decides everything for itself. | User |
-| Role of RL | A trained rule gives DeepSeek one line of advice when the state of the program changes. DeepSeek can ignore it. | Proposal that joins two user decisions: DeepSeek decides, and RL is part of the real test |
+| Team | DeepSeek V4.1 Flash 1017 writes the main program. Gemma 4 26B A4B and Qwen3.7 Flash are workers. | User |
+| Who directs the team | The RL rule. We compare it with a fixed routine and with DeepSeek as the director. | User |
+| Tests | Only by the models, with `bash`. No test harness in the runner. | User |
+| Call limits | For each job and each model, DeepSeek included | User |
+| Preparation | Qwen writes a slow and simple program, Gemma writes input generators, both only from the statement | User. The controller decides if and when. |
 | Score | Hidden from every model, as in an exam | User |
-| Report format | DeepSeek tells each worker what to do and what to send back | User |
 | Problems | Hard problems of LiveOIBench, with its official tests | User |
 | Limits of one run | $0.50 and 60 minutes, equal for all sides | User |
-| Total API cost | At most $100, with the pilot | [Roadmap](roadmap.md#small-test-on-real-models) |
+| Calls of one run | At most 80, equal for all sides | User |
+| Total API cost | At most $100, with all earlier runs | [Roadmap](roadmap.md#small-test-on-real-models) |
 
-### Approaches that we considered
-
-**How to divide the work**
-
-| Approach | For | Against |
-|---|---|---|
-| Fixed roles: design, code, test | Easy to repeat | One weak agent blocks the team |
-| One subtask for each agent | Easy to score | Subtasks are often easier versions of the same problem, so work is repeated |
-| **A lead divides the work (selected)** | Closest to real coding agents | A cheap lead can plan badly |
-
-**Where RL acts in the real test**
+**Who directs the team**
 
 | Approach | For | Against |
 |---|---|---|
-| Only in simulation | Cheapest | Does not show if RL helps real teamwork |
-| The RL rule decides | Clearest test of the rule | DeepSeek does not decide |
-| **The RL rule advises (selected)** | DeepSeek decides, and the effect of RL is measured | DeepSeek can ignore the advice, so we also measure how often it follows it |
+| RL gives advice (first design) | DeepSeek decides | RL has almost no effect that we can measure |
+| DeepSeek directs | Closest to a human team leader | It often left the workers out. It pays to read everything. |
+| **The RL rule directs (selected)** | The effect of RL is direct, and it needs no API call to decide | It sees only results and budgets, not the text of the messages |
 
-## 3. Math model
+## 3. One run of the team
 
-The [method](method.md) defines the model, the values and the results L1 to L5. The [proofs](proofs.md) show why they are true.
+```
+repeat:
+  controller   sees budgets, files that exist, and verdicts
+               selects one job for each model, or submits
+  models       do their jobs alone and at the same time
+  each model   ends its job with one post
+```
 
-## 4. What one round is
+### Jobs
 
-One round is one step that changes what the lead knows about the current program: a new program, or one test step. In a real run, a round is one saved program, one own test of the lead, or one `ask`. Two workers that test at the same time are one round, as in the model. Reading, planning and broken answers are not rounds, but they cost money and time.
+| Job | Who | What the model gets | Result |
+|---|---|---|---|
+| **write** | DeepSeek | The statement | A new main program |
+| **fix** | DeepSeek | The current program, and the posts about it: **short** or **full** | A new main program |
+| **prepare** | Qwen: `slow.cpp`. Gemma: `small.py` and `large.py`. | Only the statement | Files for later tests |
+| **test** | All | The current program and the prepared files | A verdict |
+| **test and read** | Workers | The same, and the full posts about the current program | A verdict |
+| **rest** | All | Nothing | No cost |
 
-The pilot measures the mean minutes and the mean money of one round for each side. Then `rounds left` is the smaller of `minutes left / minutes per round` and 20. So the two sides can have different `T`. Money probably limits GPT: $0.50 pays for about two long answers. Time probably limits the team: $0.50 pays for about 78.
+The controller decides all of this in every step, also in the first one. There is no fixed pipeline. For example, it can let all three start at the same time, let DeepSeek start alone, or call only Qwen for one more test.
 
-## 5. New assumptions to test
+**Rules of the runner.** A test or a fix needs a main program. A fix needs a reported bug. Nobody tests while DeepSeek writes or fixes, because the program is about to change. Each worker prepares at most once with success. During a test, a worker can correct its own prepared files, for example a wrong `slow.cpp` or a generator that prints invalid inputs. The new version replaces the old one from the next step on. These rules leave 44 possible combinations of jobs, with submit. Most of them are not allowed at any one time.
+
+### Posts
+
+A post has these fields:
+
+- `verdict`: `bug`, `no_bug` or `none`. `bug` needs an input, the expected output and the output of the program. The runner checks only that the fields are not empty.
+- `summary`: at most 300 characters.
+- `text`: at most 6,000 characters.
+
+**Short** is the verdict, the failed input and the summary. **Full** is everything. A model sees a post only if the controller gives it. So a tester that does not read is independent of the idea of DeepSeek.
+
+### Memory
+
+DeepSeek keeps its history during the run, as a model alone does. A worker starts each job with an empty history, and gets only what the table says. This keeps its tests independent, and its prompts short. Qwen costs about three times more above 32K tokens. Its largest prompt was 28K so far, in jobs of up to 20 calls.
+
+### End
+
+The last program that DeepSeek saved is the main program. It counts when the controller submits, or when a limit is reached. If there is none, `slow.cpp` counts, because it can earn partial points.
+
+### The three controllers
+
+All three select from the same combinations of jobs.
+
+| Controller | How it decides | What it sees |
+|---|---|---|
+| **RL rule** | The trained network takes its best action | Budgets, files, verdicts. No API call. |
+| **Fixed routine** | Step 1: DeepSeek writes, Qwen and Gemma prepare. Then both workers test. After a reported bug, DeepSeek fixes with full posts, and both test again. Without a reported bug, submit. | The same |
+| **DeepSeek** | One call for each decision, with a list of the allowed jobs. After two invalid answers, the fixed routine decides this step. | The same, and all posts in full. It pays for this reading. |
+
+The simulation can show that another simple routine is better, for example with one tester or with two test steps. Then the best one becomes the fixed routine, before the pilot.
+
+## 4. Call limits
+
+One API call is one answer of a model. A model usually needs one call for each command that it runs.
+
+| Job | Calls | Last calls that can only save and post |
+|---|---|---|
+| write | 20 | 2 |
+| prepare | 10 | 2 |
+| fix, test, test and read | 8 | 1 |
+| decision of DeepSeek as the director | 1, and 1 retry | – |
+
+- **One run has at most 80 calls**, on every side. A combination of jobs is allowed only if its limits fit in the calls that are left. Calls that a job does not use come back.
+- **Models alone** have no jobs and no limits inside the run. They save and submit when they want. Only the last 2 of the 80 calls are kept for `save` and `post`.
+- **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50.
+- If an answer is cut off, it counts as a call, and the model gets a message to think less.
+
+| Example | Calls at most |
+|---|---|
+| DeepSeek writes, both prepare | 40 |
+| Then both test, no bug: submit | 56 |
+| One bug: fix, and both test again | 80 |
+| Any run | 80 |
+
+The runs of the first design used 42 calls on average, and at most 64. In the four runs where we can count them, DeepSeek needed 10, 13, 18 and 61 calls before its first save. So 20 calls are enough for many problems, but not for all. The pilot shows how often a write job ends without a program.
+
+## 5. Math model
+
+The [method](method.md) defines the model and the results L1 to L6. It extends the first model, so the proofs of L1 to L4 stay. This table joins the model, the simulator and the runner. The runner logs each row in this form.
+
+| Model | Runner |
+|---|---|
+| One step, with one job for each model | One round of parallel pi processes |
+| `write`, `fix` with reading level R or F | write, fix with short or full posts |
+| Prepared files `S` and `G` | `slow.cpp` of Qwen, and the generators of Gemma, are saved |
+| Verdict bug, no bug, or no verdict | Field `verdict` of the post |
+| No new program with chance `n_z` | The job ends without a saved file |
+| Reading cost `h` | Tokens of the given posts, in all calls of the job |
+| Limits on money, minutes and calls | The same three limits |
+| Submit | The controller ends the run |
+
+A test is always a paid action of a model, and its verdict can be wrong or missing. There is no free signal.
+
+## 6. Assumptions to test
 
 | # | Assumption | Evidence that supports it | If it is false |
 |---|---|---|---|
-| **H8** | With a hidden score, there are realistic values where the team gets a higher score than GPT. | The map has a team region that contains the values that fit the real runs | We show how far the team is from a win, and what stops it |
+| **H8** | There are realistic values where the team gets a higher score than GPT. | The map has a team region that contains the values that fit the real runs | We show how far the team is from a win, and what stops it |
 | **H9** | Workers help more because they find bugs that the lead misses than because they are cheap. | In simulation, on the same random teams, the gain of the workers falls more when the lead can find the bugs of kind B too than when the workers cost as much as the lead. The 95% interval of the difference is above 0. | We report what drives the gain |
-| **H10** | RL advice improves the real team. | The team with advice has a higher average score, and the 95% interval is above 0 | We report the size of the difference and how often DeepSeek followed the advice |
-| **H11** | The model predicts the mean score difference *team minus GPT* on problems that it has not seen. | We fit the values on half of the problems. On the other half, the prediction has a smaller error than the simple guess, which is the mean difference of the first half. Then we swap the halves. | We report where the model is wrong |
+| **H10** | A team that the RL rule directs is better than the same team with another controller. | *Simulation:* the RL rule has a higher objective than the best fixed routine, and the 95% interval is above 0. *Real test:* the same for RL minus the fixed routine, and RL minus DeepSeek as the director. | We report the differences, and in which states the choices differ |
+| **H11** | The model predicts the mean score difference *team minus GPT* on problems that it has not seen. | The two-halves test in [Analysis](#analysis) | We report where the model is wrong |
+| **H12** | The team with the RL rule gets a higher score than DeepSeek alone. | The average difference in the real test is positive, and the 95% interval is above 0 | We report which jobs had no effect |
 
-## 6. Simulation and RL
+## 7. Simulation and RL
 
 ### Values
 
-Before the pilot, draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small.
+Draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small. The [present simulator](../src/cheap_teams/arena.py) already has the ranges for `w`, `a`, `t`, `κ`, `g` and `s`. These are new or changed:
 
-| Value | First range |
-|---|---|
-| `a` of the lead: easy, medium, hard | 0.5–0.95, 0.1–0.6, 0–0.2 |
-| Odds of a worker's `a`, compared with the lead | 0.05–0.7 |
-| Odds of GPT's `a`, compared with the lead | 0.7–5 |
-| GPT's own `t`, `φ`, `g_R`, and its `κ_C` | As for the lead, and 0–1 |
-| `s_z`: easy, medium, hard | 0.2–0.7, 0.1–0.5, 0–0.3 |
-| Tokens of one action | 5K input, and 3K–20K output |
-| `t` | 0.1–0.8, and always above `φ` |
-| `φ` | 0–0.3 |
-| `κ_A`, `κ_B`, `κ_C` | Uniform over all splits |
-| `g_R`, and `g_F / g_R` | 1–3, and 0.7–2.5 |
-| Weights of the difficulties | Uniform over all splits |
-| `T` | 3–20 rounds |
-
-Money costs come from the [price table](roadmap.md#models) and the tokens. To read a report, the lead pays for 1K input tokens in format R, and 1K to 6K in format F.
-
-### Policies
-
-| Policy | Knows the values? | Role |
+| Value | First range | Reason |
 |---|---|---|
-| **Best plan** | Yes | Upper limit. It solves the [value equation](method.md#belief) backwards over all reachable beliefs. |
-| **RL rule (PPO)** | No. It sees only what happened in this run. | The rule that we use in the real test |
-| **Fixed routines**: write and submit; write, lead tests, repeat; write, both workers test one, two or three times, or as long as the limits allow, repeat | No | Simple baselines |
-| **Lead alone, best plan** | Yes | Shows the value of the workers |
-| **GPT alone, best plan** | Yes | The opponent |
-
-The [best plan](../src/cheap_teams/lead.py) gets slower with each round, because the number of histories grows. Use it to at most 6 rounds. For longer runs, compare PPO with the fixed routines only.
+| `φ` | 0–0.4 | In the first runs, 4 of 11 verdicts on programs with 100 points were false |
+| `ν`, no verdict | 0–0.5 | 7 of 19 reports had none |
+| `n_z`, no program: easy, medium, hard | 0–0.05, 0–0.2, 0.1–0.5 | Two hard runs had a very late program or none |
+| Chance that a prepare job fails | 0–0.4 | Not known |
+| `m_S`, `m_G`: gain of a test from prepared files (odds) | 1–4 each | Not known |
+| `m_F`: gain of a test from reading (odds) | 0.7–2.5 | As for `g_F / g_R` |
+| `ρ`: a reader copies the view of DeepSeek | 0–0.6 | Not known |
+| `σ_z`: score of the slow program | Same as `s_z` | Partial points for small inputs |
+| Calls used by a job | 50–100% of its limit | Call logs |
+| Minutes: write, prepare, fix, test | 2–15, 1–6, 1–6, 1–6 | Call logs |
 
 ### PPO
 
 - **One episode** is one run with a randomly drawn team. The rule does not see the values of the team.
-- **Input:** money left, rounds left, number of programs written, and for the current program: reports with and without a bug from each tester, the last report and its format. Also prices, and the number of reported bugs in earlier programs.
-- **Choices:** write (lead, Gemma, Qwen), test (the lead alone, or one or two workers with R or F), submit. Choices that the money or time left cannot pay are masked.
-- **Reward:** the final reward of the [method](method.md#costs-limits-and-reward), minus 0.01 times the share of money used. So the full budget costs one point.
-- **Code:** NumPy only, as before.
-- **Check:** for at most 6 rounds, report the points lost to the best plan. Freeze the trained rule before the main test. Store its weights and its random seed.
+- **Input:** money, minutes and calls left, prices, if there is a main program, the number of programs, which files are prepared, the verdicts of each model on the current program, the number of posts about it, and the reported bugs on earlier programs.
+- **Output:** one of the 44 combinations. Those that the rules or the budgets do not allow are masked.
+- **Reward:** the objective of the [method](method.md#costs-limits-and-reward): the score, minus up to 5 points for money and up to 5 points for time. Without a real price for time, the rule would always use its full budget.
+- **Code:** the present network, optimizer and training loop in NumPy.
+- **Check against the best plan**, on runs of at most 4 steps, before the rule is frozen:
+  1. *Does PPO converge?* Train it on one fixed team, for several teams. It then has the same knowledge as the best plan, so it must lose at most 0.5 points on average.
+  2. *What does it cost not to know the team?* Report the points that the general rule loses on random teams. The best plan knows their values, so this loss cannot be 0.
+- **Freeze** the rule only after the first check passes, and before the main test. Store its weights and its random seed.
+
+### Policies
+
+| Policy | Role |
+|---|---|
+| **RL rule** | The controller of the real test |
+| **Fixed routines** | The routine of section 3, with one or both testers, with short or full posts, and with one, two or three clean test steps. Also: write and submit. |
+| **Best plan** | Knows all values. Exact for at most 4 steps, as an upper limit and a check of the simulator. |
+| **DeepSeek alone, GPT alone** | Write, test and fix, with the best fixed routine for one model |
+
+DeepSeek as the director has no reliable model, so it is only in the real test.
 
 ### Outputs
 
-1. **Win/lose map:** team against GPT over `κ_B`, `φ`, the odds of GPT, and `T` up to 6.
-2. **Value of the workers:** best plan of the team minus best plan of the lead alone, over `κ_B` and `T`. This is the comparison that we do not buy.
-3. **Policy table:** points lost to the best plan, with 95% intervals over random teams.
-4. **Wrong-model test:** repeat the comparison when a tester repeats its first verdict with chance 0 to 1, when a new program after a false alarm can keep a right program right, when a false alarm gives no repair factor, when the partial score depends on the bug kind, and when there are bugs that only the lead can find.
-5. **Win on all three measures:** score, money and rounds of both sides, and how often each side wins by the [rule of the project](research-question.md).
+1. **Controllers:** RL rule against the fixed routines and the best plan. Also the share of steps in which the RL rule and the best routine select different jobs. If this share is below 10%, RL has no real influence, and we report this.
+2. **Win/lose map:** team against GPT over `κ_B`, `φ` and the odds of GPT, on score, money and minutes.
+3. **Value of each decision:** take away one choice at a time from the rule: who works, who reads, prepare, and when to stop.
+4. **Price of communication:** multiply the reading cost by 1 to 30, and show when the rule stops to give posts.
+5. **Wrong model:** a tester repeats its first verdict with chance 0 to 1, and a fix after a false alarm keeps a right program with chance 0.5. The code has both switches.
 
-## 7. Real test
+**What to expect.** In the first model, the RL rule was 0.3 ± 0.2 points better than the best routine in runs of 6 rounds, and 2.3 ± 0.2 in runs of 20. Now it has more choices, but the gain can still be small.
+
+## 8. Real test
 
 ### Sides
 
-| Side | What it does |
-|---|---|
-| **GPT alone** | GPT-6.1 Sol solves the problem with its own tests |
-| **Team** | DeepSeek leads, Gemma and Qwen are workers |
-| **Team with advice** | The same, and DeepSeek gets one line of advice from the RL rule at the start, after each `save` and after each `ask` |
+| Side | Director | Models |
+|---|---|---|
+| **GPT alone** | GPT | GPT |
+| **DeepSeek alone** | DeepSeek | DeepSeek |
+| **Team, fixed** | Fixed routine | All three |
+| **Team, DeepSeek directs** | DeepSeek | All three |
+| **Team, RL directs** | RL rule | All three |
 
-Two comparisons answer our questions. *Team minus GPT* shows if the team wins. *Team with advice minus team* shows if RL helps.
+| Difference | Question |
+|---|---|
+| RL team minus GPT | Does the team win? |
+| RL team minus DeepSeek alone | Does the teamwork help? |
+| RL team minus the two other teams | Does RL help? |
+
+### Same tools for all
+
+Each agent is one process of [pi](https://github.com/earendil-works/pi), a coding agent with an open source. Every agent on every side has these tools:
+
+| Tool | Effect |
+|---|---|
+| `bash` | Runs a command in the sandbox, and returns the output. `g++` and `python3` are there. |
+| `read`, `write`, `edit` | Files in the own folder |
+| `save` | Stores a file. It does not compile it or test it. A program that does not compile gets 0 points. |
+| `post` | Ends the job. For a model alone, it submits. |
+
+- The [runner](../src/cheap_teams/team.py) owns only the limits, the files, the posts, the controller and the log. It gives no hint about the quality of a program. The present `save` compiles the file, so this check is removed.
+- The rules about testing are the same text on all sides: test the examples, compare with a slow program on small inputs, and try large inputs. The team text adds only the job.
+- There is one more tool, `direct`, only for DeepSeek as the director. It only names jobs or submits.
+- No side gets the skills, files or settings that pi finds on the Mac.
 
 ### Problems
 
@@ -158,30 +261,11 @@ The models can know these problems, because they are older than the models. This
 
 ### Rules of one run
 
-- The agent gets the problem statement, with its examples and limits. It does not get the subtask results, the official tests, the source or the name of the contest.
-- A run ends when the agent submits, or at $0.50, or after 60 minutes. If the agent stops without `submit`, the runner tells it up to three times to go on. The last saved program counts. If there is none, the score is 0.
-- All agents can run C++17 and Python in a sandbox on the Mac: no network, reads and writes only in the own folder of the agent, at most 30 seconds and the memory of the problem for each command. Output is cut to 4,000 characters.
+- The agents get the problem statement, with its examples and limits. They do not get the subtask results, the official tests, the source or the name of the contest.
+- A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts. If there is none, the score is 0.
+- The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. Output is cut to 4,000 characters.
 - The final program is in C++17.
-- Before each call, the runner lowers the token limit of the answer so that the call cannot pass $0.50. The normal limit is 64,000 tokens, with thinking. If an answer is cut off, the model gets a message to think less and to save a simple program first. An agent stops when the money left pays for less than 1,000 tokens.
-- The 60 minutes include model calls and code runs. A call that did not reach the provider costs nothing, and pi tries it again. If an answer is lost on the way, we cannot know its price. Then the call counts at its highest price, the run fails, and it is repeated, up to two times. The cost of the failed run counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
-
-### How agents act
-
-Each agent is one process of [pi](https://github.com/earendil-works/pi), a coding agent with an open source. pi sends the calls, keeps the messages and runs the tools `read`, `write` and `edit`. The [runner](../src/cheap_teams/team.py) owns all rules of the test: limits, team tools, advice and log. pi asks the runner before each call. No side gets the skills, files or settings that pi finds on the Mac.
-
-| Tool | Who | Effect |
-|---|---|---|
-| `bash` | All | Runs a command in the sandbox, and returns the output |
-| `save` | GPT, DeepSeek | Makes a program the current program, if it compiles |
-| `submit` | GPT, DeepSeek | Ends the run |
-| `ask` | DeepSeek | Gives one task each to one or two workers: the kind of the task (`test`, `write` or `other`), the task text, the files, and if a found bug must be explained. Both work at the same time, and DeepSeek waits. |
-| `report` | Workers | Ends the task, and sends text and files to DeepSeek |
-
-- A worker has at most 20 calls per task, with at most 16,000 tokens each. In its last two calls, it can only use `report`, without thinking. If it still sends no report, DeepSeek gets its last text. It sees only the problem and what DeepSeek sends.
-- GPT and DeepSeek get the same instructions. Only the part about workers is different.
-- A test ends with a verdict: `bug` or `no_bug`. A worker gives it in `report`. GPT and DeepSeek give it for their own tests in a field of `save` and `ask`. In `save`, this field is about the new program, and a second field tells if they found a bug in the old one. For the model, a report is F if the lead asked for an explanation. If one model tests the same program again, each verdict is one test.
-- A program of a worker becomes a write only when DeepSeek saves it. The log stores who wrote it.
-- **Advice.** The runner maps the log of the run to the input of the RL rule: a `save` is a write, and a verdict is a report. The advice names one action, for example: "Advisor: ask Gemma and Qwen to test the current program. If they find a bug, ask for an explanation." The instructions say that the advisor learned in a simulator, and that DeepSeek decides.
+- A call that did not reach the provider costs nothing, and pi tries it again. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
 
 ### Thinking levels
 
@@ -189,20 +273,16 @@ All models use `high`. If the money limit cuts off more than a quarter of GPT's 
 
 ### Money
 
-Count tokens from the usage that the API reports, at the prices in the [roadmap](roadmap.md#models). Cached input counts at the cached price. A team run pays for all three models.
+Count tokens from the usage that the API reports, at the prices in the [roadmap](roadmap.md#models). A team run pays for all three models.
 
-The three sides with 5 repeats are 300 runs, which could cost $150. So run complete blocks. One block is one run of each side on all 20 problems, and costs at most $30.
-
-1. **Pilot:** 4 problems. Each gets 1 GPT run, 2 runs of the team and 1 of the team with advice. At most $8.
-2. **Blocks:** start a block only if the money left is at least 1.25 times the cost of the most expensive block so far. Before the first block, use $30. Stop after 5 blocks. If every run uses its full $0.50, only 2 blocks fit after the pilot.
-3. At $100 the runner stops all calls. An incomplete block does not count in the main comparison.
+1. **Pilot:** 4 problems, 1 run of each side: 20 runs, at most $10. The runs of the first design do not count in the comparison.
+2. **Blocks:** one block is one run of each side on all 20 problems: 100 runs, at most $50. The first block starts if $50 is left. Another block starts only if the money left is at least 1.25 times the cost of the most expensive block so far, and if it can end by January 4.
+3. **Plan for 2 blocks. Stop after 3.** The team runs of the first design cost at most $0.065. If the new ones cost about the same, a block costs about $15: at most $10 for GPT, and about $5 for the other sides.
+4. At $100 the runner stops all calls. An incomplete block does not count in the main comparison.
 
 ### Time on the Mac
 
-- **Runs:** 12 at the same time. One block takes at most 5 hours, and 5 blocks at most 25 hours. The Mac mostly waits for the API. Blocks can run on different days.
-- **Final scores:** 300 programs, at most about 4 hours, one after another.
-- **Saved programs that were not submitted:** score them after the final scores, with a limit of 12 hours. The sides take turns, so each side has about the same number of scored runs if time runs out.
-- A run is stored before it starts, with its highest cost of $0.50. So a crash or a second process cannot pass the $100. After a stop, only the unfinished runs start again. The next block starts only when all 60 runs of the last block are finished.
+12 runs at the same time, so one block takes at most 9 hours. A run is stored before it starts, with its highest cost of $0.50. So a crash or a second process cannot pass the $100. After a stop, only the unfinished runs start again. The final programs are scored first, and then the other saved main programs, with a limit of 12 hours.
 
 ### Scorer
 
@@ -214,7 +294,8 @@ Download the test files of 2024 and 2025 once (23 GB) to a folder that Git ignor
 
 The pilot can change only these points, before the main test:
 
-- **GPT is too good:** if it gets full points on all 4 problems, stop and ask the user. These are already the hardest problems of the two years.
+- **GPT is too good:** if it gets full points on all 4 problems, stop and ask the user.
+- **Call limits of a job:** if more than a quarter of the write jobs end without a program, set write to 25 calls. If more than a quarter of the test jobs end without a verdict, set test and fix to 10. The 80 calls of a run stay.
 - **The time limit:** change the 60 minutes, equally for all sides, only if more than a quarter of the runs reach it.
 - **The thinking level of GPT**, as above.
 - **The ranges** of the simulation, and then the final training of the RL rule.
@@ -222,38 +303,38 @@ The pilot can change only these points, before the main test:
 ### Analysis
 
 - **Score:** official points divided by the maximum, from 0 to 100. Average over repeats, then over problems.
-- **Main numbers:** the two differences above, with 95% intervals from a paired bootstrap over problems. Also money and minutes per run.
-- **Win:** the [rule of the project](research-question.md) stays the same. The team wins if its score is at least as good, it uses no more money and no more time, and it is strictly better on one of them. GPT wins by the reverse rule. In all other cases nobody wins, and we give the three differences.
-- **Also report:** how often a program gets full points, the resource that ends each run, how often an answer is cut off, and the thinking level of GPT.
-- **Fit:** the scores of all saved programs show which programs were right. First count what we can see: right programs for each writer, reported bugs for right and for wrong programs, repeated tests of the same program, and repairs for each format. Then estimate `a`, `t`, `φ`, `g` and the `κ` values with a likelihood over the hidden bug kinds.
-- **Can we find the values?** One test of each program cannot separate `t` from the `κ` values. For example, `φ = 0.1` with 30% reported bugs on wrong programs fits `t = 0.5` with half of the bugs visible, and `t = 0.9` with a quarter visible. So first run the fit on simulated logs with known values. If the fit does not find a value again, use its full range in the win map.
-- **H11:** fit on 10 problems, predict the mean difference of the other 10, then swap. The prediction uses the order of actions that the real leads used, not the best plan. Fix the halves and the method before the main test.
-- **Advice:** report how often DeepSeek followed the advice. In the side without advice, compute what the rule would have said, and compare how often the lead took that action.
-- **Data:** store runs, calls, actions and scores in `results/results.sqlite`. At the start, after each save and after each `ask`, store the state that the RL rule sees, for all sides. Git gets no keys and no copy of the problem statements.
+- **Main numbers:** the differences of the [sides](#sides) in score, money, minutes and objective, with 95% intervals from a paired bootstrap over problems.
+- **Win:** the [rule of the project](research-question.md).
+- **Controllers:** how often each one calls each model, gives posts, prepares and stops. For each step of the two other teams, store what the RL rule would select.
+- **What each job added:** the official score of the first main program minus the final one, true and false verdicts of each model with and without reading, and jobs without a result.
+- **Fit:** the scores of the saved programs show which were right. First count right programs, verdicts on right and wrong programs, repairs after short and full posts, and jobs without a result. Then estimate `a`, `t`, `φ`, `g` and `κ` with a likelihood over the hidden bug kinds. First test the fit on simulated logs. If it does not find a value again, use its full range.
+- **H11:** fit on 10 problems, predict the mean difference of the other 10, then swap. The prediction must have a smaller error than the mean difference of the first half. Fix the halves and the method before the main test.
+- **Data:** store runs, calls, jobs, posts, decisions, states, program versions and scores in `results/results.sqlite`. Git gets no keys and no copy of the problem statements.
 
 ### What the test cannot show
 
-- **Small differences.** The typical error of a difference is about 7 points with 5 repeats and 8 with 3. So a difference is clear from about 14 to 17 points, and to find it with a chance of 80% it must be about 20 to 22 points. In simulation, RL gains about 2 points. So the real test gives the size of the RL effect with a wide interval, and it cannot show a small one.
-- **The cause of a win.** The test has no run of DeepSeek alone. DeepSeek V4.1 Flash is strong for its price, so a win can come from the lead and not from the teamwork.
-- **Other teams.** The result is for this lead, these workers and these problems.
+- **Small differences.** With 2 or 3 repeats, a score difference is clear only from about 16 points or more. The effect of RL is probably smaller. So the simulation gives the main evidence for H10. The real test shows if the direction is the same, and compares money, minutes and choices.
+- **Other teams.** The result is for these models and these problems.
 
-## 8. Work and order
+## 9. Work and order
 
 | Step | Deliverable | Finish by |
 |---|---|---|
-| 1. Model and theory | L1 to L5 in the method and the proofs, with numerical checks | Dec 27 |
-| 2. Simulator and best plan | Tested code, outputs 1 and 2 | Dec 28 |
-| 3. Agents, sandbox and scorer | Runner with pi and mocked tests, a small test of the three OpenRouter models, 24 checked problems | Dec 30 |
-| 4. PPO | Trained rule, outputs 3 and 4 | Dec 31 |
-| 5. Pilot | Real cost, time and first values. Final training. **It uses GPT and up to $8: ask the user before the start.** | Jan 1 |
-| 6. Main test | 2 to 5 blocks, scores | Jan 4 |
-| 7. Fit and analysis | H8 to H11 answered | Jan 6 |
-| 8. Report and slides | Final submission | Jan 10, 22:59 |
+| 1. Model and theory | The new parts of the [method](method.md) in code, and numerical checks of L1 to L6 | Dec 27 |
+| 2. Runner | Jobs, limits, controllers, mocked tests, and a live test of the three cheap models on two easier problems | Dec 28 |
+| 3. Simulator and PPO | Outputs 1 to 5, the best fixed routine, a first rule that passes the check against the best plan | Dec 29 |
+| 4. Review | Codex reviews the theory and the code once | Dec 30 |
+| 5. Pilot | Real cost and first values. **It uses GPT and up to $10: ask the user before the start.** Then final training, and freeze. | Jan 1 |
+| 6. Main test | 2 blocks, or 3 if they fit | Jan 4 |
+| 7. Fit and analysis | H8 to H12 answered | Jan 6 |
+| 8. Report and slides | Final submission. January 9 and 10 are reserve. | Jan 8 |
 
-Steps 2 and 3 can run in parallel. If step 4 is late, start blocks only when the rule is ready, and run fewer blocks.
+Step 2 runs in parallel with steps 1 and 3.
 
-**Reviews.** Codex reviews the theory and the code once, after steps 1 to 4.
+**If the work is late,** cut in this order: the third block, outputs 4 and 5, the fit of `κ` (then H11 uses only the counts), the side *Team, fixed* in the real test, and the second block. Do not cut the RL team, DeepSeek alone or GPT alone.
+
+**What stays:** `sandbox.py`, `scorer.py`, `problems.csv`, the network and the training in `ppo.py`, the money rules and lost-call rules in `team.py`, and the proofs of L1 to L4. **What goes:** the tools `ask`, `report` and `submit`, the compile check in `save`, and the line of advice. Do not keep two versions.
 
 ### Left to the builder
 
-The network size, the optimizer for the fit, and the plots.
+The exact text of the instructions, the table layout, the network size, the optimizer for the fit, and the plots.

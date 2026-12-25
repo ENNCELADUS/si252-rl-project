@@ -1,8 +1,8 @@
-# Can a Cheap Lead with Cheap Workers Beat One Strong Model?
+# Can Three Cheap Models Beat One Strong Model?
 
 Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*).
 
-DeepSeek V4.1 Flash leads two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard olympiad problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, and if a rule learned by RL improves the teamwork. The project has four parts: math, theory, simulation with RL, and a test on real models.
+DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard olympiad problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team. The project has four parts: math, theory, simulation with RL, and a test on real models.
 
 **Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
@@ -14,7 +14,7 @@ Read them in this order.
 |---|---|
 | [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
 | [Method](docs/method.md) | What is the problem in math, and what follows from it? |
-| [Proofs](docs/proofs.md) | Why are the results L1 to L5 true? |
+| [Proofs](docs/proofs.md) | Why are the results L1 to L6 true? |
 | [Design](docs/lead-team-design.md) | How do we simulate it, and how do we test real models? |
 | [Results](docs/results.md) | What did we find? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
