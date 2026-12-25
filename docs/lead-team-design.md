@@ -123,6 +123,7 @@ One API call is one answer of a model. A model usually needs one call for each c
 | decision of DeepSeek as the director | 1, and 1 retry | – |
 
 - **One run has at most 80 calls**, on every side. A combination of jobs is allowed only if its limits fit in the calls that are left. Calls that a job does not use come back.
+- **Last calls of a worker.** Qwen uses `bash` even if only `save` and `post` are offered. So a worker must use one named tool: `save` if one file is missing, else `post`. Gemma can choose while its two files are missing.
 - **Models alone** have no jobs and no limits inside the run. They save and submit when they want. Only the last 2 of the 80 calls are kept for `save` and `post`.
 - **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50. For this, it knows the tokens of the last call, and it counts one token for each new byte.
 - If an answer is cut off, it counts as a call, and the model gets a message to think less.

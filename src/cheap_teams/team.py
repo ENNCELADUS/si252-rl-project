@@ -410,6 +410,12 @@ class Run:
             agent.asked = time.monotonic()
             agent.last = turns <= agent.reserve
             only = ["save", "post"] if agent.last else None
+            if agent.last and agent.member != LEAD:
+                # Qwen follows only a choice with one tool. Gemma has two files to save,
+                # and it saves both only if it can choose.
+                files = KITS[agent.member] if agent.job == PREPARE else ()
+                missing = len(files) - len(agent.files)
+                only = [["post"], ["save"], only][missing]
             if agent.job == "direct":
                 only = ["direct"]
             hide = [] if agent.job == "direct" else ["direct"]
@@ -622,6 +628,8 @@ class Run:
             (agent.folder / "team").mkdir()
             for file, source in files.items():
                 (agent.folder / "team" / file).write_text(source)
+            if job in (TEST, READ):  # else a tester changes it, and tests its own text
+                (agent.folder / "team/main.cpp").chmod(0o444)
             lines.append(f"Files of the team: {', '.join(f'team/{f}' for f in files)}.")
             about = {
                 "slow.cpp": "a slow program that should be right",

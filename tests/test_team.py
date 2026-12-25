@@ -296,11 +296,45 @@ def test_a_job_has_its_own_call_limit(provider, tmp_path, monkeypatch):
     # A tester without a post counts as "no verdict".
     assert events(result, "decision")[-1]["state"]["none"] == [0, 0, 1]
     names = [[t["function"]["name"] for t in b["tools"]] for _, _, b in seen]
-    assert [len(n) for n in names] == [6, 6, 2, 2, 6, 6, 2]
+    assert [len(n) for n in names] == [6, 6, 2, 2, 6, 6, 1]
+    assert seen[-1][2]["tool_choice"]["function"]["name"] == names[-1][0] == "post"
     assert set(names[2]) == {"save", "post"}
     assert seen[2][2]["tool_choice"] == "required"
     assert seen[2][2]["reasoning"] == {"effort": "none"}
     assert "no turns left for this" in json.dumps(seen[3][2]["messages"])
+
+
+def test_last_turns_of_a_worker_that_prepares(provider, tmp_path, monkeypatch):
+    monkeypatch.setattr(team, "CAPS", np.array([4, 8, 4, 3]))
+    script, seen = provider
+    script[team.LEAD_MODEL] = [MAKE, SAVE, post()]
+    slow = tool("write", path="slow.cpp", content="slow")
+    look = tool("bash", command="true")
+    script[team.WORKERS["qwen"]] = [slow, look, tool("save", file="slow.cpp"), post()]
+    script[team.WORKERS["gemma"]] = [look]
+    start(tmp_path, controller=plan((WRITE, PREPARE, PREPARE)))
+
+    def last(worker):
+        bodies = [b for _, _, b in seen if b["model"] == team.WORKERS[worker]][2:]
+        return [([t["function"]["name"] for t in b["tools"]], b) for b in bodies]
+
+    # One missing file, then no missing file. Gemma has two files, and saves none.
+    assert [names for names, _ in last("qwen")] == [["save"], ["post"]]
+    assert last("qwen")[0][1]["tool_choice"]["function"] == {"name": "save"}
+    assert all(set(names) == {"save", "post"} for names, _ in last("gemma"))
+    assert all(b["tool_choice"] == "required" for _, b in last("gemma"))
+
+
+def test_a_tester_cannot_change_the_program(provider, tmp_path):
+    script, seen = provider
+    script[team.LEAD_MODEL] = [MAKE, SAVE, post()]
+    change = tool("write", path="team/main.cpp", content="skeleton")
+    look = tool("bash", command="echo x > team/main.cpp; cat team/main.cpp")
+    script[team.WORKERS["qwen"]] = [change, look, post("no_bug")]
+    start(tmp_path, controller=plan((WRITE, REST, REST), (REST, REST, TEST)))
+    text = json.dumps(seen[-1][2])
+    assert "EACCES" in text and "Permission denied" in text
+    assert "int main" in last_text(seen[-1][2])
 
 
 def test_a_model_alone_has_only_the_limit_of_the_run(provider, tmp_path, monkeypatch):

@@ -50,7 +50,8 @@ export default function (pi: ExtensionAPI) {
 		if (answer.hide) next.tools = next.tools.filter((tool: any) => !answer.hide.includes(name(tool)));
 		if (answer.only) {
 			next.tools = next.tools.filter((tool: any) => answer.only.includes(name(tool)));
-			next.tool_choice = "required";
+			const one = answer.only.length === 1 && !answer.think;
+			next.tool_choice = one ? { type: "function", function: { name: answer.only[0] } } : "required";
 			if (!answer.think) {
 				const text = `Your last turns: use ${answer.only.join(" and ")} now.`;
 				if (next.messages) {
