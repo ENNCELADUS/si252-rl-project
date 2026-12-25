@@ -15,7 +15,7 @@ What work is left, and what each item delivers. The [design](lead-team-design.md
 - [x] **5. Review.** Codex reviews the problem, the theory and the code once, after items 1 to 4.
   - Answer: the problem fits the course and real coding agents. We corrected the conditions of L2 to L5, the comparison on all three measures, the limits on money, the sandbox and the scoring of failed runs.
 - [ ] **6. Pilot.** Real cost, time and first values. Final training of the rule.
-  - Now: waits for the permission of the user, because it uses GPT.
+  - Now: 2 of 16 runs are done, both by the team: 100 points on `five` and 44 on `boi`. The GPT runs wait for the permission of the user.
 - [ ] **7. Main test.** 2 to 5 blocks on 20 problems, with scores. Settles H10.
 - [ ] **8. Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 - [ ] **9. Report and slides.** Due 22:59 on January 10, 2027.
