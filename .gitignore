@@ -1,5 +1,6 @@
 .venv/
 .vscode/
+.codex/
 __pycache__/
 *.py[cod]
 .pytest_cache/
