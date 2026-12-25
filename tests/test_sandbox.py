@@ -92,3 +92,10 @@ def test_a_stopped_command_leaves_no_process(tmp_path):
     time.sleep(0.5)
     listing = subprocess.run(["ps", "-axo", "args="], capture_output=True, text=True)
     assert "sleep 987" not in listing.stdout.splitlines()
+
+
+def test_an_agent_can_check_the_certificate_of_a_provider(tmp_path):
+    command = ["/usr/bin/openssl", "verify", "-CAfile"]
+    command += ["/etc/ssl/certs/ca-certificates.crt"] * 2  # its first one is a root
+    result = subprocess.run(sandbox.wrap(command, tmp_path, network=True))
+    assert result.returncode == 0

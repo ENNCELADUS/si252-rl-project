@@ -26,6 +26,7 @@ def wrap(command: list[str], folder=None, network=False, readable=()) -> list[st
     if network:
         line.append("--share-net")
         paths += ["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"]
+        paths.append("/etc/ssl/certs")  # to check the certificate of a provider
     for path in paths:
         line += ["--ro-bind", str(path), str(path)]
     if folder:
