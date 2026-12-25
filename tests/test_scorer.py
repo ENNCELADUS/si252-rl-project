@@ -37,6 +37,9 @@ def problem(tmp_path, monkeypatch):
         pytest.param("std::cout << int(a + b);", 40, id="partial"),
         pytest.param("std::cout << a - b;", 0, id="wrong"),
         pytest.param("while (a) b++; " + SUM, 0, id="timeout"),
+        # The limit is 0.5 seconds, and the evaluator allows 20% more.
+        pytest.param("while (clock() < 0.8 * CLOCKS_PER_SEC); " + SUM, 0, id="late"),
+        pytest.param("while (clock() < 0.3 * CLOCKS_PER_SEC); " + SUM, 100, id="slow"),
         pytest.param('for (;;) puts("1");', 0, id="endless output"),
         pytest.param(
             "std::vector<char> v(200 << 20, 1); for (int i = 0; i < 100; i++)"
@@ -61,6 +64,13 @@ def test_a_failed_subtask_does_not_change_the_next_one():
     (folder / "subtasks.json").write_text(json.dumps(subtasks))
     program = ADD % ("std::cout << (a == 1 ? 0 : a + b);")
     assert scorer.score("sum", program) == 60
+
+
+def test_a_program_cannot_keep_a_file_for_the_next_test():
+    keep = 'std::string me(argv[0]); me = me.substr(0, me.rfind("/")) + "/kept";'
+    keep += "if (!std::ifstream(me)) " + SUM + "std::ofstream(me) << 1;"
+    program = (ADD % keep).replace("main()", "main(int, char** argv)")
+    assert scorer.score("sum", program) == 100
 
 
 def test_cin_and_scanf_read_the_same_input():

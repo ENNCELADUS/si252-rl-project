@@ -18,7 +18,7 @@ PROBLEMS = DATA / "problems"
 COMMIT = "7759e3b8672307cfbdc8ab8e679bd87cc1dd4c12"
 URL = f"https://codeload.github.com/LiveOIBench/LiveOIBench-Evaluation/tar.gz/{COMMIT}"
 
-IMPORT = "import psutil\nfrom cheap_teams.sandbox import STACK_KB, wrap\n"
+IMPORT = "import psutil\nfrom cheap_teams.sandbox import STACK_KB, timed, used, wrap\n"
 # File, old text, new text, and how often the old text must occur.
 PATCHES = [
     # A program can also attack the compiler.
@@ -43,7 +43,7 @@ PATCHES = [
     (
         "batch_judge.py",
         "return [executable_path]",
-        "return wrap([executable_path], Path(executable_path).parent)",
+        "return timed(executable_path)",
         1,
     ),
     # Output goes to a file of limited size, so an endless loop cannot fill the memory.
@@ -53,7 +53,7 @@ PATCHES = [
         "            stderr=subprocess.PIPE,\n"
         "            preexec_fn",
         '            stdout=open(output_file, "wb"),\n'
-        "            stderr=subprocess.DEVNULL,\n"
+        '            stderr=open(output_file + ".err", "wb"),\n'
         "            env={},\n"
         "            preexec_fn",
         1,
@@ -62,7 +62,10 @@ PATCHES = [
         "batch_judge.py",
         "        monitor_thread.join()\n",
         "        monitor_thread.join()\n"
-        "        stdout_data = Path(output_file).read_bytes()\n",
+        "        stdout_data = Path(output_file).read_bytes()\n"
+        '        cpu, memory = used(Path(output_file + ".err"))\n'
+        '        monitor_data["max_cpu_time"] = cpu\n'
+        '        monitor_data["max_memory"] = memory\n',
         1,
     ),
     (
@@ -79,14 +82,25 @@ PATCHES = [
         "    resource.setrlimit(resource.RLIMIT_AS,",
         1,
     ),
-    # The program is a child of the sandbox.
+    # The program is a child of the sandbox. The monitor only stops slow programs, and
+    # the times of the kernel decide.
     (
         "batch_judge.py",
-        "            cpu_time = proc.cpu_times().user + proc.cpu_times().system\n"
-        "            mem_usage = proc.memory_info().rss / (1024 * 1024)  # in MB\n",
+        "            cpu_time = proc.cpu_times().user + proc.cpu_times().system\n",
         "            family = [proc, *proc.children(recursive=True)]\n"
-        "            cpu_time = sum(sum(p.cpu_times()[:2]) for p in family)\n"
-        "            mem_usage = max(p.memory_info().rss for p in family) / 2**20\n",
+        "            cpu_time = sum(sum(p.cpu_times()[:2]) for p in family)\n",
+        1,
+    ),
+    (
+        "batch_judge.py",
+        "        except psutil.NoSuchProcess:\n            break\n",
+        "        except psutil.NoSuchProcess:\n            pass  # one of them ended\n",
+        1,
+    ),
+    (
+        "batch_judge.py",
+        "if result['exit_code'] == 0:",
+        "if result['exit_code'] == 0 and cpu_time <= cpu_time_limit:",
         1,
     ),
 ]

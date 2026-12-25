@@ -73,6 +73,8 @@ def test_limits(tmp_path):
     assert "stopped after 1 seconds" in sandbox.run("sleep 9", tmp_path, seconds=1)
     eat = "python3 -c 'x = b\"1\" * (600 << 20); import time; time.sleep(9)'"
     assert "of memory" in sandbox.run(eat, tmp_path, memory_mb=300)
+    apart = f"setsid {eat} & sleep 9"  # not in the group of the shell
+    assert "of memory" in sandbox.run(apart, tmp_path, memory_mb=300)
     long = sandbox.run("yes | head -c 9000000", tmp_path)
     assert len(long) < sandbox.OUTPUT + 100 and "[... cut ...]" in long
 

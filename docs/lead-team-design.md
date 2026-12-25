@@ -267,7 +267,7 @@ The models can know these problems, because they are older than the models. This
 - A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts, as in [End](#end).
 - The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. The memory of the compiler does not count. Output is cut to 4,000 characters.
 - The final program is in C++17.
-- A call that did not reach the provider costs nothing, and pi tries it again. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
+- A call that did not reach the provider costs nothing, and pi tries it again. If the runner stops a call at a limit of the run, the run is valid, and the call counts only in the $100. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
 
 ### Thinking levels
 
@@ -288,7 +288,7 @@ Count tokens from the usage that the API reports, at the prices in the [roadmap]
 
 ### Scorer
 
-Use the [LiveOIBench evaluator](https://github.com/LiveOIBench/LiveOIBench-Evaluation) (Apache-2.0) with a few changes: it runs the compiler and the programs in our sandbox, limits the output, and gives a stack of 256 MB, as contest servers do. A busy computer can make a right program too slow. So if a program gets less than 100 points, score it again and keep the better score. The official comparison accepts a small relative error (`1e-6`) if the answer is one number, also for whole numbers. We keep it, so full points do not always mean a right program.
+Use the [LiveOIBench evaluator](https://github.com/LiveOIBench/LiveOIBench-Evaluation) (Apache-2.0) with a few changes: it runs the compiler and the programs in our sandbox, limits the output, gives a stack of 256 MB, as contest servers do, and takes the CPU time from the kernel. A program cannot write files. A busy computer can make a right program too slow. So if a program gets less than 100 points, score it again and keep the better score. The official comparison accepts a small relative error (`1e-6`) if the answer is one number, also for whole numbers. We keep it, so full points do not always mean a right program.
 
 Download the test files of 2024 and 2025 once (23 GB) to a folder that Git ignores.
 

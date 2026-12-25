@@ -56,7 +56,7 @@ uv run --locked python scripts/simulate.py
 It needs Linux (we use Ubuntu 26.04 under WSL), `g++`, [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox, and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
 
 ```sh
-sudo apt install g++ bubblewrap
+sudo apt install g++ bubblewrap time
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
 ```
 

@@ -396,6 +396,29 @@ def test_the_reserve_covers_text_with_one_token_for_each_byte(tmp_path):
         shutil.rmtree(agent.root)
 
 
+def test_the_runner_gets_the_size_of_each_prompt(provider, tmp_path, monkeypatch):
+    script, seen = provider
+    steps = [MAKE, RUN, SAVE, tool("read", path="main.cpp"), post()]
+    script[team.LEAD_MODEL], script[team.GPT] = [*steps], [*steps]
+    sizes, allow = [], team.Run.allow
+
+    def record(run, agent, size):
+        sizes.append(size)
+        return allow(run, agent, size)
+
+    monkeypatch.setattr(team.Run, "allow", record)
+    for side in ("solo", "gpt"):
+        assert start(tmp_path / side, side)["error"] is None
+    assert len(sizes) == len(seen) == 10
+    for size, (_, _, body) in zip(sizes, seen, strict=True):
+        items = body.get("messages") or body["input"]
+        own = ("reasoning", "function_call")
+        new = [i for i in items if i.get("role") != "assistant"]
+        new = [i for i in new if i.get("type") not in own]
+        text = json.dumps([new, body["tools"]], ensure_ascii=False)
+        assert size >= len(json.dumps(json.loads(text), separators=(",", ":")))
+
+
 def test_money_limit_ends_the_run(provider, tmp_path, monkeypatch):
     script, seen = provider
     monkeypatch.setattr(team, "MONEY", 0.0025)
@@ -461,6 +484,11 @@ def test_mistakes_get_a_message(provider, tmp_path):
     script[team.LEAD_MODEL] = [
         post(),
         tool("read", path="../spec.json"),
+        tool("bash", command="ln -s ../spec.json link; ln -s ../new new"),
+        tool("read", path="link"),
+        tool("write", path="new", content="x"),
+        tool("read", path="~/spec.json"),
+        tool("read", path="file:///proc/self/environ"),
         tool("save", file="../spec.json"),
         [tool("write", path="b.cpp", content=CODE), tool("save", file="b.cpp")],
         post("bug", input="7"),
@@ -472,9 +500,9 @@ def test_mistakes_get_a_message(provider, tmp_path):
     assert result["error"] is None and result["end"] == "submitted"
     assert len(result["programs"]) == 1
     last = json.dumps(seen[-1][2])
+    assert last.count("only use files in your folder") == 5 and "baseUrl" not in last
     for message in (
         "use save first",
-        "only use files in your folder",
         "there is no file",
         "must have the name main.cpp",
         "a bug needs input, expected and actual",

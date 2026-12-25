@@ -1,8 +1,8 @@
 // Connects pi to the Python runner (team.py). The runner owns the money limit, the tools
 // of the team and the log. TEAM_SPEC is a file with the address, the model and the tools.
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { request } from "node:http";
-import { relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { Type } from "typebox";
@@ -68,10 +68,21 @@ export default function (pi: ExtensionAPI) {
 		await post("usage", { usage: m.usage, reason: m.stopReason, error: m.errorMessage, text });
 	});
 
-	// The tools of pi can use only the folder of the agent, as bash does.
+	// The tools of pi can use only the folder of the agent, as bash does. A link counts as
+	// its target, and a link without a target is never allowed.
+	const real = (path: string): string => {
+		if (!lstatSync(path, { throwIfNoEntry: false })) return join(real(dirname(path)), basename(path));
+		try {
+			return realpathSync(path);
+		} catch {
+			return "/";
+		}
+	};
 	pi.on("tool_call", async (event, ctx) => {
 		const path = (event.input as { path?: string }).path;
-		if (path !== undefined && /^(\.\.|\/)/.test(relative(ctx.cwd, resolve(ctx.cwd, path))))
+		if (path === undefined) return;
+		const place = relative(real(ctx.cwd), real(resolve(ctx.cwd, path)));
+		if (/^(~|file:)/.test(path) || /^(\.\.|\/)/.test(place)) // pi expands the first two
 			return { block: true, reason: "you can only use files in your folder" };
 	});
 

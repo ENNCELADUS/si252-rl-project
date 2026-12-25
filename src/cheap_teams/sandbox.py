@@ -16,8 +16,8 @@ OUTPUT = 4000
 STACK_KB = 262_144  # contest servers give the stack more than the usual 8 MB
 
 
-def wrap(command: list[str], folder: Path, network=False, readable=()) -> list[str]:
-    """The command in a sandbox. It can also read the paths in `readable`."""
+def wrap(command: list[str], folder=None, network=False, readable=()) -> list[str]:
+    """The command in a sandbox. It can write in `folder`, and read `readable` too."""
     line = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent"]
     line += ["--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev"]
     for name in ("bin", "sbin", "lib", "lib64"):
@@ -28,13 +28,34 @@ def wrap(command: list[str], folder: Path, network=False, readable=()) -> list[s
         paths += ["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf"]
     for path in paths:
         line += ["--ro-bind", str(path), str(path)]
-    folder = str(Path(folder).resolve())
-    return [*line, "--bind", folder, folder, "--remount-ro", "/", "--", *command]
+    if folder:
+        folder = str(Path(folder).resolve())
+        line += ["--bind", folder, folder]
+    return [*line, "--remount-ro", "/", "--", *command]
+
+
+def timed(program: str) -> list[str]:
+    """A program that can only read its folder. The last line of its error output has
+    what `used` returns, from the kernel."""
+    command = ["/usr/bin/time", "-q", "-f", "\n%U %S %M", program]
+    return wrap(command, readable=[Path(program).resolve().parent])
+
+
+def used(errors: Path) -> tuple[float, float]:
+    """CPU seconds and the largest memory in MB, or infinity if the run was stopped."""
+    with errors.open("rb") as file:
+        file.seek(max(0, errors.stat().st_size - 100))
+        last = file.read().splitlines()[-1:]
+    try:
+        user, system, kilobytes = map(float, last[0].split())
+    except (IndexError, ValueError):
+        return float("inf"), float("inf")
+    return user + system, kilobytes / 1024
 
 
 def run(command: str, folder: Path, seconds: float = 30, memory_mb: int = 1024) -> str:
     """Run a shell command. Returns the exit state and the shortened output."""
-    # The limit on written files stops endless output before it fills the disk.
+    # The limit for each file stops endless output before it fills the disk.
     limits = f"ulimit -f 200000; ulimit -s {STACK_KB}"
     line = ["/bin/bash", "-c", f"{limits}\n{command}"]
     env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "TMPDIR": str(folder)}
@@ -78,11 +99,12 @@ def stop(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def _memory_mb(group: int) -> float:
-    """The memory of a process group, without the compiler: g++ needs 300 MB for
-    bits/stdc++.h, and some problems allow only 256 MB."""
-    command = ["/usr/bin/ps", "-axo", "pgid=,rss=,comm="]
+def _memory_mb(sandbox: int) -> float:
+    """The memory of all processes in a sandbox, without the compiler: g++ needs 300 MB
+    for bits/stdc++.h, and some problems allow only 256 MB."""
+    command = ["/usr/bin/ps", "-axo", "ppid=,pidns=,rss=,comm="]
     listing = subprocess.run(command, capture_output=True, text=True).stdout
-    rows = (line.split(None, 2) for line in listing.splitlines())
-    used = (int(r) for g, r, name in rows if int(g) == group and name != "cc1plus")
-    return sum(used) / 1024
+    rows = [line.split(None, 3) for line in listing.splitlines()]
+    spaces = {space for parent, space, *_ in rows if int(parent) == sandbox}
+    sizes = (int(r) for _, s, r, name in rows if s in spaces and name != "cc1plus")
+    return sum(sizes) / 1024

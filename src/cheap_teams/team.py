@@ -386,6 +386,8 @@ class Run:
     def allow(self, agent: Agent, size: int) -> dict:
         """Reserve the money for one call, or stop the agent."""
         with self.lock:
+            if agent.reserved:
+                self.failure = self.failure or Failed(f"{agent.name}: a call got lost")
             self.settle(agent, None)
             # The tokens up to the last answer are known. New text has at most one token
             # for each byte.
@@ -416,7 +418,9 @@ class Run:
 
     def settle(self, agent: Agent, call: dict | None) -> None:
         """Count one finished call. If a call was lost and we cannot know its price, it
-        counts at its highest price, and the run fails."""
+        counts at its highest price, and the run fails. With `call` None, the runner
+        stopped the call at a limit: it has the highest price too, but the run is valid.
+        """
         with self.lock:
             if not agent.reserved:
                 return

@@ -346,7 +346,10 @@ def maps(pool, runs=20_000):
             batch(center(s, f) for s in SHARES),
             batch(center_gpt(o, f) for o in ODDS),
         )
-        jobs += [(team, p, world, runs, SEED + 7) for p in policies]
+        jobs += [
+            (alone(team) if p in ALONE_ROUTINES else team, p, world, runs, SEED + 7)
+            for p in policies
+        ]
         jobs += [(gpt, p, world, runs, SEED + 7) for p in ALONE_ROUTINES]
     results = iter(pool.imap(simulate, jobs, chunksize=1))
 
@@ -455,7 +458,8 @@ def talk(pool, teams=1000):
             top = max(group, key=lambda p: group[p][:half].mean())
             gap = (mine - group[top])[half:]
             rows.append((factor, f"rule minus {top}", *interval(gap)))
-        many = pick(sides, np.repeat(np.arange(teams), 20))
+        top = max(played, key=lambda p: played[p].objective[:half].mean())
+        many = pick(sides, np.repeat(np.arange(half, teams), 20))
         what = decisions(many, SEED + 6, top)
         rows += [(factor, name, v, None) for name, v in what.items()]
     store("sim_talk", ("factor", "measure", "value", "error"), rows)
