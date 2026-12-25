@@ -79,13 +79,13 @@ repeat:
 
 The controller decides all of this in every step, also in the first one. There is no fixed pipeline. For example, it can let all three start at the same time, let DeepSeek start alone, or call only Qwen for one more test.
 
-**Rules of the runner.** A test or a fix needs a main program. A fix needs a reported bug. Nobody tests while DeepSeek writes or fixes, because the program is about to change. Each worker prepares at most once with success. During a test, a worker can correct its own prepared files, for example a wrong `slow.cpp` or a generator that prints invalid inputs. The new version replaces the old one from the next step on. These rules leave 44 possible combinations of jobs, with submit. Most of them are not allowed at any one time.
+**Rules of the runner.** A test or a fix needs a main program. A fix needs a reported bug, and a fix with full posts needs a bug that a worker reported. Nobody tests while DeepSeek writes or fixes, because the program is about to change. Each worker prepares at most once with success, and success needs all its files. If DeepSeek is sure that a bug report is wrong, it saves the same program again. This also ends the fix. During a test, a worker can correct its own prepared files, for example a wrong `slow.cpp` or a generator that prints invalid inputs. The new version replaces the old one from the next step on. These rules leave 44 possible combinations of jobs, with submit. Most of them are not allowed at any one time.
 
 ### Posts
 
 A post has these fields:
 
-- `verdict`: `bug`, `no_bug` or `none`. `bug` needs an input, the expected output and the output of the program. The runner checks only that the fields are not empty.
+- `verdict`: `bug`, `no_bug` or `none`. `bug` needs an input, the expected output and the output of the program, each cut at 2,000 characters. The runner checks only that the fields are not empty.
 - `summary`: at most 300 characters.
 - `text`: at most 6,000 characters.
 
@@ -106,10 +106,10 @@ All three select from the same combinations of jobs.
 | Controller | How it decides | What it sees |
 |---|---|---|
 | **RL rule** | The trained network takes its best action | Budgets, files, verdicts. No API call. |
-| **Fixed routine** | Step 1: DeepSeek writes, Qwen and Gemma prepare. Then both workers test. After a reported bug, DeepSeek fixes with full posts, and both test again. Without a reported bug, submit. | The same |
+| **Fixed routine** | Step 1: DeepSeek writes, Qwen and Gemma prepare. Then both workers test. After a reported bug, DeepSeek fixes with full posts, and both test again. After two test steps without a reported bug, submit. | The same |
 | **DeepSeek** | One call for each decision, with a list of the allowed jobs. After two invalid answers, the fixed routine decides this step. | The same, and all posts in full. It pays for this reading. |
 
-The simulation can show that another simple routine is better, for example with one tester or with two test steps. Then the best one becomes the fixed routine, before the pilot.
+The [simulation](results.md#controllers) selected two test steps. It compared 27 routines, with other testers, short or full posts, and one to three test steps.
 
 ## 4. Call limits
 
@@ -167,7 +167,7 @@ A test is always a paid action of a model, and its verdict can be wrong or missi
 
 ### Values
 
-Draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small. The [present simulator](../src/cheap_teams/arena.py) already has the ranges for `w`, `a`, `t`, `κ`, `g` and `s`. These are new or changed:
+Draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small. The [simulator](../src/cheap_teams/arena.py) has all ranges. These are new, compared with the first design:
 
 | Value | First range | Reason |
 |---|---|---|
@@ -181,6 +181,8 @@ Draw random teams from wide ranges. After the pilot, move the centers to the pil
 | `σ_z`: score of the slow program | Same as `s_z` | Partial points for small inputs |
 | Calls used by a job | 50–100% of its limit | Call logs |
 | Minutes: write, prepare, fix, test | 2–15, 1–6, 1–6, 1–6 | Call logs |
+| Money for one call | 0.5–2 times the mean of the first runs: DeepSeek $0.0009, Gemma $0.0015, Qwen $0.0003 | Call logs |
+| Money for one call of GPT | $0.004–0.0125, so one write costs $0.04–0.25 | No GPT run exists yet |
 
 ### PPO
 
@@ -244,7 +246,7 @@ Each agent is one process of [pi](https://github.com/earendil-works/pi), a codin
 | `save` | Stores a file. It does not compile it or test it. A program that does not compile gets 0 points. |
 | `post` | Ends the job. For a model alone, it submits. |
 
-- The [runner](../src/cheap_teams/team.py) owns only the limits, the files, the posts, the controller and the log. It gives no hint about the quality of a program. The present `save` compiles the file, so this check is removed.
+- The [runner](../src/cheap_teams/team.py) owns only the limits, the files, the posts, the controller and the log. It gives no hint about the quality of a program.
 - The rules about testing are the same text on all sides: test the examples, compare with a slow program on small inputs, and try large inputs. The team text adds only the job.
 - There is one more tool, `direct`, only for DeepSeek as the director. It only names jobs or submits.
 - No side gets the skills, files or settings that pi finds on the Mac.
@@ -262,7 +264,7 @@ The models can know these problems, because they are older than the models. This
 ### Rules of one run
 
 - The agents get the problem statement, with its examples and limits. They do not get the subtask results, the official tests, the source or the name of the contest.
-- A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts. If there is none, the score is 0.
+- A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts, as in [End](#end).
 - The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. Output is cut to 4,000 characters.
 - The final program is in C++17.
 - A call that did not reach the provider costs nothing, and pi tries it again. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
@@ -309,7 +311,7 @@ The pilot can change only these points, before the main test:
 - **What each job added:** the official score of the first main program minus the final one, true and false verdicts of each model with and without reading, and jobs without a result.
 - **Fit:** the scores of the saved programs show which were right. First count right programs, verdicts on right and wrong programs, repairs after short and full posts, and jobs without a result. Then estimate `a`, `t`, `φ`, `g` and `κ` with a likelihood over the hidden bug kinds. First test the fit on simulated logs. If it does not find a value again, use its full range.
 - **H11:** fit on 10 problems, predict the mean difference of the other 10, then swap. The prediction must have a smaller error than the mean difference of the first half. Fix the halves and the method before the main test.
-- **Data:** store runs, calls, jobs, posts, decisions, states, program versions and scores in `results/results.sqlite`. Git gets no keys and no copy of the problem statements.
+- **Data:** store runs, calls, events (jobs with their posts, and decisions with their states), program versions and scores in `results/results.sqlite`. Git gets no keys and no copy of the problem statements.
 
 ### What the test cannot show
 

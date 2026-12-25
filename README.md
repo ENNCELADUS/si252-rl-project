@@ -45,7 +45,7 @@ uv run --locked python -m pytest -q -rs
 
 ## Simulation
 
-This trains the RL rule and makes the results and figures again:
+This trains the RL rule and makes the results and figures again. You can also name single parts, for example `worlds figures`:
 
 ```sh
 uv run --locked python scripts/simulate.py
@@ -73,7 +73,7 @@ done
 These commands make **paid** calls, except the last one. The script stops before $100 in total. It keeps the Mac awake, but connect the power and leave the lid open.
 
 ```sh
-uv run --locked --env-file .env python scripts/run_test.py one --side team --problem "COCI-2025-CONTEST_#4-benzinska"
+uv run --locked --env-file .env python scripts/run_test.py one --side rl --problem "COCI-2025-CONTEST_#4-benzinska"
 uv run --locked --env-file .env python scripts/run_test.py pilot
 uv run --locked --env-file .env python scripts/run_test.py blocks
 uv run --locked python scripts/run_test.py score
@@ -81,9 +81,9 @@ uv run --locked python scripts/run_test.py score
 
 ## Layout
 
-- `src/cheap_teams/lead.py`: the math model, the best plan and the formulas
+- `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
-- `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi
+- `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
 - `src/cheap_teams/scorer.py`: the official score of a program
 - `scripts/`: programs that make the results
 - `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.

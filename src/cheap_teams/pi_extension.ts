@@ -40,11 +40,19 @@ export default function (pi: ExtensionAPI) {
 		if (answer.stop) ctx.abort();
 		const limit = spec.model.api === "openai-responses" ? "max_output_tokens" : "max_tokens";
 		const next = { ...payload, ...spec.extra, [limit]: Math.max(answer.max_tokens ?? 0, 16) } as any;
+		// The two APIs have different forms for a tool and for a message.
+		const name = (tool: any) => tool.function?.name ?? tool.name;
+		if (answer.hide) next.tools = next.tools.filter((tool: any) => !answer.hide.includes(name(tool)));
 		if (answer.only) {
-			next.tools = next.tools.filter((tool: any) => tool.function.name === answer.only);
-			next.tool_choice = { type: "function", function: { name: answer.only } };
-			next.reasoning = { effort: "none" }; // a worker can think in circles until its limit
-			next.messages = [...next.messages, { role: "user", content: `Your last turn: use the tool ${answer.only} now.` }];
+			next.tools = next.tools.filter((tool: any) => answer.only.includes(name(tool)));
+			next.tool_choice = "required";
+			if (!answer.think) {
+				const text = `Your last turns: use ${answer.only.join(" and ")} now.`;
+				if (next.messages) {
+					next.messages = [...next.messages, { role: "user", content: text }];
+					next.reasoning = { effort: "none" }; // a model can think in circles until its limit
+				} else next.input = [...next.input, { role: "user", content: [{ type: "input_text", text }] }];
+			}
 		}
 		return next;
 	});

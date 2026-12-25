@@ -1,4 +1,4 @@
-"""Numerical checks of L1-L5 in docs/proofs.md, the planner, the simulator and PPO."""
+"""Numerical checks of L1-L6 in docs/proofs.md, the planner, the simulator and PPO."""
 
 from itertools import product
 
@@ -7,78 +7,89 @@ import pytest
 
 from cheap_teams.arena import (
     ALONE_ROUTINES,
+    BOTH,
     OWN,
-    SUBMIT,
     WORKER_ROUTINES,
-    View,
-    allowed,
     alone,
+    copies,
     draw_sides,
+    objective,
     pick,
     play,
     routine,
 )
 from cheap_teams.lead import (
-    EXPLAIN,
+    ACTIONS,
+    CAPS,
+    FULL,
     GEMMA,
     LEAD,
-    NO_BUG,
+    MODELS,
+    PREPARE,
+    PRICE,
     QWEN,
-    REPORT,
-    TEAM_ACTIONS,
+    READ,
+    REST,
+    SHORT,
+    STOP,
+    TEST,
+    WRITE,
+    View,
     alarm_chances,
+    alarms,
+    allowed,
     best_plan,
     ceiling,
+    first_view,
+    has,
     loop_chance,
     more_odds,
-    price,
+    reading_gain,
+    use,
 )
 from cheap_teams.lead import test_pays as pays
-from cheap_teams.ppo import (
-    INPUTS,
-    Net,
-    advise,
-    features,
-    load_rule,
-    log_chances,
-    save_rule,
-)
+from cheap_teams.ppo import INPUTS, Net, features, load_rule, rule, save_rule
 
-BOTH = (GEMMA, QWEN)
+WORKERS = (GEMMA, QWEN)
 
 
 @pytest.fixture(scope="module")
 def sides():
-    return draw_sides(np.random.default_rng(1), 12, rounds=(5, 5))
+    return draw_sides(np.random.default_rng(1), 12, steps=3)
 
 
-def copies(side, count):
-    return type(side)(*(np.repeat(np.asarray(f)[None], count, axis=0) for f in side))
+def free(side, **changes):
+    """No prices, and every job gives a result. So the objective is the score."""
+    zero = {f: getattr(side, f) * 0 for f in ("cost", "read", "minutes", "calls")}
+    zero |= {f: getattr(side, f) * 0 for f in ("missing", "silent", "fail")}
+    return side._replace(**(zero | {"limit": 1e9} | changes))
 
 
-def average(side, policy, runs=200_000, seed=0, **switches):
-    """Mean score, and four standard errors."""
-    rng = np.random.default_rng(seed)
-    score, *_ = play(copies(side, runs), policy, rng, **switches)
-    return score.mean(), 4 * score.std() / np.sqrt(runs)
+def one_level(side, z=1):
+    """The side with one difficulty, and 0 points for a wrong program."""
+    return side._replace(weights=np.eye(3)[z], partial=np.zeros(3), slow=np.zeros(3))
 
 
-@pytest.mark.parametrize(
-    "tester, name", [((LEAD,), "own test"), (BOTH, "workers test, F")]
-)
-def test_l1_loop_formula_matches_the_simulator(sides, tester, name):
-    form = EXPLAIN if tester == BOTH else REPORT
+def average(side, policy, runs=60_000, seed=0, what="objective", **switches):
+    """Mean of the objective or the score, and four standard errors."""
+    result = play(copies(side, runs), policy, np.random.default_rng(seed), **switches)
+    values = getattr(result, what)
+    return values.mean(), 4 * values.std() / np.sqrt(runs)
+
+
+@pytest.mark.parametrize("testers, level", [(OWN, SHORT), (BOTH, FULL)])
+def test_l1_loop_formula_matches_the_simulator(sides, testers, level):
     for k in range(3):
-        side = pick(sides[0], k)  # 5 rounds are 3 programs
-        again = more_odds(side.skill[LEAD], side.repair[form])
+        side = free(pick(sides[0], k), steps=5)  # 5 steps are 3 programs
+        again = more_odds(side.skill, side.repair[1 if level == SHORT else 2])
         right = np.array(
             [
-                loop_chance(a, b, side.kinds, side.find, side.false, tester, 3)
-                for a, b in zip(side.skill[LEAD], again, strict=True)
+                loop_chance(a, b, side.kinds, side.find, side.false, testers, 3)
+                for a, b in zip(side.skill, again, strict=True)
             ]
         )
         expected = side.weights @ (right + (1 - right) * side.partial)
-        mean, error = average(side, (ALONE_ROUTINES | WORKER_ROUTINES)[name])
+        mean, error = average(side, routine(testers, level))
         assert abs(mean - expected) < error
 
 
@@ -86,8 +97,8 @@ def test_l1_closed_form():
     kinds, find, false = np.array([0.5, 0.3, 0.2]), [0.4, 0.6, 0.3], [0.1, 0.2, 0.05]
     alarm = alarm_chances(find, false)
     first, a, programs = 0.3, 0.45, 6
-    u = np.prod(1 - alarm[list(BOTH), 0])
-    v = kinds @ np.prod(1 - alarm[list(BOTH), 1:], axis=0)
+    u = np.prod(1 - alarm[list(WORKERS), 0])
+    v = kinds @ np.prod(1 - alarm[list(WORKERS), 1:], axis=0)
 
     def d(chance):
         return 1 - chance * u - (1 - chance) * v
@@ -95,64 +106,55 @@ def test_l1_closed_form():
     total = (1 - d(a) ** (programs - 2)) / (1 - d(a))
     formula = first * u + d(first) * (a * u * total + d(a) ** (programs - 2) * a)
     assert formula == pytest.approx(
-        loop_chance(first, a, kinds, find, false, BOTH, programs)
+        loop_chance(first, a, kinds, find, false, WORKERS, programs)
     )
 
 
-def one_level(side, z=1):
-    """The side with one difficulty, and 0 points for a wrong program."""
-    return side._replace(weights=np.eye(3)[z], partial=np.zeros(3))
-
-
 def test_l2_no_plan_is_above_the_ceiling(sides):
-    for k in range(4):
-        for side in (one_level(pick(sides[0], k)), one_level(pick(sides[1], k))):
-            models = side if side.kinds[1] > 0 else alone(side)  # GPT has no kind B
-            # One model alone cannot ask for an explanation.
-            factors = models.repair[: EXPLAIN if len(models.find) == 1 else None]
-            best = more_odds(models.skill[:, 1].max(), factors.max())
-            assert best_plan(models) <= ceiling(best, side.kinds[2]) + 1e-9
+    for k in range(3):
+        team = one_level(free(pick(sides[0], k)))
+        for side in (team, alone(team)):
+            best = more_odds(side.skill[1], side.repair.max())
+            assert best_plan(side) <= ceiling(best, side.kinds[2]) + 1e-9
 
 
 def test_l2_long_tests_come_near_the_ceiling(sides):
-    side = one_level(pick(sides[0], 0))._replace(
+    side = one_level(free(pick(sides[0], 0)))._replace(
         kinds=np.array([0.3, 0.4, 0.3]),
         find=np.array([0.7, 0.8, 0.8]),
         false=np.array([0.1, 0.0, 0.0]),
         repair=np.array([1.0, 1.5, 2.0]),
-        rounds=400,
-        money=1e9,
+        steps=400,
     )
-    limit = ceiling(more_odds(side.skill[LEAD, 1], 2.0), 0.3)
+    limit = ceiling(more_odds(side.skill[1], 2.0), 0.3)
+    write, test = ACTIONS.index((WRITE, REST, REST)), ACTIONS.index((REST, TEST, TEST))
+    fix = ACTIONS.index((FULL, REST, REST))
 
     def policy(view):
         # Submit after 5 quiet tests, but only a program that followed a repair.
         quiet = view.no_bug[:, GEMMA] >= 5
-        new = ~view.has_program | (view.last != NO_BUG) | (quiet & (view.past_bugs < 1))
-        test = TEAM_ACTIONS.index(("test", BOTH, EXPLAIN))
-        choice = np.where(new, 0, np.where(quiet, SUBMIT, test))
-        return np.where(allowed(view)[np.arange(len(new)), choice], choice, SUBMIT)
+        again = ~view.has_program | (quiet & (view.past_bugs < 1))
+        choice = np.where(quiet, STOP, test)
+        choice = np.where(view.bug.any(axis=1), fix, np.where(again, write, choice))
+        return np.where(allowed(view)[np.arange(len(choice)), choice], choice, STOP)
 
-    # Programs before the first repair can be more than one, but all later programs
-    # follow a reported bug, because a quiet one is submitted.
     mean, error = average(side, policy, runs=50_000)
     assert abs(mean - limit) < error + 1e-3
 
 
 def test_l2_comparison_needs_a_visible_bug(sides):
     # GPT finds none of its bugs and has no false alarms, so it never gets a repair.
-    gpt = one_level(alone(pick(sides[1], 0)))._replace(
-        skill=np.full((1, 3), 0.3),
-        false=np.zeros(1),
+    gpt = one_level(alone(free(pick(sides[1], 0))))._replace(
+        skill=np.full(3, 0.3),
+        false=np.zeros(3),
         kinds=np.array([0, 0, 1.0]),
         repair=np.array([1, 3.0, 3.0]),
-        money=1e9,
     )
-    team = gpt._replace(skill=np.full((1, 3), 0.4), kinds=np.array([0.1, 0, 0.9]))
+    team = gpt._replace(skill=np.full(3, 0.4), kinds=np.array([0.1, 0, 0.9]))
     team = team._replace(repair=np.ones(3))
     assert ceiling(more_odds(0.3, 3), 1.0) > ceiling(0.4, 0.9)
     assert best_plan(gpt) == pytest.approx(0.3)
-    assert best_plan(team) >= 0.4
+    assert best_plan(team) >= 0.4 - 1e-9
 
 
 def test_l3_condition_matches_the_two_choices():
@@ -174,7 +176,7 @@ def test_l3_condition_matches_the_two_choices():
             new = again[z] + (1 - again[z]) * partial[z]
             submit += p * old
             test += p * (new if g or q else old)
-        any_bug = 1 - np.prod(1 - alarm[list(BOTH)], axis=0)
+        any_bug = 1 - np.prod(1 - alarm[list(WORKERS)], axis=0)
         wrong = kinds @ any_bug[1:]
         answer = pays(weights, right, any_bug[0], wrong, again, partial)
         assert answer == (test > submit)
@@ -193,250 +195,269 @@ def test_l4_more_testers():
     assert np.all(np.diff([loop(n, 0.0) for n in range(1, 9)]) > 0)
 
 
-def test_l5_format_condition(sides):
-    # The planner has one repair left and pays nothing else, so F wins exactly when
-    # its repair is better, and money decides if the repair is equal.
-    base = pick(sides[0], 0)._replace(rounds=3, find=np.array([0.2, 0.7, 0.1]))
-    for factor in (0.8, 1.25):
-        side = base._replace(repair=np.array([1, 2, 2 * factor]))
-        only = side._replace(repair=np.array([1, 2, 1e-9]))
-        assert (best_plan(side) > best_plan(only) + 1e-6) == (factor > 1)
-    # A little less money than the explanation needs: F is not possible.
-    side = base._replace(repair=np.array([1, 2, 4.0]), read=np.array([0, 0, 0.1]))
-    test = ("test", (GEMMA,), EXPLAIN)
-    need = side.cost[LEAD] * 2 + sum(price(side, test))
-    enough = best_plan(side._replace(money=need))
-    short = best_plan(side._replace(money=need - 0.01))
-    assert enough > short + 1e-6
+def test_l4_a_slow_program_of_a_worker_opens_kind_b_for_the_lead(sides):
+    side = pick(sides[0], 0)
+    for slow in (False, True):
+        table = alarms(side, slow, False)[LEAD, 0]
+        assert (table[2] > side.false[LEAD]) == slow
+        assert table[3] == side.false[LEAD]
 
 
-def test_l5_price_limit(sides):
-    # Write, test once with one worker, and write again after a reported bug. With the
-    # price `limit` of money, L5 says that R and F are equal.
-    side = pick(sides[0], 0)._replace(
-        rounds=3, repair=np.array([1, 1, 4.0]), read=np.array([0, 0.001, 0.05])
-    )
-    alarm = alarm_chances(side.find, side.false)[GEMMA]
-    a = side.skill[LEAD]
+def test_l5_price_of_full_posts(sides):
+    # Write, one test by one worker, and one fix after a reported bug. If full posts
+    # cost `gain` more, L5 says that short and full posts are equal.
+    side = free(pick(sides[0], 0), steps=3, repair=np.array([1, 1, 4.0]))
+    a, alarm = side.skill, alarms(side, False, False)[GEMMA, 0]
     bug = side.weights * (a * alarm[0] + (1 - a) * (side.kinds @ alarm[1:]))
     gain = (bug * (more_odds(a, 4) - a) * (1 - side.partial)).sum() / bug.sum()
-    limit = gain / (side.read[EXPLAIN] - side.read[REPORT])
-
-    def value(form, money_price):
-        many, rng = copies(side, 200_000), np.random.default_rng(form)
-        score, spent, _ = play(many, routine(("test", (GEMMA,), form)), rng)
-        result = score - money_price * spent
-        return result.mean(), result.var() / len(result)
-
     for share in (0.5, 1, 2):
-        (f, noise_f), (r, noise_r) = (
-            value(form, share * limit) for form in (EXPLAIN, REPORT)
-        )
+        read = np.zeros((3, 3))
+        read[LEAD, 2] = share * gain * 0.5 / PRICE  # this money costs `share * gain`
+        dear = side._replace(read=read, money=1e9)
+        full, noise_f = average(dear, routine({GEMMA: TEST}, FULL), seed=1)
+        short, noise_s = average(dear, routine({GEMMA: TEST}, SHORT), seed=2)
         expected = bug.sum() * gain * (1 - share)
-        error = 4 * np.sqrt(noise_f + noise_r)
-        assert abs(f - r - expected) < error
+        error = np.hypot(noise_f, noise_s)
+        assert abs(full - short - expected) < error
         assert share == 1 or abs(expected) > error
 
 
-def search(side, state, last, money, rounds):
-    """The best value, from all hidden paths, without beliefs or rounding.
+def test_l6_when_a_tester_should_read():
+    rng = np.random.default_rng(6)
+    seen = set()
+    for case in range(300):
+        side = pick(draw_sides(rng, 1)[0], 0)
+        plain, reads = alarms(side, False, False)[QWEN]
+        belief = side.weights[:, None] * np.column_stack(
+            [side.skill, (1 - side.skill)[:, None] * side.kinds]
+        )
+        if case % 2:  # earlier tests of the same program by the lead and by Gemma
+            before = alarms(side, False, False)[[LEAD, GEMMA], 0]
+            belief = belief * (1 - before[0]) * np.where(case % 4 == 1, *before[[1, 1]])
+            belief /= belief.sum()
+        again, fix_price, read_price = rng.random(3), 0.02, rng.uniform(0, 0.01)
+        score = np.column_stack([np.ones(3), *[side.partial] * 3])
+        new = (again + (1 - again) * side.partial - fix_price)[:, None]
+
+        def value(chance):
+            return (belief * (chance * new + (1 - chance) * score)).sum()
+
+        wrong = belief[:, 1:].sum(axis=1)
+        shares = belief[:, 1:].sum(axis=0) / wrong.sum()
+        # The shares are the same for each difficulty.
+        assert np.allclose(belief[:, 1:], wrong[:, None] * shares)
+        gain = reading_gain(shares[:2], plain[1], reads[1], side.copy, plain[0])
+        gain *= wrong @ (again * (1 - side.partial) - fix_price)
+        assert value(reads) - value(plain) == pytest.approx(gain, abs=1e-12)
+        seen.add(gain > read_price)
+        if gain < 0:
+            seen.add("worse even if it is free")
+    assert seen == {True, False, "worse even if it is free"}
+
+
+def search(side, state, seen, budget, actions):
+    """The best value, from all hidden paths, without the shortcuts of the planner.
 
     `state` maps (z, x) to the chance of this state and of what happened before. `x` is
-    None if there is no program.
+    None if there is no program. `seen` has the files and the verdicts.
     """
-    written = all(x is not None for _, x in state)
+    slow, inputs, posts = seen  # posts: (model, bug or None)
+    program = all(x is not None for _, x in state)
     best = 0.0
-    if written:
-        points = [1.0 if x == 0 else side.partial[z] for z, x in state]
-        best = sum(p * s for p, s in zip(state.values(), points, strict=True))
-    if rounds == 0:
+    for (z, x), p in state.items():
+        wrong = side.partial[z] if program else side.slow[z] * slow
+        best += p * (1.0 if x == 0 else wrong)
+    money, minutes, calls, steps = budget
+    if not steps:
         return best
-    alarm = alarm_chances(side.find, side.false)
-    for action in side.actions[:-1]:
-        always, extra = price(side, action)
-        if always + extra > money:
+    kind_of = {WRITE: 0, SHORT: 1, FULL: 1, PREPARE: 2, TEST: 3, READ: 3}
+    for jobs in actions:
+        if jobs == ACTIONS[STOP]:
             continue
-        if action[0] == "write":
-            new = {}
-            for (z, _), p in state.items():
-                a = more_odds(side.skill[action[1], z], side.repair[last])
-                for x, share in enumerate([a, *((1 - a) * side.kinds)]):
-                    new[z, x] = new.get((z, x), 0.0) + p * share
-            left = money - always
-            best = max(best, search(side, new, NO_BUG, left, rounds - 1))
-        elif written:
-            total = 0.0
-            for bugs in product((0, 1), repeat=len(action[1])):
-                new = {
-                    (z, x): p
-                    * np.prod(
-                        [
-                            alarm[i, x] if bug else 1 - alarm[i, x]
-                            for i, bug in zip(action[1], bugs, strict=True)
-                        ]
-                    )
-                    for (z, x), p in state.items()
-                }
-                form = action[2] if any(bugs) else last
-                left = money - always - extra * any(bugs)
-                total += search(side, new, form, left, rounds - 1)
-            best = max(best, total)
+        work = [(m, kind_of[job]) for m, job in enumerate(jobs) if job != REST]
+        caps = sum(CAPS[k] for _, k in work)
+        from_workers = [bug for m, bug in posts if m != LEAD]
+        paid = sum(side.cost[m, k] for m, k in work)
+        paid += sum(
+            side.read[m, 2] * (1 + len(posts)) for m in WORKERS if jobs[m] == READ
+        )
+        if jobs[LEAD] in (SHORT, FULL):
+            level = 1 if jobs[LEAD] == SHORT else 2
+            paid += side.read[LEAD, level] * len(from_workers)
+        time = max(side.minutes[m, k] for m, k in work)
+        used = sum(side.calls[m, k] for m, k in work)
+        testers = [m for m in MODELS if jobs[m] in (TEST, READ)]
+        if (
+            paid > money
+            or time > minutes
+            or (caps if side.team else used) > calls
+            or (testers or jobs[LEAD] in (SHORT, FULL))
+            and not program
+            or jobs[LEAD] == SHORT
+            and True not in [bug for _, bug in posts]
+            or jobs[LEAD] == FULL
+            and True not in from_workers
+            or jobs[QWEN] == PREPARE
+            and slow
+            or jobs[GEMMA] == PREPARE
+            and inputs
+            or not side.team
+            and any(job != REST for job in jobs[1:])
+        ):
+            continue
+        rest = (money - paid, minutes - time, calls - used, steps - 1)
+        total = -PRICE * (paid / 0.5 + time / 60) * sum(state.values())
+        alarm = alarms(side, slow, inputs)
+        makes = [(1, side.fail[0])] if jobs[QWEN] == PREPARE else []
+        makes += [(2, side.fail[1])] if jobs[GEMMA] == PREPARE else []
+        for done in product((0, 1), repeat=len(makes)):
+            kit, made = 1.0, [slow, inputs]
+            for (which, fail), ok in zip(makes, done, strict=True):
+                kit *= 1 - fail if ok else fail
+                made[which - 1] = made[which - 1] or bool(ok)
+            if jobs[LEAD] in (WRITE, SHORT, FULL):
+                factor = side.repair[(WRITE, SHORT, FULL).index(jobs[LEAD])]
+                nothing, new = {}, {}
+                for (z, x), p in state.items():
+                    nothing[z, x] = p * kit * side.missing[z]
+                    a = more_odds(side.skill[z], factor)
+                    for y, share in enumerate([a, *((1 - a) * side.kinds)]):
+                        chance = p * kit * (1 - side.missing[z]) * share
+                        new[z, y] = new.get((z, y), 0.0) + chance
+                total += search(side, nothing, (*made, posts), rest, actions)
+                total += search(side, new, (*made, ()), rest, actions)
+                continue
+            for verdicts in product((True, False, None), repeat=len(testers)):
+                new = {}
+                for (z, x), p in state.items():
+                    p *= kit
+                    for m, bug in zip(testers, verdicts, strict=True):
+                        q = alarm[m, int(jobs[m] == READ), x]
+                        speak = 1 - side.silent[m]
+                        p *= (
+                            side.silent[m]
+                            if bug is None
+                            else speak * (q if bug else 1 - q)
+                        )
+                    new[z, x] = p
+                now = posts + tuple(zip(testers, verdicts, strict=True))
+                total += search(side, new, (*made, now), rest, actions)
+        best = max(best, total)
     return best
 
 
 def test_planner_agrees_with_direct_search(sides):
-    for k, money in ((0, 0.5), (1, 0.5), (2, 0.008)):
-        side = pick(sides[0], k)._replace(rounds=3, money=money)
-        for models in (side, alone(side)):
-            start = {(z, None): p for z, p in enumerate(models.weights)}
-            direct = search(models, start, NO_BUG, money, 3)
-            assert best_plan(models) == pytest.approx(direct, abs=1e-9)
+    rng = np.random.default_rng(0)
+    base = [(WRITE, REST, REST), (WRITE, PREPARE, PREPARE), (FULL, REST, REST)]
+    for k in range(6):
+        side = pick(sides[k == 4], k)
+        if k == 3:
+            side = side._replace(money=side.cost[LEAD, 0] * 2, time=20.0)
+        if k == 5:
+            side = alone(side)
+        extra = [ACTIONS[i] for i in rng.choice(STOP, 6, replace=False)]
+        some = {*base, (SHORT, REST, REST), (TEST, REST, REST), *extra, ACTIONS[STOP]}
+        for steps, actions in ((2, ACTIONS), (3, tuple(some))):
+            start = {(z, None): p for z, p in enumerate(side.weights)}
+            budget = (side.money, side.time, side.limit, steps)
+            direct = search(side, start, (False, False, ()), budget, actions)
+            plan = best_plan(side._replace(steps=steps), actions)
+            assert plan == pytest.approx(direct, abs=1e-9)
 
 
 def test_planner_is_never_below_simple_policies(sides):
-    for k in range(4):
-        team, own = pick(sides[0], k), alone(pick(sides[1], k))
-        best, lead = best_plan(team), best_plan(alone(team))
-        assert best >= lead - 1e-9
+    for k in range(3):
+        team, gpt = pick(sides[0], k), pick(sides[1], k)
+        best = best_plan(team)
+        assert best >= best_plan(alone(team)) - 1e-9
         for policy in (ALONE_ROUTINES | WORKER_ROUTINES).values():
-            mean, error = average(team, policy, runs=50_000)
+            mean, error = average(team, policy, runs=20_000)
             assert best >= mean - error
         for policy in ALONE_ROUTINES.values():
-            mean, error = average(pick(sides[1], k), policy, runs=50_000)
-            assert best_plan(own) >= mean - error
+            mean, error = average(gpt, policy, runs=20_000)
+            assert best_plan(gpt) >= mean - error
 
 
-def test_planner_is_not_below_a_routine_for_team_333():
-    # With beliefs rounded to 2 decimals, this plan was 0.43 points too low.
-    teams, _ = draw_sides(np.random.default_rng(254), 400, rounds=(3, 6))
-    lead = alone(pick(teams, 333))
-    a, again = lead.skill[LEAD], more_odds(lead.skill[LEAD], lead.repair[REPORT])
-    # 3 rounds: write, test, and write again after a reported bug.
-    right = np.array(
-        [
-            loop_chance(p, q, lead.kinds, lead.find, lead.false, (LEAD,), 2)
-            for p, q in zip(a, again, strict=True)
-        ]
-    )
-    exact = lead.weights @ (right + (1 - right) * lead.partial)
-    assert exact == pytest.approx(0.405623, abs=1e-6)
-    assert best_plan(lead) == pytest.approx(exact)
+def play_random(sides, seed=0):
+    """Random allowed actions. Returns the result, and (runs, view, choice) of steps."""
+    rng, steps = np.random.default_rng(seed), []
+
+    def policy(view):
+        mask = allowed(view)
+        return np.where(mask, rng.random(mask.shape), -1).argmax(axis=1)
+
+    return play(sides, policy, rng, steps=steps), steps
 
 
-def test_planner_can_leave_out_actions(sides):
+def test_the_rules_of_the_runner():
+    assert len(ACTIONS) == 44
+    many, foes = draw_sides(np.random.default_rng(5), 3000)
+    result, steps = play_random(many)
+    assert (result.money <= 0.5 + 1e-9).all() and (result.minutes <= 60 + 1e-9).all()
+    tests = has(TEST) | has(READ)
+    writes = has(WRITE) | has(SHORT) | has(FULL)
+    assert not (tests & writes).any()
+    for _, view, choice in steps:
+        mask, (*_, calls) = allowed(view), use(view)
+        assert mask[np.arange(len(choice)), choice].all()
+        assert not mask[~view.has_program][:, tests].any()
+        assert not mask[~view.bug.any(axis=1)][:, has(SHORT) | has(FULL)].any()
+        assert not mask[~view.bug[:, 1:].any(axis=1)][:, has(FULL)].any()
+        assert not mask[view.slow][:, has(PREPARE, QWEN)].any()
+        assert not mask[view.inputs][:, has(PREPARE, GEMMA)].any()
+        # The call limits of the jobs must fit, not only the calls that they use.
+        both = ACTIONS.index((REST, TEST, TEST))
+        assert not mask[view.calls_left < 16, both].any()
+        assert (calls[mask] <= 80).all()
+    # One model alone never gets a worker.
+    _, steps = play_random(foes)
+    workers = ~(has(REST, GEMMA) & has(REST, QWEN))
+    workers[STOP] = False
+    assert not any(workers[choice].any() for *_, choice in steps)
+
+
+def test_one_full_loop_fits_in_the_calls():
+    view = first_view(copies(pick(draw_sides(np.random.default_rng(0), 1)[0], 0), 1))
+    jobs = [(WRITE, PREPARE, PREPARE), (REST, TEST, TEST), (FULL, REST, REST)]
+    calls = [sum(CAPS[0 if j == WRITE else 2 if j == PREPARE else 1]
+                 for j in a if j != REST) for a in jobs]  # fmt: skip
+    assert sum(calls) + calls[1] == view.calls_left[0] == 80
+
+
+def test_prices_and_posts(sides):
+    # The lead pays for posts of workers only. A worker also reads the first post.
     side = pick(sides[0], 0)
-    own = [a for a in TEAM_ACTIONS if a[0] == "submit" or a[1] in (LEAD, (LEAD,))]
-    assert best_plan(side, own) == pytest.approx(best_plan(alone(side)))
-
-
-def test_routine_uses_an_exact_budget(sides):
-    # 0.3 - 0.1 - 0.1 is a little less than 0.1 for a computer.
-    side = pick(sides[0], 0)._replace(cost=np.full(3, 0.1), money=0.3, rounds=3)
-    many = copies(side, 1000)
-    *_, rounds = play(many, ALONE_ROUTINES["own test"], np.random.default_rng(0))
-    assert set(rounds) == {2, 3}
-
-
-def test_money_limits(sides):
-    side = pick(sides[0], 0)
-    cheapest = side.cost.min()
-    assert best_plan(side._replace(money=cheapest * 0.99)) == 0.0
-    # Money for one program of the cheapest model only.
-    one = side._replace(money=cheapest * 1.01)
-    a = side.skill[side.cost.argmin()]
-    expected = side.weights @ (a + (1 - a) * side.partial)
-    assert best_plan(one) == pytest.approx(expected)
-    _, spent, _ = play(
-        copies(side._replace(money=0.012, rounds=20), 5000),
-        WORKER_ROUTINES["workers test to the end, F"],
-        np.random.default_rng(0),
-    )
-    assert spent.max() <= 0.012 + 1e-9
+    view = first_view(copies(side, 1))
+    view.has_program[:] = True
+    view.bug[0] = [1, 1, 0]
+    view.none[0] = [0, 0, 1]
+    money, minutes, _ = use(view)
+    fix = ACTIONS.index((FULL, PREPARE, REST))
+    expected = side.cost[LEAD, 1] + 2 * side.read[LEAD, 2] + side.cost[GEMMA, 2]
+    assert money[0, fix] == pytest.approx(expected)
+    assert minutes[0, fix] == max(side.minutes[LEAD, 1], side.minutes[GEMMA, 2])
+    read = ACTIONS.index((REST, REST, READ))
+    expected = side.cost[QWEN, 3] + 4 * side.read[QWEN, 2]
+    assert money[0, read] == pytest.approx(expected)
+    assert objective(1, 0.5, 60) == pytest.approx(0.9)
 
 
 def test_repeated_verdicts_and_kept_programs(sides):
     # A repeated verdict makes the second test useless.
-    side = pick(sides[0], 0)._replace(rounds=20)
-    test = ("test", (GEMMA,), REPORT)
-    once, _ = average(side, routine(test), repeat=True)
-    twice, error = average(side, routine(test, clean=2), repeat=True, seed=1)
+    side = free(pick(sides[0], 0), steps=20)
+    once, _ = average(side, routine({GEMMA: TEST}), repeat=1.0)
+    twice, error = average(side, routine({GEMMA: TEST}, clean=2), repeat=1.0, seed=1)
     assert abs(once - twice) < 2 * error
-    # Only false alarms, and a right program always survives a rewrite.
+    # Only false alarms, and a right program always survives a fix.
     sure = one_level(side)._replace(
-        skill=np.full((3, 3), 0.5), find=np.ones(3), false=np.full(3, 0.5)
+        skill=np.full(3, 0.5), find=np.ones(3), false=np.full(3, 0.5), steps=3
     )
-    sure = sure._replace(kinds=np.array([1.0, 0, 0]), repair=np.ones(3), rounds=3)
-    lost, _ = average(sure, routine(test), keep=0.0)
-    kept, error = average(sure, routine(test), keep=1.0)
+    sure = sure._replace(kinds=np.array([1.0, 0, 0]), repair=np.ones(3))
+    lost, _ = average(sure, routine({GEMMA: TEST}), keep=0.0)
+    kept, error = average(sure, routine({GEMMA: TEST}), keep=1.0)
     # Right at first (1/2) and quiet or kept, or wrong, found, and right after it.
     assert abs(kept - 0.75) < error
     assert abs(lost - 0.625) < error
-
-
-def test_tests_to_the_end_keep_money_and_a_round_for_the_repair(sides):
-    many, _ = draw_sides(np.random.default_rng(5), 2000, least_money=0.01)
-    steps = []
-    policy = ALONE_ROUTINES["own test to the end"]
-    play(many, policy, np.random.default_rng(0), steps=steps)
-    ends = [(view, choice == len(TEAM_ACTIONS) - 1) for _, view, choice in steps]
-    for view, end in ends:
-        # Nobody has to submit a program with a reported bug.
-        assert not (end & (view.last != NO_BUG)).any()
-        early = end & (view.rounds_left > 1) & view.has_program
-        assert (view.money_left < 2 * view.cost[:, LEAD])[early].all()
-
-
-def test_worlds_change_only_what_they_say(sides):
-    side = one_level(pick(sides[0], 0))._replace(
-        skill=np.full((3, 3), 0.5),
-        find=np.ones(3),
-        false=np.zeros(3),
-        kinds=np.array([0.5, 0, 0.5]),
-        repair=np.array([1.0, 3, 3]),
-        partial=np.full(3, 0.4),
-        rounds=3,
-    )
-    worker = routine(("test", (GEMMA,), REPORT))
-    # The mean score of a wrong program stays 0.4, but the kind that nobody finds gets
-    # 0.4 + 0.4 / 2. The first program is right (1/2) or blind (1/4), or else the second
-    # one is right with chance 3/4.
-    once, error = average(side, routine(), subtle=1)
-    assert abs(once - 0.7) < error
-    for sign in (1, -1):
-        mean, error = average(side, worker, subtle=sign)
-        blind = 0.4 + sign * 0.2
-        assert abs(mean - (0.5 + blind / 4 + (0.75 + 0.25 * 0.4) / 4)) < error
-    # Workers never find a bug that only the lead can find, and the lead always does.
-    mean, error = average(side, worker, lead_only=1.0)
-    assert abs(mean - 0.7) < error
-    mean, error = average(side, routine(OWN), lead_only=1.0)
-    assert abs(mean - (0.5 + 0.4 / 4 + (0.75 + 0.25 * 0.4) / 4)) < error
-    # All programs are blind or right, so all reports are false and give no repair.
-    noisy = side._replace(kinds=np.array([0, 0, 1.0]), false=np.full(3, 0.5))
-    mean, error = average(noisy, worker, only_true=True)
-    assert abs(mean - 0.7) < error
-    mean, _ = average(noisy, worker)
-    assert mean > 0.7 + 2 * error
-    # A true report still gives the repair.
-    mean, error = average(side, worker, only_true=True)
-    assert abs(mean - (0.5 + 0.4 / 4 + (0.75 + 0.25 * 0.4) / 4)) < error
-
-
-def test_a_verdict_repeats_with_its_chance(sides):
-    many = copies(pick(sides[0], 0)._replace(rounds=4), 100_000)
-    many = many._replace(find=many.find * 0 + 0.5, false=many.false * 0 + 0.5)
-    test = TEAM_ACTIONS.index(("test", (GEMMA,), REPORT))
-    submit = len(TEAM_ACTIONS) - 1
-
-    def policy(view):
-        tests = view.no_bug[:, GEMMA] + view.bug[:, GEMMA]
-        return np.where(view.has_program, np.where(tests < 2, test, submit), 0)
-
-    for repeat in (0.0, 0.4, 1.0):
-        steps = []
-        play(many, policy, np.random.default_rng(0), steps=steps, repeat=repeat)
-        same = (steps[-1][1].bug[:, GEMMA] != 1).mean()  # none or two reported bugs
-        assert abs(same - (repeat + (1 - repeat) / 2)) < 0.01
 
 
 def test_network_gradient():
@@ -457,41 +478,33 @@ def test_network_gradient():
         assert (high - low) / 2e-6 == pytest.approx(grad.flat[1], abs=1e-6)
 
 
-def test_advise_is_the_trained_rule_and_allowed(sides, tmp_path):
-    net = Net(len(TEAM_ACTIONS), np.random.default_rng(4))
+def test_the_rule_is_saved_and_takes_allowed_actions(tmp_path):
+    net = Net(len(ACTIONS), np.random.default_rng(4))
     net.params[-2] *= 100  # strong and different preferences
     save_rule(net, tmp_path / "rule.npz")
-    loaded = load_rule(tmp_path / "rule.npz")
-    steps = []
-    many, _ = draw_sides(np.random.default_rng(2), 300, least_money=0.02)
-    rng = np.random.default_rng(3)
-
-    def explore(view):
-        return np.where(allowed(view), rng.random((len(view.money), 11)), -1).argmax(1)
-
-    play(many, explore, rng, steps=steps)
+    loaded = rule(load_rule(tmp_path / "rule.npz"))
+    many, _ = draw_sides(np.random.default_rng(2), 300)
+    _, steps = play_random(many)
     for _, view, _ in steps[:6]:
+        choice = loaded(view)
+        assert allowed(view)[np.arange(len(choice)), choice].all()
+        assert (choice == rule(net)(view)).all()
+        # One run alone gives the same choice as in a batch.
+        assert loaded(View(*(f[:1] for f in view)))[0] == choice[0]
+        x = features(view)
+        assert x.shape[1] == INPUTS and np.isfinite(x).all() and abs(x).max() < 8
+
+
+def test_a_limited_rule_leaves_choices_out():
+    net = Net(len(ACTIONS), np.random.default_rng(0))
+    many, _ = draw_sides(np.random.default_rng(3), 3000)
+    steps = []
+    gone = has(READ) | has(PREPARE)
+    policy = rule(net, lambda view, mask: mask & ~gone)
+    result = play(many, policy, np.random.default_rng(0), steps=steps)
+    for _, view, choice in steps:
         mask = allowed(view)
-        best = log_chances(net, features(view), mask).argmax(axis=1)
-        for run in range(5):
-            action = advise(loaded, **View(*(f[run] for f in view))._asdict())
-            assert action == TEAM_ACTIONS[best[run]]
-            assert mask[run, TEAM_ACTIONS.index(action)]
-
-
-def test_planner_with_impossible_verdicts_and_exact_money(sides):
-    side = one_level(pick(sides[0], 0))._replace(
-        skill=np.full((3, 3), 0.5),
-        kinds=np.array([1.0, 0, 0]),
-        find=np.ones(3),
-        false=np.zeros(3),
-        repair=np.array([1, 1, 3]),
-        cost=np.full(3, 0.1),
-        read=np.array([0, 0, 0.05]),
-        money=0.5,
-        rounds=3,
-    )
-    actions = [("write", LEAD), ("test", BOTH, EXPLAIN), ("submit",)]
-    # Both workers always agree. A repair succeeds with probability 3/4.
-    assert best_plan(side, actions) == pytest.approx(0.875, abs=1e-9)
-    assert best_plan(side._replace(money=0.49), actions) == 0.5
+        assert mask[np.arange(len(choice)), choice].all()
+        # Only a run without another choice takes them.
+        assert not (mask & ~gone)[gone[choice]].any()
+    assert (result.money <= 0.5 + 1e-9).all()

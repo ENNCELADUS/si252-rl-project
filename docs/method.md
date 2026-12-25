@@ -1,6 +1,6 @@
 # Method
 
-How we describe one run in math, and what follows from it. The [design](lead-team-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) still has the first version of the model: one job in each round, and no preparation, reading by testers or missing verdicts. Work item 1 of the [roadmap](roadmap.md#work-items) changes it.
+How we describe one run in math, and what follows from it. The [design](lead-team-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
 
 One run is a partially observable Markov decision process (POMDP) with limits on money, minutes and calls. A **controller** selects the jobs of a lead and two workers, and decides when to submit. Nobody sees the official score. No signal is free: each test is a paid job of a model, and its verdict can be wrong or missing.
 
@@ -34,7 +34,7 @@ In each step, the controller submits, or gives each model one job. The jobs of o
 | Job | Effect |
 |---|---|
 | **Write** (lead) | The new program is right with chance `a(z)`. If not, its bug kind is drawn again. |
-| **Fix** (lead), after a reported bug, with short posts (**R**) or full posts (**F**) | The same, but the odds of `a(z)` are multiplied by `g_R` or `g_F`. If explanations mislead, `g_F < g_R`. |
+| **Fix** (lead), after a reported bug, with short posts (**R**) or full posts (**F**) | The same, but the odds of `a(z)` are multiplied by `g_R` or `g_F`. If explanations mislead, `g_F < g_R`. Full posts need a bug that a worker reported, because the lead knows its own posts. |
 | **Prepare** (worker) | One worker makes `S`, the other one makes `G`, from the statement only. The job can fail, and the controller sees this. |
 | **Test** (any model `i`) | A verdict on the main program, without the posts of others |
 | **Test and read** (worker `i`) | A verdict, after it reads the full posts about the program |
@@ -50,7 +50,7 @@ If a write or a fix gives no program (chance `n_z`), the old one stays. Nobody t
 
 - A job of model `i` costs money `c`, and uses calls and minutes. Each post that a model reads costs `h_R` (short) or `h_F` (full) more. This is the communication cost of the [brief](project-brief.md). The network that makes the decisions costs nothing.
 - One step takes the minutes of its slowest job. So parallel jobs save time, and not money.
-- A job is allowed only if the budgets pay for its highest use.
+- A combination of jobs is allowed only if its call limits fit in the calls that are left, and if the money and the minutes pay for its expected use. The runner also stops a call that could pass the money limit.
 - **Score.** 1 if the submitted program is right, and `s_z < 1` if it is wrong. Without a main program, the slow program `S` gives `σ_z < 1`, and nothing gives 0.
 - **Objective.** The score, minus `0.05·money/$0.50`, minus `0.05·minutes/60`. So the full budget costs 10 points in total. The best plan and the RL rule use the same objective. We always report score, money and minutes separately.
 
@@ -69,7 +69,7 @@ where `u` goes over the allowed combinations of jobs. `best_plan` solves this eq
 
 ## Results
 
-Each result has a [proof](proofs.md). L1 to L5 have a numerical check in the [tests](../tests/test_lead.py). The check of L6 comes with the new code. L1 and L3 to L6 assume that each job gives its result (`n_z = ν = 0`).
+Each result has a [proof](proofs.md). Each one also has a numerical check in the [tests](../tests/test_lead.py). L1 and L3 to L6 assume that each job gives its result (`n_z = ν = 0`).
 
 **Notation.** For a set of testers `S`, let `q_i(x)` be the chance that `i` reports a bug: `t_i` if `i` can find it, else `φ_i`. Let `u = ∏_{i∈S}(1 − φ_i)` be the chance that a right program gets no reported bug. Let `v = Σ_k κ_k ∏_{i∈S}(1 − q_i(k))` be the same chance for a wrong program. The blind share `β` is the share of wrong programs that no tester in use can find: `κ_C` if workers test or if the lead tests with `S`, and else `κ_B + κ_C`.
 

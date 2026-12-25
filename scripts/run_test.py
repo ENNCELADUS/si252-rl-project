@@ -1,6 +1,6 @@
 """The real test. Every command except `score` makes paid API calls.
 
-    uv run --locked --env-file .env python scripts/run_test.py one --side team \
+    uv run --locked --env-file .env python scripts/run_test.py one --side rl \
         --problem COCI-2025-CONTEST_#5-autobus
     uv run --locked --env-file .env python scripts/run_test.py pilot
     uv run --locked --env-file .env python scripts/run_test.py blocks
@@ -21,18 +21,17 @@ from pathlib import Path
 
 import pyarrow.parquet as parquet
 
-from cheap_teams import ppo, scorer, team
+from cheap_teams import arena, ppo, scorer, team
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
-CAP, BLOCKS, BLOCK_MONEY, PARALLEL = 100.0, 5, 30.0, 12
+CAP, BLOCKS, BLOCK_MONEY, PARALLEL = 100.0, 3, 50.0, 12
 PROBLEMS = {"pilot": 4, "main": 20}
 SCORE_HOURS = 12  # for the programs that were not submitted
-SIDES = ("gpt", "team", "advice")
-PILOT = ("gpt", "team", "team", "advice")
-# Mean minutes and dollars of one round, from the first small test. The pilot
-# replaces them.
-ROUND_MINUTES, COST, READ = 3.0, (0.005, 0.010, 0.004), (0.0, 0.0001, 0.0002)
+SIDES = team.ALONE + team.TEAMS
+PILOT = "pilot 2"  # the runs of the first design have the name "pilot"
+# What one job uses, from the first real runs. The pilot replaces these numbers.
+ESTIMATES = team.Estimates(**arena.typical_use())
 TABLES = """
 CREATE TABLE IF NOT EXISTS run(
   id INTEGER PRIMARY KEY, phase TEXT, problem TEXT, side TEXT, repeat INTEGER,
@@ -71,10 +70,12 @@ def load(problem: str) -> team.Problem:
 def play(phase: str, problem: str, side: str, repeat: int) -> str:
     """One run. It is stored before it starts, with its highest cost, so a crash or a
     second process cannot pass the cap."""
-    task, advisor = load(problem), None
-    if side == "advice":
-        rule = ppo.load_rule(ROOT / "results/rule.npz")
-        advisor = team.Advisor(rule, ROUND_MINUTES, COST, READ)
+    task, director = load(problem), {}
+    if side in team.TEAMS:
+        rule = ppo.rule(ppo.load_rule(ROOT / "results/rule.npz"))
+        fixed = arena.WORKER_ROUTINES[arena.FIXED]
+        director = {"controller": rule if side == "rl" else fixed, "rule": rule}
+        director["estimates"] = ESTIMATES
     started = datetime.now().isoformat(timespec="seconds")
     logs = ROOT / "runs" / f"{phase}-{problem}-{side}-{repeat}-{started}"
     with connect() as database:
@@ -88,7 +89,7 @@ def play(phase: str, problem: str, side: str, repeat: int) -> str:
             (phase, problem, side, repeat, started, team.MONEY),
         ).lastrowid
     database.close()
-    result = team.Run(task, side, logs, advisor).go()
+    result = team.Run(task, side, logs, **director).go()
     with connect() as database:
         keys = ("end", "error", "money", "wasted", "minutes")
         database.execute(
@@ -166,8 +167,7 @@ def main() -> None:
             parser.error("one needs --side and --problem")
         print(play("one", args.problem, args.side, 0))
     elif args.command == "pilot":
-        jobs = [(p, s, n) for p in problems("pilot") for n, s in enumerate(PILOT)]
-        play_all("pilot", jobs)
+        play_all(PILOT, [(p, s, 0) for p in problems("pilot") for s in SIDES])
     elif args.command == "blocks":
         for block in range(1, BLOCKS + 1):
             name = f"block {block}"

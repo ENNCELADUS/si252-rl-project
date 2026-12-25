@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from cheap_teams.lead import allowed
+
 PATH = Path(__file__).parents[1] / "scripts/run_test.py"
 PROGRAM = {"author": "lead", "source": "code"}
 
@@ -23,7 +25,7 @@ def fake_run(ends, money=0.1):
     """Each run takes the next end. "crash" stops the runner in the middle."""
 
     class Run:
-        def __init__(self, *args):
+        def __init__(self, *args, **director):
             pass
 
         def go(self):
@@ -40,16 +42,16 @@ def fake_run(ends, money=0.1):
 def test_a_crash_counts_its_highest_price_and_the_cap_holds(script, monkeypatch):
     monkeypatch.setattr(script.team, "Run", fake_run(["crash", "submitted"]))
     with pytest.raises(KeyError):
-        script.play("one", "p", "team", 0)
+        script.play("one", "p", "solo", 0)
     assert script.spent() == script.team.MONEY
     monkeypatch.setattr(script, "CAP", 1.05)
-    script.play("one", "p", "team", 0)
+    script.play("one", "p", "solo", 0)
     with pytest.raises(SystemExit, match="before the cap"):
-        script.play("one", "p", "team", 0)
+        script.play("one", "p", "solo", 0)
 
 
 def test_failed_runs_are_repeated_and_an_incomplete_block_stops(script, monkeypatch):
-    jobs = [("p", "team", 1)]
+    jobs = [("p", "solo", 1)]
     monkeypatch.setattr(script.team, "Run", fake_run(["failed", "submitted"]))
     script.play_all("block 1", jobs)
     script.play_all("block 1", jobs)  # nothing is left, so there is no new run
@@ -58,10 +60,31 @@ def test_failed_runs_are_repeated_and_an_incomplete_block_stops(script, monkeypa
         script.play_all("block 2", jobs)
 
 
+def test_each_side_gets_its_director(script, monkeypatch, tmp_path):
+    """The stored rule and the routine must know the actions of the real runner."""
+    real, runs = script.team.Run, {}
+
+    class Run(fake_run(["submitted"] * 5)):
+        def __init__(self, problem, side, logs, **director):
+            runs[side] = director
+
+    monkeypatch.setattr(script.team, "Run", Run)
+    for side in script.SIDES:
+        script.play("one", "p", side, 0)
+    assert runs["gpt"] == runs["solo"] == {}
+    for side in ("fixed", "lead", "rl"):
+        run = real(None, side, tmp_path / side, **runs[side])
+        view = run.view()
+        for director in (run.controller, run.rule):
+            assert allowed(view)[0, director(view)[0]]
+    assert runs["fixed"]["controller"] == runs["lead"]["controller"]
+    assert runs["rl"]["controller"] == runs["rl"]["rule"]
+
+
 def test_only_finished_runs_get_a_score(script, monkeypatch, tmp_path):
     monkeypatch.setattr(script.team, "Run", fake_run(["failed", "submitted"]))
-    script.play("one", "p", "team", 0)
-    script.play("one", "p", "team", 0)
+    script.play("one", "p", "solo", 0)
+    script.play("one", "p", "solo", 0)
     (tmp_path / "p").mkdir()
     (tmp_path / "p/problem.json").touch()
     monkeypatch.setattr(script.scorer, "PROBLEMS", tmp_path)

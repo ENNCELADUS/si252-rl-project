@@ -7,34 +7,72 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from cheap_teams.arena import View, allowed, draw_sides, play
-from cheap_teams.lead import EXPLAIN, REPORT, TEAM_ACTIONS
+from cheap_teams.arena import draw_sides, play
+from cheap_teams.lead import (
+    ACTIONS,
+    CALLS,
+    GEMMA,
+    LEAD,
+    MINUTES,
+    MONEY,
+    REST,
+    TEST,
+    WRITE,
+    View,
+    allowed,
+    use,
+)
 
-INPUTS = 24
+INPUTS = 44
+# Budgets are shown as the number of these jobs that they can still pay.
+_SHOWN = [
+    ACTIONS.index(jobs)
+    for jobs in (
+        (WRITE, REST, REST),
+        (TEST, REST, REST),
+        (REST, TEST, REST),
+        (REST, REST, TEST),
+    )
+]
 
 
-def features(view: View) -> np.ndarray:
-    def actions_left(cost):
-        return np.log1p(np.minimum(view.money_left[:, None] / cost, 50)) / 4
+def features(view: View, used=None) -> np.ndarray:
+    money, minutes, _ = used or use(view)
 
-    rounds = np.minimum(view.rounds_left, 20)
+    def number(counts, most=6):
+        return np.minimum(counts, most) / 2
+
+    def left(budget, table):
+        need = np.maximum(table[:, _SHOWN], 1e-9)
+        return (np.log1p(np.minimum(budget[:, None] / need, 50)) / 4).T
+
+    tests = view.bug + view.no_bug + view.none
+    steps = np.minimum(view.steps_left, 10)
     columns = [
-        view.money_left / view.money,
-        rounds / 20,
-        1 / (1 + rounds),
-        rounds % 2,
+        view.money_left / MONEY,
+        view.minutes_left / MINUTES,
+        view.calls_left / CALLS,
+        steps / 10,
+        1 / (1 + steps),
         view.has_program,
-        np.minimum(view.programs, 10) / 5,
-        np.minimum(view.past_bugs, 20) / 10,
-        view.past_bugs / np.maximum(view.programs - 1, 1) / 2,
-        view.last == REPORT,
-        view.last == EXPLAIN,
-        *np.minimum(view.no_bug, 6).T / 2,
-        *np.minimum(view.bug, 6).T / 2,
-        *actions_left(view.cost).T,
-        *actions_left(view.read[:, 1:]).T,
-        *np.log(view.cost / view.cost[:, :1]).T[1:],
-        np.log(view.read[:, EXPLAIN] / view.read[:, REPORT]),
+        number(view.programs, 10),
+        view.slow,
+        view.inputs,
+        view.bug.any(axis=1),
+        view.bug[:, GEMMA:].any(axis=1),
+        number(view.past_bugs, 12) / 3,
+        *number(view.bug).T,
+        *number(view.no_bug).T,
+        *number(view.none).T,
+        number(tests.sum(axis=1), 12),
+        *left(view.money_left, money),
+        *left(view.minutes_left, minutes),
+        *(view.minutes[:, :, -1] / 6).T,
+        *(view.calls[:, :, -1] / 8).T,
+        *(np.log10(np.maximum(view.cost[:, :, -1], 1e-6)) + 3).T,
+        *(np.log10(np.maximum(view.read[:, :, 2], 1e-9)) + 4).T / 2,
+        view.minutes[:, LEAD, 1] / 6,
+        np.log10(np.maximum(view.read[:, LEAD, 1], 1e-9)) / 4 + 1,
     ]
     return np.stack(columns, axis=1).astype(np.float32)
 
@@ -91,41 +129,26 @@ def log_chances(net: Net, inputs, mask) -> np.ndarray:
     return logits - np.log(np.exp(logits).sum(axis=1, keepdims=True))
 
 
-def rule(net: Net):
-    """The policy that takes the best action of the network."""
-    return lambda view: log_chances(net, features(view), allowed(view)).argmax(axis=1)
+def choices(view: View, used, limit=None) -> np.ndarray:
+    """The allowed actions, without those that `limit` takes away. If nothing is left,
+    `limit` has no effect: a run without a program often cannot submit."""
+    mask = allowed(view, used)
+    if limit is None:
+        return mask
+    fewer = limit(view, mask)
+    return np.where(fewer.any(axis=1, keepdims=True), fewer, mask)
 
 
-def advise(
-    net: Net,
-    *,
-    money_left,
-    money,
-    rounds_left,
-    has_program,
-    programs,
-    no_bug,
-    bug,
-    last,
-    past_bugs,
-    cost,
-    read,
-):
-    """The best action for one run, as an entry of TEAM_ACTIONS."""
-    seen = View(
-        money_left,
-        money,
-        rounds_left,
-        has_program,
-        programs,
-        no_bug,
-        bug,
-        last,
-        past_bugs,
-        cost,
-        read,
-    )
-    return TEAM_ACTIONS[rule(net)(View(*(np.asarray(x)[None] for x in seen)))[0]]
+def rule(net: Net, limit=None):
+    """The policy that takes the best action of the network. `limit` maps a view and the
+    allowed actions to fewer actions."""
+
+    def choose(view):
+        used = use(view)
+        mask = choices(view, used, limit)
+        return log_chances(net, features(view, used), mask).argmax(axis=1)
+
+    return choose
 
 
 def save_rule(net: Net, path) -> None:
@@ -133,48 +156,58 @@ def save_rule(net: Net, path) -> None:
 
 
 def load_rule(path) -> Net:
-    net = Net(len(TEAM_ACTIONS), np.random.default_rng(0))
+    net = Net(len(ACTIONS), np.random.default_rng(0))
     with np.load(path) as file:
         net.params = [file[name] for name in file.files]
     return net
+
+
+def random_teams(rng, runs):
+    """A part of the runs is short, so that we can compare them with the best plan."""
+    steps = np.where(rng.random(runs) < 0.3, rng.integers(2, 5, runs), CALLS)
+    return draw_sides(rng, runs, steps)[0]
 
 
 def train(
     net: Net,
     rng: np.random.Generator,
     updates: int,
-    runs: int = 8192,
+    runs: int = 4096,
     epochs: int = 3,
     batch: int = 4096,
     rate: float = 1e-3,
     clip: float = 0.2,
     entropy: float = 0.005,
+    teams=random_teams,
+    limit=None,
 ) -> Iterator[float]:
-    """Improves `net` in place. Yields the mean score of the runs of each update."""
+    """Improves `net` in place. Yields the mean objective of the runs of each update.
+
+    `teams` draws the sides of one update. `limit` is the same as in `rule`.
+    """
     critic = Net(1, rng)
     learn_net, learn_critic = Adam(net.params), Adam(critic.params)
 
-    def explore(view):
-        mask = allowed(view)
-        logs = log_chances(net, features(view), mask)
-        noisy = np.where(mask, logs + rng.gumbel(size=logs.shape), -np.inf)
-        return noisy.argmax(axis=1)
-
     for update in range(updates):
         left = 1 - update / updates
-        # Less money than $0.50 in some runs, so that the rule learns to save.
-        sides, _ = draw_sides(rng, runs, least_money=0.02)
-        steps = []
-        score, spent, _ = play(sides, explore, rng, steps=steps)
-        reward = score - 0.01 * spent / sides.money
+        kept = []
 
-        x = np.concatenate([features(view) for _, view, _ in steps])
-        mask = np.concatenate([allowed(view) for _, view, _ in steps])
-        choice = np.concatenate([c for *_, c in steps])
-        old = log_chances(net, x, mask)[np.arange(len(x)), choice]
+        def explore(view):
+            used = use(view)
+            mask = choices(view, used, limit)
+            x = features(view, used)
+            logs = log_chances(net, x, mask)
+            noisy = np.where(mask, logs + rng.gumbel(size=logs.shape), -np.inf)
+            choice = noisy.argmax(axis=1)
+            kept.append((x, mask, choice, logs[np.arange(len(x)), choice]))
+            return choice
+
+        steps = []
+        reward = play(teams(rng, runs), explore, rng, steps=steps).objective
+        x, mask, choice, old = (np.concatenate(part) for part in zip(*kept))
         value = critic.forward(x)[:, 0]
         # The reward comes only at the end, so with lambda = 1 in the generalized
-        # advantages, it is the target of every step. In our tests, 0.95 was not better.
+        # advantages, it is the target of every step.
         target = reward[np.concatenate([active for active, *_ in steps])]
         gain = target - value
         gain = (gain - gain.mean()) / (gain.std() + 1e-8)
@@ -192,13 +225,13 @@ def train(
                 push = np.where(stop, 0.0, ratio * gain[b])[:, None]
                 chosen = np.zeros_like(chance)
                 chosen[each, choice[b]] = 1.0
-                kept = np.where(mask[b], logs, 0.0)
-                mean_log = (chance * kept).sum(axis=1, keepdims=True)
+                real = np.where(mask[b], logs, 0.0)
+                mean_log = (chance * real).sum(axis=1, keepdims=True)
                 slope = push * (chance - chosen)
-                slope += entropy * left * chance * (kept - mean_log)
+                slope += entropy * left * chance * (real - mean_log)
                 grads = net.backward((slope / n).astype(np.float32))
                 learn_net.step(grads, rate * left)
                 error = critic.forward(x[b])[:, 0] - target[b]
                 grads = critic.backward((error / n).astype(np.float32)[:, None])
                 learn_critic.step(grads, rate * left)
-        yield float(score.mean())
+        yield float(reward.mean())
