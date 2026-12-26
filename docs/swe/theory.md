@@ -1,8 +1,8 @@
 # SWE theory: many cheap models build one software project
 
-Four results about a project that many cheap models build together. The [design](spec/swe-design.md) describes the world. L1 to L6, for one program, are in the [OI method](method.md).
+Four results about a project that many cheap models build together. The [design](design.md) describes the world. L1 to L6, for one program, are in the [OI theory](../oi/theory.md).
 
-Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. We compared each formula with a small simulation. The [plan](spec/swe-plan.md) lists the tests that will repeat this.
+Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. We compared each formula with a small simulation. The [plan](plan.md) lists the tests that will repeat this.
 
 ### T1. When to wait for an upstream test
 
@@ -38,7 +38,7 @@ With the price step at 32K, there is still one threshold, but it has no simple f
 
 ### T3. Several drafts, or one draft and fixes
 
-**Breadth:** `k` drafts at the same time, each right with chance `a`. With chance `ρ_fam` they are all right or all wrong together. Test each one once, and take one without a reported bug, or else any. **Depth:** the loop of [L1](method.md#l1-value-of-the-simple-loop) with at most `k` programs, where a fix is right with chance `b`. Let `Q(b)` be the chance of L1 that depth ends right. Then breadth ends right with chance `ρ_fam·a + (1 − ρ_fam)·Q(a)`.
+**Breadth:** `k` drafts at the same time, each right with chance `a`. With chance `ρ_fam` they are all right or all wrong together. Test each one once, and take one without a reported bug, or else any. **Depth:** the loop of [L1](../oi/theory.md#l1-value-of-the-simple-loop) with at most `k` programs, where a fix is right with chance `b`. Let `Q(b)` be the chance of L1 that depth ends right. Then breadth ends right with chance `ρ_fam·a + (1 − ρ_fam)·Q(a)`.
 
 So for `b ≥ a` and `t ≥ φ`, depth is never worse in quality. Breadth can win only with time or money. Let `n` be the number of programs of depth, `T_n` its minutes, `T_b` the minutes of breadth, `s` the slack of the critical path, `λ` the price of a minute and `V` the value of the module. Breadth is better exactly when
 

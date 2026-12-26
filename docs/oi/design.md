@@ -1,18 +1,12 @@
 # OI design: an RL rule that directs three cheap models, and no visible score
 
-Approved on 2026-12-25. Since 2026-12-26, the main test has three sides. The design of the first team is in Git at `bfec43b`. The [roadmap](../roadmap.md) shows what is done.
+Approved on 2026-12-25. Since 2026-12-26, the main test has three sides. The [roadmap](../roadmap.md) shows what is done.
 
 ## 1. Purpose
 
 The [course project](../project-brief.md) asks when a network of small models, with limited budgets and costly communication, can beat one large model. The [research question](../research-question.md) gives our version, and what counts as a win.
 
-In the first design, DeepSeek decided everything, and RL gave one line of advice. In 12 finished team runs:
-
-- DeepSeek wrote all 13 saved programs, and in 3 runs it never called a worker.
-- The workers sent 19 reports. 7 had no verdict, and the 4 reported bugs were all about programs with 100 points.
-- DeepSeek had no call limit. In one run it made 61 calls before its first save. Its largest prompt had 169K tokens.
-
-So three things change:
+The design has three principles:
 
 1. **An RL rule directs the team.** In each step it selects who works, on which job, who reads which messages, and when to submit. No model can overrule it.
 2. **The models do all tests themselves**, as contestants do. The runner never compiles, runs or compares a program.
@@ -47,14 +41,6 @@ So three things change:
 | Limits of one run | $0.50 and 60 minutes, equal for all sides | User |
 | Calls of one run | At most 80, equal for all sides | User |
 | Total API cost | At most $100, with all earlier runs | [Roadmap](../roadmap.md#small-test-on-real-models) |
-
-**Who directs the team**
-
-| Approach | For | Against |
-|---|---|---|
-| RL gives advice (first design) | DeepSeek decides | RL has almost no effect that we can measure |
-| DeepSeek directs | Closest to a human team leader | It often left the workers out. It pays to read everything. |
-| **The RL rule directs (selected)** | The effect of RL is direct, and it needs no API call to decide | It sees only results and budgets, not the text of the messages |
 
 ## 3. One run of the team
 
@@ -109,7 +95,7 @@ All three select from the same combinations of jobs.
 | **Fixed routine** | Step 1: DeepSeek writes, Qwen and Gemma prepare. Then both workers test. After a reported bug, DeepSeek fixes with full posts, and both test again. After two test steps without a reported bug, submit. | The same |
 | **DeepSeek** | One call for each decision, with a list of the allowed jobs. After two invalid answers, the fixed routine decides this step. | The same, and all posts in full. It pays for this reading. |
 
-The [simulation](../results.md#controllers) compared 27 routines, with other testers, short or full posts, and one to three test steps. It also gives the reason for this choice.
+The [simulation](results.md#controllers) compared 27 routines, with other testers, short or full posts, and one to three test steps. It also gives the reason for this choice.
 
 ## 4. Call limits
 
@@ -140,7 +126,7 @@ The runs of the first design used 42 calls on average, and at most 64. In the fo
 
 ## 5. Math model
 
-The [method](../method.md) defines the model and the results L1 to L6. It extends the first model, so the proofs of L1 to L4 stay. This table joins the model, the simulator and the runner. The runner logs each row in this form.
+The [theory](theory.md) defines the model and the results L1 to L6. This table joins the model, the simulator and the runner. The runner logs each row in this form.
 
 | Model | Runner |
 |---|---|
@@ -169,7 +155,7 @@ A test is always a paid action of a model, and its verdict can be wrong or missi
 
 ### Values
 
-Draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small. The [simulator](../../src/cheap_teams/arena.py) has all ranges. These are new, compared with the first design:
+Draw random teams from wide ranges. After the pilot, move the centers to the pilot estimates, but keep the ranges wide, because the pilot is small. The [simulator](../../src/cheap_teams/arena.py) has all ranges. The most important ones are:
 
 | Value | First range | Reason |
 |---|---|---|
@@ -191,8 +177,7 @@ Draw random teams from wide ranges. After the pilot, move the centers to the pil
 - **One episode** is one run with a randomly drawn team. The rule does not see the values of the team.
 - **Input:** money, minutes and calls left, prices, if there is a main program, the number of programs, which files are prepared, the verdicts of each model on the current program, the number of posts about it, and the reported bugs on earlier programs.
 - **Output:** one of the 44 combinations. Those that the rules or the budgets do not allow are masked.
-- **Reward:** the objective of the [method](../method.md#costs-limits-and-reward): the score, minus up to 5 points for money and up to 5 points for time. Without a real price for time, the rule would always use its full budget.
-- **Code:** the present network, optimizer and training loop in NumPy.
+- **Reward:** the objective of the [theory](theory.md#costs-limits-and-reward): the score, minus up to 5 points for money and up to 5 points for time. Without a real price for time, the rule would always use its full budget.
 - **Check against the best plan**, on runs of at most 4 steps, before the rule is frozen:
   1. *Does PPO converge?* Train it on one fixed team, for several teams. It then has the same knowledge as the best plan, so it must lose at most 0.5 points on average.
   2. *What does it cost not to know the team?* Report the points that the general rule loses on random teams. The best plan knows their values, so this loss cannot be 0.
@@ -216,8 +201,6 @@ DeepSeek as the director has no reliable model, so it is not in the simulation.
 3. **Value of each decision:** take away one choice at a time from the rule: who works, who reads, prepare, and when to stop. Train each case with 4 seeds, and report the interval over teams and the range over seeds.
 4. **Price of communication:** multiply the reading cost by 1 to 30, and show when the rule stops to give posts.
 5. **Wrong model:** a tester repeats its first verdict with chance 0 to 1, and a fix after a false alarm keeps a right program with chance 0.5. The code has both switches.
-
-**What to expect.** In the first model, the RL rule was 0.3 ± 0.2 points better than the best routine in runs of 6 rounds, and 2.3 ± 0.2 in runs of 20. Now it has more choices, but the gain can still be small.
 
 ## 8. Real test
 
@@ -340,20 +323,12 @@ The pilot can change only these points, before the main test:
 
 | Step | Deliverable | Finish by |
 |---|---|---|
-| 1. Model and theory | The new parts of the [method](../method.md) in code, and numerical checks of L1 to L6 | Dec 27 |
-| 2. Runner | Jobs, limits, controllers, mocked tests, and a live test of the three cheap models on two easier problems | Dec 28 |
-| 3. Simulator and PPO | Outputs 1 to 5, the best fixed routine, a first rule that passes the check against the best plan | Dec 29 |
-| 4. Review | Codex reviews the theory and the code once | Dec 30 |
-| 5. Pilot | Real cost and first values. **It uses GPT and up to $6: ask the user before the start.** Then final training, and freeze. | Jan 1 |
-| 6. Main test | 2 blocks, or 3 if they fit | Jan 4 |
-| 7. Fit and analysis | H8, H11 and H12 answered | Jan 6 |
-| 8. Report and slides | Final submission. January 9 and 10 are reserve. | Jan 8 |
+| Pilot | Real cost and first values. **It uses GPT and up to $6: ask the user before the start.** Then final training, and freeze. | Jan 1 |
+| Main test | 2 blocks, or 3 if they fit | Jan 4 |
+| Fit and analysis | H8, H11 and H12 answered | Jan 6 |
+| Report and slides | Final submission. January 9 and 10 are reserve. | Jan 8 |
 
-Step 2 runs in parallel with steps 1 and 3.
-
-**If the work is late,** cut in this order: the third block, outputs 4 and 5, the fit of `κ` (then H11 uses only the counts), and the second block. Do not cut the RL team, DeepSeek alone or GPT alone.
-
-**What stays:** `sandbox.py`, `scorer.py`, `problems.csv`, the network and the training in `ppo.py`, the money rules and lost-call rules in `team.py`, and the proofs of L1 to L4. **What goes:** the tools `ask`, `report` and `submit`, the compile check in `save`, and the line of advice. Do not keep two versions.
+**If the work is late,** cut in this order: the third block, the fit of `κ` (then H11 uses only the counts), and the second block. Do not cut the RL team, DeepSeek alone or GPT alone.
 
 ### Left to the builder
 

@@ -6,7 +6,7 @@ The **SWE theory** is the main part: many cheap models build one software projec
 
 > Can a team of up to 20 cheap models build a software project better than one strong model, with little money and a deadline? When does the team win on score, money and time, and which workflow collapses when the team grows?
 
-The [theory](swe-theory.md) has the results T1 to T4. The [design](spec/swe-design.md) has the world, the goals, the assumptions H13 to H16, and what would make this part fail. This part is a simulation, and calls no model.
+The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H16, and what would make this part fail. This part is a simulation, and calls no model.
 
 ## OI experiment
 
@@ -18,7 +18,7 @@ The [theory](swe-theory.md) has the results T1 to T4. The [design](spec/swe-desi
 
 **A clear "the team loses here" is also a good result.** The goal is to find the boundary.
 
-**What this test can show about the SWE theory.** An olympiad problem is one program, and not a project with many modules. So the real runs do not test T1 to T4. They give real values for prices, minutes, false alarms and missing verdicts, which the [ranges of the SWE design](spec/swe-design.md#values) use.
+**What this test can show about the SWE theory.** An olympiad problem is one program, and not a project with many modules. So the real runs do not test T1 to T4. They give real values for prices, minutes, false alarms and missing verdicts, which the [ranges of the SWE design](swe/design.md#values) use.
 
 ### Goals
 
@@ -28,7 +28,7 @@ The [theory](swe-theory.md) has the results T1 to T4. The [design](spec/swe-desi
 4. A real test on hard olympiad problems: GPT-6.1 Sol alone, DeepSeek alone, and the team that the RL rule directs.
 5. A check of the model against the real runs.
 
-The [method](method.md) gives the model. The [design](spec/oi-design.md) gives the experiments. The [roadmap](roadmap.md) gives the state of the work.
+The [theory](oi/theory.md) gives the model. The [design](oi/design.md) gives the experiments. The [roadmap](roadmap.md) gives the state of the work.
 
 ### Not in scope
 

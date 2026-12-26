@@ -1,7 +1,7 @@
 """A team that writes, prepares, tests and submits, when nobody sees the score.
 
-Symbols and L1-L6 are defined in docs/method.md. The planner, the simulator and the real
-runner all use ACTIONS, `use` and `allowed`, so they have the same rules.
+Symbols and L1-L6 are defined in docs/oi/theory.md. The planner, the simulator and the
+real runner all use ACTIONS, `use` and `allowed`, so they have the same rules.
 """
 
 from itertools import product

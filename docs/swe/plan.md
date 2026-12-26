@@ -8,7 +8,7 @@
 
 **Tools:** Python 3.11 or later, PyTorch 2.8 or later (new, group `dev`), NumPy, pytest, Ruff.
 
-**Spec:** [design](swe-design.md) and [theory](../swe-theory.md). Read both first.
+**Spec:** [design](design.md) and [theory](theory.md). Read both first.
 
 ## Rules for all tasks
 
@@ -28,7 +28,7 @@
 | `src/cheap_teams/swe_dag.py` | Ranges, random projects and teams, `World`, `View` | 2, 3, 4 |
 | `scripts/simulate_swe.py` | Tuning and the check of the room | 7 |
 | `tests/test_swe_theory.py`, `tests/test_swe_dag.py`, `tests/test_swe_rules.py` | Tests | all |
-| `docs/swe-results.md` | The numbers of the check | 7 |
+| `docs/swe/results.md` | The numbers of the check | 7 |
 
 ## Values that the design leaves open
 
@@ -86,7 +86,7 @@ veto_bound(false, silent, workers, rounds) -> float
   - T2: `best_posts(i, λ)` is the best of 0 to 199 posts, for `i` in 0.2, 0.5, 0.9 and `λ` in 0.02, 0.1, 0.5. At `L*` both sides of compact cost the same, for 1, 3 and 6 jobs.
   - T3: `breadth_gain` is within 4 standard errors of a simulation for `(b, ρ_fam)` = (0.4, 0), (0.55, 0.3), (0.2, 1). `Q(b)` never falls in `b`. `Q` for `t` = 0.3, 0.6, 0.9 with `φ = t/3`, `a = b = 0.4`, `k = 4` is 0.46, 0.56, 0.70.
   - T4: on 500 random graphs, a busy dispatcher ends before `longest_time`. For 1 to 40 workers, "in time" is the same as `workers >= workers_needed`. For 3, 10 and 20 workers, the share of right programs that pass is below `veto_bound` + 0.01.
-- [ ] **Code**, then link the formulas and the tests in the [theory](../swe-theory.md).
+- [ ] **Code**, then link the formulas and the tests in the [theory](theory.md).
 - [ ] **Commit:** `feat: add the formulas T1 to T4 of the SWE theory`
 
 ### Task 2: Random projects and teams
@@ -225,7 +225,7 @@ SETTINGS: dict[str, list[dict]]       # 60 settings for each baseline, from one 
 
 ### Task 7: Adaptive heuristic, strong model, and the check of the room
 
-**Files:** modify `src/cheap_teams/swe_rules.py`, `tests/test_swe_rules.py`; create `scripts/simulate_swe.py`, `docs/swe-results.md`
+**Files:** modify `src/cheap_teams/swe_rules.py`, `tests/test_swe_rules.py`; create `scripts/simulate_swe.py`, `docs/swe/results.md`
 
 **Interfaces:**
 
@@ -241,8 +241,8 @@ strong(project, copies=1) -> Team                         # one or three strong 
   - `tune`: 60 settings for each baseline and each `N` in 1, 3, 5, 10, 20, on 500 tuning projects. Writes the best ones to the table `swe_tuned`.
   - `room`: the best settings on 1,000 other projects. Writes score, money, minutes and objective to `swe_room`, with paired 95% intervals against the best fixed workflow.
   - Each `N` runs alone, so the parts can run at the same time.
-- [ ] **Run it on WSL**, and write the numbers to `docs/swe-results.md`, with a row in the README.
-- [ ] **Decide** with the rule of [section 8](swe-design.md#8-assumptions-to-test) of the design, and write the decision below the numbers.
+- [ ] **Run it on WSL**, and write the numbers to `docs/swe/results.md`, with a row in the README.
+- [ ] **Decide** with the rule of [section 8](design.md#8-assumptions-to-test) of the design, and write the decision below the numbers.
 - [ ] **Commit:** `feat: measure the room above the best fixed workflow`
 
 ## After this plan

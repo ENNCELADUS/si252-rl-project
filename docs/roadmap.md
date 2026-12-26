@@ -1,6 +1,6 @@
 # Roadmap
 
-What work is left, and what each item delivers. The [research question](research-question.md) explains how the SWE theory and the OI experiment belong together. The [SWE design](spec/swe-design.md) and the [OI design](spec/oi-design.md) give the assumptions, the experiments, and what to cut if the work is late.
+What work is left, and what each item delivers. The [research question](research-question.md) explains how the SWE theory and the OI experiment belong together. The [SWE design](swe/design.md) and the [OI design](oi/design.md) give the assumptions, the experiments, and what to cut if the work is late.
 
 The first design of the OI experiment had RL only as advice, and DeepSeek without a call limit. It is in Git at `bfec43b`, with its simulation, its RL rule and 12 finished team runs. The items below are for the new design.
 
@@ -8,22 +8,22 @@ The first design of the OI experiment had RL only as advice, and DeepSeek withou
 
 ### SWE theory
 
-The [plan](spec/swe-plan.md) has the tasks of the first two items.
+The [plan](swe/plan.md) has the tasks of the first two items.
 
 - [ ] **Theory.** T1 to T4 with proofs, and their formulas and numerical checks in code (task 1).
-  - Now: the [statements and proofs](swe-theory.md) exist. The code does not.
+  - Now: the [statements and proofs](swe/theory.md) exist. The code does not.
 - [ ] **World and baselines.** The simulator, the baselines, and the check of the room (tasks 2 to 7).
 - [ ] **Policy and PPO.** Starts only after the check of the room. Settles H13 to H16.
-- [ ] **Outputs and review.** The outputs and figures of the [design](spec/swe-design.md#9-outputs), and one review by Codex.
+- [ ] **Outputs and review.** The outputs and figures of the [design](swe/design.md#9-outputs), and one review by Codex.
 
 ### OI experiment
 
-- [x] **Theory.** The [method](method.md) in code, and L1 to L6 with [proofs](proofs.md) and numerical checks.
+- [x] **Theory.** The model in code, and [L1 to L6](oi/theory.md) with proofs and numerical checks.
   - The [model](../src/cheap_teams/lead.py) has all jobs of the runner, and the [tests](../tests/test_lead.py) check each result and the planner.
 - [x] **Runner.** Jobs, call limits, three directors, and no test of a program by the runner. A live test of the three cheap models on two easier problems.
-  - The [runner](../src/cheap_teams/team.py) works with the three real models, in 4 runs on 2 problems for $0.16 (runs 18 to 21 in `results/results.sqlite`). The first RL run showed that the workers lost most of their work. After the [fixes](spec/oi-design.md#4-call-limits), all 6 finished jobs of Qwen ended with a post, before 0 of 4. One run failed because a provider did not answer.
+  - The [runner](../src/cheap_teams/team.py) works with the three real models, in 4 runs on 2 problems for $0.16 (runs 18 to 21 in `results/results.sqlite`). The first RL run showed that the workers lost most of their work. After the [fixes](oi/design.md#4-call-limits), all 6 finished jobs of Qwen ended with a post, before 0 of 4. One run failed because a provider did not answer.
 - [x] **Simulation and RL.** The simulator with the jobs of the runner, the best fixed routine, a rule trained by PPO, the win/lose map, and the price of communication. Settles H9, and H10 in simulation.
-  - Both hold, but the gain of RL is small: 0.3 ± 0.3 points more than the best routine ([results](results.md)).
+  - Both hold, but the gain of RL is small: 0.3 ± 0.3 points more than the best routine ([results](oi/results.md)).
 - [x] **Review.** Codex reviews the theory and the code once, after the theory, the runner and the simulation.
   - It made 35 findings in two rounds, and the fixes are in `981fb03` and `d824047`. Two limits stay: the disk use of a run has no limit, and the money reserve can be a few tokens too low.
 - [ ] **Pilot.** 12 runs on 4 problems. Then the final training, and the rule is frozen.
@@ -37,7 +37,7 @@ The [plan](spec/swe-plan.md) has the tasks of the first two items.
 
 ## Small test on real models
 
-The API cost of all real tests together is at most **$100**, at the list prices below. The [design](spec/oi-design.md#money) gives the rules.
+The API cost of all real tests together is at most **$100**, at the list prices below. The [design](oi/design.md#money) gives the rules.
 
 ## Models
 

@@ -1,4 +1,4 @@
-"""Plays many runs at once, each with its own side. The model is in docs/method.md.
+"""Plays many runs at once, each with its own side. The model is in docs/oi/theory.md.
 
 A batch of sides is one `Side` whose fields have one more axis in front, for the runs.
 """
@@ -246,7 +246,7 @@ WORKER_ROUTINES = {
     for clean in (1, 2, 3)
 }
 
-# The fixed routine of the runner. docs/results.md#controllers says why.
+# The fixed routine of the runner. docs/oi/results.md#controllers says why.
 FIXED = "both, full, 2 clean"
 
 

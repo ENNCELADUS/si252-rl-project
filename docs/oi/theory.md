@@ -1,6 +1,6 @@
-# OI method
+# OI theory: a team that writes and tests one program
 
-How we describe one run in math, and what follows from it. The [design](spec/oi-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
+How we describe one run in math, and what follows from it. The [design](design.md) gives the experiments, and joins each symbol to the real runner. The [code](../../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
 
 One run is a partially observable Markov decision process (POMDP) with limits on money, minutes and calls. A **controller** selects the jobs of a lead and two workers, and decides when to submit. Nobody sees the official score. No signal is free: each test is a paid job of a model, and its verdict can be wrong or missing.
 
@@ -48,7 +48,7 @@ If a write or a fix gives no program (chance `n_z`), the old one stays. Nobody t
 
 ## Costs, limits and reward
 
-- A job of model `i` costs money `c`, and uses calls and minutes. Each post that a model reads costs `h_R` (short) or `h_F` (full) more. This is the communication cost of the [brief](project-brief.md). The network that makes the decisions costs nothing.
+- A job of model `i` costs money `c`, and uses calls and minutes. Each post that a model reads costs `h_R` (short) or `h_F` (full) more. This is the communication cost of the [brief](../project-brief.md). The network that makes the decisions costs nothing.
 - One step takes the minutes of its slowest job. So parallel jobs save time, and not money.
 - Submit is always allowed. A combination of jobs is allowed only if its call limits fit in the calls that are left, and if the money and the minutes pay for its expected use. The runner also stops a call that could pass the money limit.
 - **Score.** 1 if the submitted program is right, and `s_z < 1` if it is wrong. Without a main program, the slow program `S` gives `σ_z < 1`, and nothing gives 0.
@@ -69,9 +69,11 @@ where `u` goes over the allowed combinations of jobs. `best_plan` solves this eq
 
 ## Results
 
-Each result has a [proof](proofs.md). Each one also has a numerical check in the [tests](../tests/test_lead.py). L1 and L3 to L6 assume that each job gives its result (`n_z = ν = 0`).
+The proof is below each result. Each result also has a numerical check in the [tests](../../tests/test_lead.py). L1 and L3 to L6 assume that each job gives its result (`n_z = ν = 0`).
 
 **Notation.** For a set of testers `S`, let `q_i(x)` be the chance that `i` reports a bug: `t_i` if `i` can find it, else `φ_i`. Let `u = ∏_{i∈S}(1 − φ_i)` be the chance that a right program gets no reported bug. Let `v = Σ_k κ_k ∏_{i∈S}(1 − q_i(k))` be the same chance for a wrong program. The blind share `β` is the share of wrong programs that no tester in use can find: `κ_C` if workers test or if the lead tests with `S`, and else `κ_B + κ_C`.
+
+**One fact that we use often.** Fix `z`. Between two writes, the tests see only the current program. A tester reports a bug with chance `φ_i` if the program is right, and also if it has a bug that `i` cannot find. Call a wrong program *blind* if no tester in use can find its bug. So the reports about a blind program and about a right program have the same distribution, for any order of tests.
 
 ### L1. Value of the simple loop
 
@@ -80,6 +82,18 @@ Write a program and test it with `S`. After any reported bug, write a new one. S
 $$P(\text{right}) = a_1u + d(a_1)\Big[a\,u\,\frac{1-d(a)^{N-2}}{1-d(a)} + d(a)^{N-2}a\Big].$$
 
 With several difficulties, take the average over `z`. The expected reward is the average of `P + (1 − P)·s_z`.
+
+#### Proof of L1
+
+Fix `z`. A program that is right with chance `p` gets no reported bug with chance `p·u + (1 − p)·v`, because the testers are independent given the program. So it gets a reported bug with chance `d(p)`. It is submitted and right with chance `p·u`.
+
+The first program has `p = a_1`. A later program exists only after a reported bug, so it has `p = a`, and it does not depend on the older programs. The loop comes to program `n`, for `2 ≤ n ≤ N`, with chance `d(a_1)·d(a)^{n−2}`. Programs `2` to `N − 1` are tested. Program `N` is not tested, and it is right with chance `a`. Then
+
+$$P(\text{right}) = a_1u + d(a_1)\Big[\sum_{n=2}^{N-1} d(a)^{n-2}\,a\,u + d(a)^{N-2}a\Big].$$
+
+The sum is `a·u·(1 − d(a)^{N−2})/(1 − d(a))` for `d(a) < 1`. A wrong program gives `s_z`, so the reward is `P + (1 − P)·s_z`. `z` is fixed during a run, so the result for several difficulties is the average over `z`. ∎
+
+*Check:* `test_l1_…`: the formula against the simulator, with the lead as tester and with two workers of different quality, three bug kinds, three difficulties and a repair factor.
 
 ### L2. A hidden score sets a ceiling
 
@@ -102,6 +116,28 @@ In the other cases, compare the two ceilings directly: for `a = 1`, or for `β =
 
 *Why it matters.* The ceiling comes from wrong programs that no tester can tell from right ones. With a visible score, more money always brings a team nearer to full points. With a hidden score it does not. A team with `a = 0.3` and `β = 0.2` has a ceiling of 0.68. A stronger model with `a = 0.5` and `β = 0.5` has 0.67.
 
+#### Proof of L2
+
+**Proof of the limit.** Fix `z` and any policy. It can know `z` and all values. Let `H_n` be all that it knows just before it writes program `n`. Let `p_n` be the chance that this program is right, given `H_n`. It depends only on the writer and the repair factor, so `p_n ≤ a`. The program is blind with chance `(1 − p_n)·β`.
+
+By the fact above, the policy sees the same distribution of reports for a right and for a blind program. So, given `H_n`, it submits program `n` with the same chance `σ_n` in both cases. Then
+
+$$P(\text{submit } n, \text{blind}\mid H_n) = (1-p_n)\,\beta\,\sigma_n \ \ge\ \frac{(1-a)\beta}{a}\,p_n\sigma_n = \frac{(1-a)\beta}{a}\,P(\text{submit } n, \text{right}\mid H_n).$$
+
+Take the mean over `H_n`, and add over `n`. Let `R` be the chance to submit a right program. The chance to submit a blind one is at least `R·(1 − a)β/a`. Both together are at most 1, so `R ≤ a/(a + (1 − a)β)`. ∎ With several difficulties, use this for each `z`, and take the average.
+
+**Proof that we can come near.** Let the conditions above hold, and `a > 0`. If a job gives no result, repeat it: this needs only a finite mean number of jobs. Let writer `i` with repair factor `g` give the largest `a`.
+
+1. *Get the repair factor.* If `g = 1`, write two times in a row when a report is open. If not, write and test until there is a reported bug in the format with factor `g`. Each program gets one with a positive chance, because a part `1 − β` of the wrong programs can be found. (If all programs are right, `a = 1`, and one program is enough.)
+2. *Test for a long time.* Write with `i`, so the program is right with chance `a`. Take one informative tester for each bug kind that is not in `β`, and let each of them give `K` verdicts. A right or blind program has reports at the rate `φ` for each tester. All other programs have a higher rate `t > φ` for at least one tester, by the second condition. Reject the program if one rate is above a limit between `φ` and `t`. After a rejection, go back to step 1, because the last report can have another format.
+3. For large `K`, almost all right and blind programs are accepted, and almost all others are rejected. So the accepted program is right with a chance near `a/(a + (1 − a)β)`. Each program is accepted with a positive chance, so with enough rounds the loop ends with a chance near 1. ∎
+
+**The comparison.** The ceiling is `1/(1 + β(1 − a)/a)`. It rises with `(a/(1 − a))/β`. If the two ceilings are different, and both sides have `β < 1`, then with enough money and rounds, the side with the higher ceiling can pass more often than the ceiling of the other side.
+
+Without one of the conditions, this can fail. If no test ever gives a verdict, a policy cannot choose between programs, and it passes with chance `a` at most. With `β = 1`, a test tells nothing about the program, and with `φ = 0` nobody ever reports a bug, so a repair factor above 1 is never used. Example: GPT has `β = 1`, `φ = 0`, a first chance of 0.3 and `g_R = 3`. Its largest `a` is 0.56, but it always passes with chance 0.3. A team with `a = 0.4` and `β = 0.9` comes near to 0.43 and wins, although `0.67/0.9 < 1.29/1`. If the two ceilings are equal, the winner depends on the budget.
+
+*Check:* `test_l2_…`: no best plan is above the ceiling, and the policy of this proof comes near to it. The example above is also a test.
+
 ### L3. When a test pays
 
 There is money and time for exactly one test and one new program, and we compare only the scores. Let `P(z, bug)` be the chance of difficulty `z` and a reported bug. Let `a(z)` be the chance that the new program is right. To test, and to write again after a reported bug, is better than to submit exactly when
@@ -114,12 +150,34 @@ $$\frac{p}{1-p} < \frac{\bar t}{\varphi}\cdot\frac{a}{1-a}.$$
 
 With several testers, `φ` is the chance of at least one false alarm. The condition compares only these two policies. If there is no money or time for a new program, a test has no value.
 
+#### Proof of L3
+
+Compare "test, then write again after a reported bug, else submit" with "submit". If there is no reported bug, both submit the same program. So only the reported bugs count. Given `z` and a reported bug, a program that is right with chance `y` has the reward `y + (1 − y)s_z = s_z + (1 − s_z)y`. The new program has `y = a(z)`, and the old one has `y = P(right | z, bug)`. The difference, multiplied by `P(z, bug)` and added over `z`, is the condition.
+
+*One difficulty*, with `s < 1`, `0 < p < 1`, `0 < a < 1` and `φ > 0`. After a reported bug, the odds of the old program are `p/(1 − p)·φ/t̄` by Bayes' rule. The new program is better exactly when its odds are higher: `p/(1 − p)·φ/t̄ < a/(1 − a)`. If `φ = 0`, a program with a reported bug is always wrong, so with the same conditions on `s`, `p` and `a` the test pays if `t̄ > 0`.
+
+*No new program.* Then the tests can only be followed by submit. The mean of the belief after a test is the belief before it, and the value of submit is linear in the belief. So the expected reward does not change, and a test has no value. ∎
+
+*Check:* `test_l3_…`: the condition against a full enumeration, for 200 random cases with three difficulties, three bug kinds and two different testers.
+
 ### L4. When workers help
 
 - **Large budgets.** Assume that the workers do not raise the largest `a`. Then the ceiling rises when workers test, or when the lead tests with `S`, exactly when `κ_B > 0` (for `0 < a < 1`). Their price does not matter. If an explanation of a worker gives a better repair than the own test of the lead, the workers can raise the ceiling also with `κ_B = 0`, if `κ_C > 0`.
 - **More testers in one round.** Take the loop of L1 with a fixed `N`, and money that does not run out. If all `φ_i = 0`, one more tester never makes the loop worse. If `φ_i > 0`, it can, because right programs are thrown away. If money runs out, it can also hurt with `φ_i = 0`, because the money for a new program is gone. This is about a fixed loop. A lead with the best plan can ignore a worker, so for this lead one more worker is never worse, if the call rules are the same. In our runs they are not: a job of the team needs its full call limit, and a model alone has no such limit.
 
 *Example* for one kind of tester, `a = 0.5, β = 0.2, t = 0.4, φ = 0.2, N = 3`: 1, 2, 3 and 6 testers give 0.551, 0.582, 0.595 and 0.579. Two testers can already be worse than one: `a = 0.5, β = 0, t = 0.6, φ = 0.5, N = 2` gives 0.525 and 0.5225.
+
+#### Proof of L4
+
+**Large budgets.** The team contains the lead, so with workers the largest `a` does not fall. By assumption it does not rise. If workers test, `β` falls from `κ_B + κ_C` to `κ_C`. For `0 < a < 1`, the ceiling falls strictly when `β` rises. So it rises exactly when `κ_B > 0`. No price is in the formula. If `g_F > g_R`, the largest `a` can rise, and then the ceiling rises also with `κ_B = 0`, if `κ_C > 0`. ∎
+
+**More testers, `φ_i = 0`.** Let `W_n` be the chance of a right result when a program was just written and `n` programs are left, this one included. A later program is right with chance `a`. With `u = 1`, `W_n = a + (1 − a)(1 − v)·W_{n−1}`, and `W_1 = a`. The first program has `a_1`, so the loop passes with chance `a_1 + (1 − a_1)(1 − v)·W_{N−1}`. One more tester multiplies each part of `v` by a factor of at most 1, so `v` does not rise. By induction over `n`, `W_n` does not fall, and so the loop does not become worse. This is true for each `z`. ∎
+
+**More testers, `φ_i > 0`.** The example above shows that the loop can become worse. In general, `u` goes to 0 with many testers. Then the loop almost always submits program `N` without a test.
+
+**Limited money.** Let `φ = 0`, `N = 2`, and let the money pay for two programs and one tester. With two testers, the money for the second program is gone. The loop then passes with chance `a`, and not with `a + (1 − a)(1 − v)a`. ∎
+
+*Check:* `test_l4_…`: the four numbers of the example, and up to 8 testers with `φ = 0`.
 
 ### L5. How much the lead should read
 
@@ -128,6 +186,14 @@ There is a reported bug. The lead makes one fix and then submits. Full posts cos
 $$\sum_z P(z\mid\text{bug})\,\big(a_F(z)-a_R(z)\big)(1-s_z) > \lambda\,\Delta h.$$
 
 Without a reported bug there is no fix, so the lead should not read.
+
+#### Proof of L5
+
+**Only reported bugs.** Reading changes only the next fix, and without a reported bug there is no fix. So to read then costs money and changes nothing. ∎
+
+**R or F.** After the reported bug, one repair is left, and then the lead submits. Given `z`, the reward is `s_z + (1 − s_z)·a_F(z)` with F and `s_z + (1 − s_z)·a_R(z)` with R. The means over `P(z | bug)` differ by the left side of the condition. The costs differ by `λ·Δh`. ∎
+
+*Check:* `test_l5_price_…`: the price condition against the simulator, below, at and above the limit. `test_l5_the_planner_…`: the best plan uses F if F is better, and R if the money for F is missing.
 
 ### L6. When a tester should read
 
@@ -153,6 +219,20 @@ where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Als
 
 **Prepared files.** Put `ρ = 0`, so `Δ = (κ_A + κ_B)(t' − t)`. A preparation fails with chance `f`, and then the test runs without the files. So the files pay for one test of a worker exactly when `(1 − f)` times the left side is above `C_h`. Here `C_h` is the price of the preparation, with the minutes that it adds to the run.
 
+#### Proof of L6
+
+Let the program be fresh, so its bug has kind `k` with chance `κ_k` for each `z`. The policy is "test, then write again after a reported bug, else submit". A worker that does not read reports a bug with chance `t` for the kinds A and B, and `φ` for right programs and kind C. A worker that reads reports one with chance `t'` for A, `(1 − ρ)t' + ρφ` for B, and `φ` for right programs and C. So for right programs nothing changes. For a wrong program of any difficulty, the chance of a reported bug changes by
+
+$$\kappa_A(t'-t)+\kappa_B\big((1-\rho)t'+\rho\varphi-t\big)=\Delta .$$
+
+A report on a wrong program changes the reward from `s_z` to `s_z + (1 − s_z)a(z) − C_w`. So the mean reward changes by `Δ·Σ_z P(z, wrong)·[a(z)(1 − s_z) − C_w]`, and the worker pays `C_h` for reading. This gives the condition. If the sum is positive and `Δ < 0`, the left side is negative, so reading is worse for each `C_h ≥ 0`. ∎
+
+**After earlier tests.** Let `ℓ_x` be the chance of the earlier verdicts for the state `x`. It does not depend on `z`. By Bayes' rule, `P(z, k | verdicts) ∝ b(z, wrong)·κ_k·ℓ_k`. So, given `z` and a wrong program, the kind has the chance `κ̃_k = κ_kℓ_k/Σ_j κ_jℓ_j`, the same for each `z`. This needs `Σ_j κ_jℓ_j > 0`. If it is 0, no wrong program is possible, and reading has no value. Given `x`, the new test is independent of the old ones. So the proof stays the same with `κ̃` for `κ` and with the present belief for `P(z, wrong)`. ∎
+
+For prepared files, put `ρ = 0`: they change only `t`. With chance `f` the preparation fails and nothing changes, so the mean gain has the factor `1 − f`.
+
+*Check:* `test_l6_…`: the formula against a full enumeration for 300 random cases with three difficulties and three bug kinds, for fresh programs and after two earlier tests.
+
 ## What the model does not cover
 
 - A run has one main program. Real agents can keep several.
@@ -166,4 +246,4 @@ where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Als
 - The prepared files are always useful, or missing. A real slow program can be wrong, and its worker can correct it during a test.
 - DeepSeek keeps its history, so its later calls cost more than its first ones.
 
-The [design](spec/oi-design.md#outputs) says which of these points the simulation tests.
+The [design](design.md#outputs) says which of these points the simulation tests.

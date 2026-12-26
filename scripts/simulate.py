@@ -1,4 +1,4 @@
-"""Trains the RL rule, and makes outputs 1-5 of docs/spec/oi-design.md.
+"""Trains the RL rule, and makes outputs 1-5 of docs/oi/design.md.
 
 Writes results/rule.npz, the tables `sim_...` in results/results.sqlite, and the figures
 in docs/figures/. Name parts to run only these.

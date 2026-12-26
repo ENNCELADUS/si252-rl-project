@@ -6,7 +6,7 @@ Put mechanical rules in tools and tests. Keep history in Git or decision records
 ## Project
 
 - Before work, read the [research question](docs/research-question.md), the [roadmap](docs/roadmap.md)
-  and the theory of your part: [software project](docs/swe-theory.md) or [olympiad](docs/method.md).
+  and the theory of your part: [software project](docs/swe/theory.md) or [olympiad](docs/oi/theory.md).
 - Write docs in short, simple sentences (Simplified Technical English).
 - Before you create a document, extend or replace an existing one. Delete text
   that is no longer true.

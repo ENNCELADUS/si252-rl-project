@@ -1,12 +1,12 @@
 # SWE design: many cheap models build one software project
 
-Approved on 2026-12-26. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](oi-design.md).
+Approved on 2026-12-26. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
 
 ## 1. Purpose
 
 **Question.** One team of up to 20 different cheap models builds a full software project, with little money and a deadline. Can a rule learned by RL direct it better than a good fixed workflow, and better than a good adaptive one? When does the team beat one strong model?
 
-**Why a new world.** In the OI experiment, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../results.md#controllers)). We measured why, on 400 random teams:
+**Why a new world.** In the OI experiment, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../oi/results.md#controllers)). We measured why, on 400 random teams:
 
 - If we could select the best routine for each team, the gain would be only 0.7 ± 0.3 points. So the world has little to win, and PPO is not the main limit.
 - Each run has one problem and a new team. So there is no time to learn who is good.
@@ -39,7 +39,7 @@ In a project, an early choice has late effects. The controller can learn who is 
 | World | A project as a graph of modules, with a shared small budget | User |
 | Team | Up to 20 different cheap models. No fixed lead. | User |
 | Messages | Three levels: bit, summary, full. The policy selects who gets what. | User |
-| Theorems | T1 to T4, corrected as in the [theory](../swe-theory.md) | User, with corrections shown to the user |
+| Theorems | T1 to T4, corrected as in the [theory](theory.md) | User, with corrections shown to the user |
 | Controller | A dispatcher: when a worker is free, it selects the next job | User |
 | Code of the OI experiment | `lead.py`, `arena.py`, `ppo.py` and `rule.npz` stay, because the real runner uses them. L1 to L6 stay. | My choice |
 | Library | PyTorch for the simulator and the policy, on the RTX 4060 | My choice: the policy needs attention and automatic gradients |
@@ -175,7 +175,7 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 
 ## 5. Theorems
 
-The [theory](../swe-theory.md) has the statements and the proofs. Task 1 of the [plan](swe-plan.md) puts the formulas and the numerical checks in code.
+The [theory](theory.md) has the statements and the proofs. Task 1 of the [plan](plan.md) puts the formulas and the numerical checks in code.
 
 | Theorem | Question |
 |---|---|
@@ -242,7 +242,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | `src/cheap_teams/swe_rules.py` | The baselines and the formulas of T1 to T4 |
 | `src/cheap_teams/swe_ppo.py` | The network and PPO |
 | `scripts/simulate_swe.py` | Tuning, training, tables `swe_…` in `results/results.sqlite`, figures. Each part can run alone. |
-| `docs/swe-theory.md`, `docs/swe-results.md` | The model with the proofs, and the results |
+| `docs/swe/theory.md`, `docs/swe/results.md` | The model with the proofs, and the results |
 | `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_rules.py`, `test_swe_ppo.py` | See below |
 
 When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of the OI experiment stay, as the reason for this design.
@@ -267,7 +267,7 @@ Each step leaves something that works.
 6. The outputs, the figures and the results
 7. One review by Codex of the theory and the code, as the [project rules](../../AGENTS.md) say
 
-Steps 1 to 4 come first, with this [plan](swe-plan.md). Step 5 starts only after the check of the room.
+Steps 1 to 4 come first, with this [plan](plan.md). Step 5 starts only after the check of the room.
 
 The report is due on January 10, 2027. **If the work is late,** cut in this order: the mixed team, the stress test, the win map, three strong models, and output 4. Do not cut the adaptive heuristic, the scaling curves or the seeds.
 

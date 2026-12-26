@@ -1,4 +1,4 @@
-"""Numerical checks of L1-L6 in docs/proofs.md, the planner, the simulator and PPO."""
+"""Checks of L1-L6 in docs/oi/theory.md, the planner, the simulator and PPO."""
 
 from itertools import product
 

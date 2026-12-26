@@ -15,13 +15,12 @@ Read them in this order.
 | Document | Question it answers |
 |---|---|
 | [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
-| [SWE theory](docs/swe-theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
-| [SWE design](docs/spec/swe-design.md) | How do up to 20 cheap models build one software project in simulation? |
-| [SWE plan](docs/spec/swe-plan.md) | How do we build the simulation, step by step? |
-| [OI method](docs/method.md) | What is the problem in math, and what follows from it? |
-| [OI proofs](docs/proofs.md) | Why are the results L1 to L6 true? |
-| [OI design](docs/spec/oi-design.md) | How do we simulate it, and how do we test real models? |
-| [OI results](docs/results.md) | What did the simulation show? |
+| [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
+| [SWE design](docs/swe/design.md) | How do up to 20 cheap models build one software project in simulation? |
+| [SWE plan](docs/swe/plan.md) | How do we build the simulation, step by step? |
+| [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
+| [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
+| [OI results](docs/oi/results.md) | What did the simulation show? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |

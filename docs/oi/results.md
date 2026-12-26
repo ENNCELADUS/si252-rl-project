@@ -1,6 +1,6 @@
 # OI results in simulation
 
-What the [model](method.md) says about the three questions. All numbers come from [simulate.py](../scripts/simulate.py), with random teams from the [ranges of the design](spec/oi-design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
@@ -12,7 +12,7 @@ One point is one percent of the full score. The **objective** is the score minus
 
 ## Controllers
 
-![RL rule against fixed routines, and the value of each decision](figures/policies.png)
+![RL rule against fixed routines, and the value of each decision](../figures/policies.png)
 
 A routine has a name such as "both, full, 2 clean": the lead writes and both workers prepare, then both workers test. After a reported bug, the lead fixes with full posts. After 2 test steps without a reported bug, submit.
 
@@ -64,11 +64,11 @@ Full posts, Qwen, the prepared files and the own decision when to submit help wi
 
 ### Price of communication
 
-We multiplied the price of reading by 1, 3, 10 and 30. The lead reads full posts after almost every bug that a worker reports, at each of these prices. The share of test steps with a reader stays at 7%. A post is cheap compared with a new program, so in this range the price does not stop the communication. For testers, the loss of an independent view matters more ([L6](method.md#l6-when-a-tester-should-read)).
+We multiplied the price of reading by 1, 3, 10 and 30. The lead reads full posts after almost every bug that a worker reports, at each of these prices. The share of test steps with a reader stays at 7%. A post is cheap compared with a new program, so in this range the price does not stop the communication. For testers, the loss of an independent view matters more ([L6](theory.md#l6-when-a-tester-should-read)).
 
 ## Team against GPT
 
-The [win rule](research-question.md) uses score, money and time. The table shows 1,000 random cases of the RL rule against the best routine of GPT.
+The [win rule](../research-question.md) uses score, money and time. The table shows 1,000 random cases of the RL rule against the best routine of GPT.
 
 | Odds of GPT | Cases | Higher score | Team wins on all three | GPT wins on all three | Score difference | Objective difference |
 |---|---|---|---|---|---|---|
@@ -78,7 +78,7 @@ The [win rule](research-question.md) uses score, money and time. The table shows
 
 In all other cases there is a trade-off: the team is cheaper, and GPT is faster or has a higher score.
 
-![Team minus GPT for three false alarm rates](figures/win-map.png)
+![Team minus GPT for three false alarm rates](../figures/win-map.png)
 
 For this map, the team has values near the middle of the ranges, and GPT misses half of its own bugs. Each side plays its best policy of the list. The table shows the odds of GPT, compared with the lead, at which both sides are equal. Below these odds, the team is better.
 
@@ -128,11 +128,11 @@ The policies are the same in all worlds. They do not know that the world is diff
 | Verdicts repeat, always | +0.3 ± 0.2 | +7.4 ± 0.4 | +1.9 ± 0.6 |
 | Fixes can keep | +0.2 ± 0.2 | +5.1 ± 0.4 | +1.3 ± 0.6 |
 
-![Gain of the RL rule over three routines, for each chance of a repeated verdict](figures/repeated-tests.png)
+![Gain of the RL rule over three routines, for each chance of a repeated verdict](../figures/repeated-tests.png)
 
 In each world, the best routine and the best policy of GPT are selected again. The order stays the same in all worlds. The gain of RL over the best routine is small everywhere, and it is not clear if fixes can keep a right program. The pilot must still measure how often a second test finds something new, because it decides if one tester is enough.
 
-![The map in three worlds](figures/wrong-model.png)
+![The map in three worlds](../figures/wrong-model.png)
 
 ## Reproduce
 
