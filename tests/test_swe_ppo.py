@@ -1,6 +1,6 @@
 """Checks the policy network of the SWE simulation and its training."""
 
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import pytest
 import torch
@@ -253,6 +253,32 @@ def test_the_advantages_are_the_returns_if_nothing_is_smoothed():
     assert [g.item() for g in gains] == pytest.approx([2.5, 1.8])
     gains = advantages(values, rewards, ends, 0.0)
     assert [g.item() for g in gains] == pytest.approx([0.7, 1.8])
+
+
+def test_groups_of_similar_teams_do_not_change_the_training(monkeypatch):
+    # Not the weights: Adam makes the rounding of a gradient of 0 much larger. And no
+    # clipping: it would hide a wrong size of the gradient.
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *_: None)
+    found = []
+    for groups in (1, 4):
+        rng, (net, critic) = seeded(), new_net()
+        runs = Runs(partial(random_teams, rng), 64)
+        s = Settings(updates=2, steps=4, batch=128, only_critic=1, groups=groups)
+        train(net, critic, runs, rng, s)
+        found += [[p.grad.flatten() for p in net.parameters()]]
+        found += [[p.grad.flatten() for p in critic.parameters()]]
+    policy, judge, policy_groups, judge_groups = map(torch.cat, found)
+    assert (policy - policy_groups).norm() < 1e-4 * policy.norm()
+    assert (judge - judge_groups).norm() < 1e-4 * judge.norm()
+
+
+def test_the_training_can_stop_before_the_end_of_its_plan():
+    rng, (net, critic) = seeded(), new_net()
+    seen = []
+    s = Settings(updates=600, steps=2, batch=8, epochs=1, stop=3)
+    runs = Runs(partial(random_teams, rng), 8)
+    train(net, critic, runs, rng, s, lambda update, _: seen.append(update))
+    assert seen == [0, 1, 2]
 
 
 def test_the_network_can_learn_one_order_for_each_state():

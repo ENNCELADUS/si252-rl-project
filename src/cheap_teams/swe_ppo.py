@@ -614,6 +614,8 @@ class Settings(NamedTuple):
     smooth: float = 0.97  # lambda of GAE. There is no discount.
     most_change: float = 0.03  # stop the epochs at this KL
     only_critic: int = 20  # updates before the policy starts to change
+    groups: int = 4  # parts of a batch, each with teams of similar size
+    stop: int | None = None  # updates to do, if not all of the plan
 
 
 def collect(runs: Runs, net, critic, rng, steps):
@@ -652,12 +654,36 @@ def advantages(values, rewards, ends, smooth):
     return gains[::-1]
 
 
+def _groups(seen: Inputs, orders: Order, hidden, rows, count):
+    """The rows in groups with teams of similar size, without the places that are empty
+    in the whole group. This changes only the speed. The sizes are multiples of 5: each
+    size is compiled once, so there must be few."""
+    here = seen.here[rows]
+    last = (here * torch.arange(1, here.shape[1] + 1, device=rows.device)).amax(dim=1)
+    last, by_size = last.sort()
+    groups = []
+    for some, sizes in zip(rows[by_size].chunk(count), last.chunk(count), strict=True):
+        w = slice(-(-int(sizes[-1]) // 5) * 5)
+        x, order = _float(_some(seen, some)), _float(_some(orders, some))
+        x = x._replace(worker=x.worker[:, w], pair=x.pair[:, w], here=x.here[:, w])
+        order = order._replace(who=order.who[:, w], link=order.link[:, w])
+        *h, workers = (part[some].float() for part in hidden)
+        groups.append((some, x, order, (*h, workers[:, w])))
+    return groups
+
+
 def train(net, critic, runs: Runs, rng, s: Settings = Settings(), after=None):
     """PPO. `after(update, numbers)` is called after each update."""
     device = runs.world.device
     policy_step = torch.optim.AdamW(net.parameters(), lr=s.rate, weight_decay=1e-4)
     critic_step = torch.optim.AdamW(critic.parameters(), lr=1e-3, weight_decay=1e-4)
-    for update in range(s.updates):
+    rate_orders, judge = net.rate, critic.forward
+    if device.type == "cuda":
+        # Up to 4 sizes for each of the two. After 8 the default is to compile no more.
+        torch._dynamo.config.recompile_limit = 32
+        rate_orders = torch.compile(rate_orders, dynamic=False)
+        judge = torch.compile(judge, dynamic=False)
+    for update in range(s.stop or s.updates):
         part = update / s.updates
         rate = s.rate + (s.last_rate - s.rate) * part
         policy_step.param_groups[0]["lr"] = rate
@@ -686,33 +712,40 @@ def train(net, critic, runs: Runs, rng, s: Settings = Settings(), after=None):
             for rows in torch.randperm(len(old), generator=rng, device=device).split(
                 s.batch
             ):
-                x, order = _float(_some(seen, rows)), _float(_some(orders, rows))
-                h = tuple(part[rows].float() for part in hidden)
-                with _fast(device):
-                    value = critic(x, h)
-                error = functional.mse_loss(value, goals[rows])
+                groups = _groups(seen, orders, hidden, rows, s.groups)
                 critic_step.zero_grad()
-                error.backward()
+                for some, x, _, h in groups:
+                    with _fast(device):
+                        value = judge(x, h)
+                    error = (value - goals[some]).square().sum() / len(rows)
+                    error.backward()
                 nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
                 critic_step.step()
                 if frozen:
                     continue
-                with _fast(device):
-                    log, entropy = net.rate(x, order)
-                ratio = (log - old[rows]).exp()
-                near = ratio.clamp(1 - s.clip, 1 + s.clip)
-                worst = torch.minimum(ratio * gain[rows], near * gain[rows])
-                loss = -worst.mean() - s.entropy * (1 - part) * entropy.mean()
                 policy_step.zero_grad()
-                loss.backward()
+                moved = spread = 0
+                for some, x, order, _ in groups:
+                    with _fast(device):
+                        log, entropy = rate_orders(x, order)
+                    ratio = (log - old[some]).exp()
+                    near = ratio.clamp(1 - s.clip, 1 + s.clip)
+                    worst = torch.minimum(ratio * gain[some], near * gain[some])
+                    bonus = s.entropy * (1 - part) * entropy
+                    loss = -(worst + bonus).sum() / len(rows)
+                    loss.backward()
+                    far = (ratio - 1 - (log - old[some])).detach()
+                    moved = moved + far.sum() / len(rows)
+                    spread = spread + entropy.detach().sum() / len(rows)
                 nn.utils.clip_grad_norm_(net.parameters(), 0.5)
                 policy_step.step()
-                changes.append((ratio - 1 - (log - old[rows])).mean().detach())
-                spread = entropy.mean().detach()
+                changes.append(moved)
             if changes:
                 change = torch.stack(changes).mean()
                 if change > s.most_change:
                     break
+        # Without this, the next play needs its memory at the same time as this one.
+        del seen, orders, hidden, groups, x, h
         if after is not None:
             count = torch.stack(ends).sum()
             total = torch.cat(runs.finished or [torch.zeros(1)]).mean()

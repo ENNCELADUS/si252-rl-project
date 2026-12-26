@@ -198,7 +198,7 @@ def policy_path(name: str) -> Path:
     return ROOT / f"results/swe_policy_{name.replace(', ', '_').replace(' ', '_')}.pt"
 
 
-def train_policy(seed: int, start: bool, updates: int, kind: str = ""):
+def train_policy(seed: int, start: bool, updates: int, kind: str = "", stop=None):
     """Copies the tuned heuristic if `start`, then improves the policy with PPO. With
     `kind`, it trains the finished policy a little more in this other world."""
     name = f"seed {seed}" + (f", {kind}" if kind else "" if start else ", no start")
@@ -244,8 +244,9 @@ def train_policy(seed: int, start: bool, updates: int, kind: str = ""):
         check(0)
         runs.finished.clear()
     how = dict(rate=1e-4) if kind else {}
-    train(net, critic, runs, rng, Settings(updates=updates, **how), after)
-    check(updates)
+    plan = Settings(updates=updates, stop=stop, **how)
+    train(net, critic, runs, rng, plan, after)
+    check(stop or updates)
 
 
 def finished(kind=""):
@@ -570,6 +571,7 @@ def main():
     parser.add_argument("--directors", nargs="*", help="tune only these")
     parser.add_argument("--seed", type=int, default=0, help="of the training")
     parser.add_argument("--updates", type=int, default=600)
+    parser.add_argument("--stop", type=int, help="end the plan of --updates here")
     parser.add_argument("--no-start", action="store_true", help="do not copy first")
     others = ", ".join([*LIMITS, *MECHANISMS, "failures"])
     parser.add_argument("--world", default="", help=f"train more in: {others}")
@@ -577,7 +579,9 @@ def main():
     for part in options.parts:
         if part == "train":
             start = not options.no_start
-            train_policy(options.seed, start, options.updates, options.world)
+            train_policy(
+                options.seed, start, options.updates, options.world, options.stop
+            )
         else:
             PARTS[part](options.teams, options.directors)
 
