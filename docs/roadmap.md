@@ -13,10 +13,11 @@ The [plan](swe/plan.md) has the tasks of the first two items.
 - [x] **Theory.** T1 to T4 with proofs, and their formulas and numerical checks in code (task 1).
   - [T1 to T4](swe/theory.md) hold in all [checks](../tests/test_swe_theory.py).
 - [x] **World and baselines.** The simulator, the baselines, and the check of the room (tasks 2 to 7).
-  - There is [enough room](swe/results.md#the-room-above-the-best-fixed-workflow): with 10 workers, a heuristic that adapts is 2 points better than the best fixed workflow, and 3 points if it knows the workers.
-- [ ] **Policy and PPO.** Starts only after the check of the room. Settles H13 to H16.
-  - Now: the training runs of task 10 in the [plan for PPO](swe/plan-ppo.md). Seeds 0 and 1 are trained; there is no third seed, to save time. The other runs and the final comparison follow in one chain on WSL.
-- [ ] **Outputs and review.** The outputs and figures of the [design](swe/design.md#9-outputs), and one review by Codex.
+  - There is [enough room](swe/results.md#the-room-above-the-best-fixed-workflow): with 10 workers, a heuristic that adapts is 2.5 points better than the best fixed workflow, and 3 points if it knows the workers.
+- [x] **Policy and PPO.** Starts only after the check of the room. Settles H13 to H16.
+  - With 10 and 20 workers, RL is [5 to 6 points better](swe/results.md#answers) than the best fixed workflow and 3 to 4 points better than the best heuristic, for both seeds. H13, H14 and H15 hold. H16 holds only for RL: broadcast does not fall.
+- [x] **Outputs and review.** The outputs and figures of the [design](swe/design.md#9-outputs), and one review by Codex.
+  - The [results](swe/results.md) have all outputs. A cheap team loses against one strong model on score, and wins only with 20 workers, 8 times the money and few false alarms. Codex made 20 findings, and the fixes are in `65dd664`. The optional mixed team is not built.
 
 ### OI experiment
 

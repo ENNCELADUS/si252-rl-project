@@ -6,7 +6,7 @@ The **SWE theory** is the main part: many cheap models build one software projec
 
 > Can a team of up to 20 cheap models build a software project better than one strong model, with little money and a deadline? When does the team win on score, money and time, and which workflow collapses when the team grows?
 
-The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H16, and what would make this part fail. This part is a simulation, and calls no model.
+The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H16, and what would make this part fail. This part is a simulation, and calls no model. The [results](swe/results.md) give the answers.
 
 ## OI experiment
 

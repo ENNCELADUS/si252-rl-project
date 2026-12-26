@@ -53,6 +53,13 @@ def tidy(axis, across="y"):
     axis.set_axisbelow(True)
 
 
+def above(figure, axis):
+    """One legend above all panels, so that it covers no line."""
+    marks, names = axis.get_legend_handles_labels()
+    how = dict(ncols=len(names), frameon=False, fontsize=9)
+    figure.legend(marks, names, loc="outside upper left", **how)
+
+
 def save(figure, name):
     figure.savefig(FIGURES / name, dpi=160, bbox_inches="tight")
     plt.close(figure)
@@ -96,13 +103,15 @@ def scaling():
         tidy(axis)
         axis.set_xticks(places, SIZES)
         axis.set_xlabel("Cheap workers $N$", fontsize=9, color=SOFT)
-    axes[0].legend(frameon=False, fontsize=8)
-    axes[2].legend(frameon=False, fontsize=8)
+    axes[1].set_ylim(top=38)
+    axes[2].set_ylim(top=8)
+    axes[2].legend(frameon=False, fontsize=8, loc="upper left")
+    above(figure, axes[0])
     save(figure, "swe-scaling.png")
 
 
 WORLDS = (
-    ("", "The world of the design, 3 policies"),
+    ("", "The world of the design, 2 seeds"),
     ("posts lose more", "Posts lose half of what they kept"),
     ("overload x3", "Overload by messages ×3"),
     ("copying x3", "Copied mistakes ×3"),
@@ -142,7 +151,10 @@ def worlds():
 
 def jobs():
     """Which tier gets which job, and where in the graph, for N = 10."""
-    names = ("RL", "heuristic", "fixed")
+    query = """SELECT director FROM swe_tuned WHERE team = '10' AND director IN
+        ('greedy', 'adaptive') ORDER BY objective DESC LIMIT 1"""
+    ((best,),) = read(query)
+    names = {"RL": "seed 0", "heuristic": best, "fixed": "fixed"}
     figure, axes = plt.subplots(
         1, 3, figsize=(11, 3.4), sharey=True, layout="constrained"
     )
@@ -150,7 +162,7 @@ def jobs():
         rows = read(
             """SELECT job, tier, SUM(jobs) FROM swe_jobs WHERE team = '10'
             AND director = ? GROUP BY job, tier""",
-            "seed 0" if name == "RL" else name,
+            names[name],
         )
         count = {(job, tier): value for job, tier, value in rows}
         table = [[count.get((job, tier), 0) for tier in (1, 2, 3, 4)] for job in JOBS]
@@ -240,7 +252,7 @@ def timeline():
         integrated = {}  # modules by place, because near labels would overlap
         for begin, end, worker, job, module in rows:
             if job == 6:  # integrate
-                axis.plot(begin, -0.9, marker="v", color=INK, ms=5)
+                axis.plot(begin, -0.9, marker="v", color=INK, ms=5, clip_on=False)
                 integrated.setdefault(round(begin / last * 60), []).append(module + 1)
                 continue
             color = KIND_COLORS[KINDS.get(job, "Other")]
@@ -273,7 +285,7 @@ def timeline():
 def training():
     """The objective on the tuning projects during the training."""
     figure, axes = plt.subplots(
-        1, 3, figsize=(10, 3), sharey=True, layout="constrained"
+        1, 3, figsize=(10, 3.3), sharey=True, layout="constrained"
     )
     for axis, team in zip(axes, (3, 10, 20), strict=True):
         for policy in ("seed 0", "seed 1", "seed 0, no start"):
@@ -308,7 +320,7 @@ def training():
         axis.set_xlabel("Updates of PPO", fontsize=9, color=SOFT)
         tidy(axis)
     axes[0].set_ylabel("Objective, points", fontsize=9, color=SOFT)
-    axes[0].legend(frameon=False, fontsize=8)
+    above(figure, axes[0])
     save(figure, "swe-training.png")
 
 
