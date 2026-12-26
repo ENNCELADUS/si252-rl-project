@@ -15,7 +15,7 @@ It starts only after the check of the room, and after the decision about the wor
 | Order | Item, then worker, then message. Each step sees the choice before it. | Design, section 6 |
 | Critic | A second network. In the training only, it also sees the hidden states and values. | Less noise in the advantages. The policy never sees them, and the critic is not used after the training. |
 | Value | The present true score plus the output of the critic | The critic learns only what still changes |
-| Start | The network copies the tuned adaptive heuristic. First the heuristic plays, then more and more the network, and the heuristic labels each state. | The network also learns states that its own errors cause |
+| Start | The network copies the better one of the tuned greedy and adaptive directors, for each team size. First the heuristic plays, then more and more the network, and the heuristic labels each state. | The network also learns states that its own errors cause |
 
 ## Tasks
 
@@ -24,5 +24,5 @@ It starts only after the check of the room, and after the decision about the wor
 - [x] **Task 9: training.** `Runs` (projects that start again when they end), `copy_heuristic`, `train`.
   - Tests: the sum of the rewards of a project is its objective. On a small project (2 modules, 2 workers, tests without errors, money for 4 drafts), PPO comes within 2 points of the exact best plan, from dynamic programming. It needs an NVIDIA card.
   - With money for only 2.7 drafts, PPO stops 5 points below the best plan, with and without a start. There, a test first pays only if the policy already knows how to go on.
-- [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 3 seeds, and one seed without the start. Choose between sampled and most likely orders on the tuning projects only.
+- [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 3 seeds, and one seed without the start. Each has 600 updates and takes about 2.5 hours. The world without one mechanism: 150 more updates from seed 0. Choose between sampled and most likely orders on the tuning projects only.
 - [ ] **Task 11: outputs** of [section 9](design.md#9-outputs) of the design, the figures and the results.

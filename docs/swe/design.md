@@ -216,7 +216,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | # | Assumption | Evidence that supports it | If it is false |
 |---|---|---|---|
 | **H13** | RL is better than the best fixed workflow for `N` = 10 and 20. | The 95% interval of the difference in the objective is above 0, for each seed | We report the difference, and which mechanism gives no room |
-| **H14** | RL is better than the adaptive heuristic. | The same | The strong result is then the heuristic from T1 to T3, and we say so |
+| **H14** | RL is better than the best heuristic: the better one of greedy and adaptive on the tuning projects. | The same | The strong result is then the heuristic from T1 to T3, and we say so |
 | **H15** | The gain of RL over the best fixed workflow grows with `N`. | The gain for `N` = 20 minus the gain for `N` = 3 has an interval above 0 | We show the curve |
 | **H16** | Broadcast becomes worse when workers are added, and RL does not. | The two curves over `N` | We show where T4 and the simulation differ |
 
@@ -226,11 +226,11 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 
 ## 9. Outputs
 
-1. **Scaling:** score, money, minutes and objective for `N` = 1, 3, 5, 10 and 20, with all baselines. Also the gain of RL over the best fixed workflow and over the adaptive heuristic.
+1. **Scaling:** score, money, minutes and objective for `N` = 1, 3, 5, 10 and 20, with all baselines. Also the gain of RL over the best fixed workflow and over the better one of the greedy and the adaptive director.
 2. **Communication limits:** the same gains when `η`, `λ_m`, `ρ_0` or the bandwidth becomes worse, one at a time. The baselines are tuned again at each point. The policy is not trained again.
 3. **What the policy learned:** who works on what, how fast it finds the good verifiers, the message level by state, when it waits for an upstream test, when it compacts, and which modules it leaves out. A heatmap shows which tier gets which job, on hubs, inner modules and leaves. We compare the waits, the number of posts and the compacts with T1 and T2.
 4. **Value of each mechanism:** take one away from the world, and measure the gain of RL again: memory, compact, several drafts, message levels, ripple. For each world, we tune the baselines again, and train the policy a little more from its present state.
-5. **Win map against the strong model:** over the price ratio and `φ`, for `N` = 3, 10 and 20, with the condition of T4.
+5. **Win map against the strong model:** the team gets 1, 2, 4 or 8 times the money, and all workers have the same `φ`, for `N` = 3, 10 and 20. We compare it with the condition of T4. Nothing is tuned or trained again. A lower price ratio needs no map: it only divides the money that the team pays.
 6. **One project as a time chart:** RL and the best fixed workflow on the same project.
 7. **Stress test:** workers become slow or go offline during the project. The policies do not know that this can occur.
 
