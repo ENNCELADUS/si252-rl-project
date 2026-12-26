@@ -94,6 +94,7 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/swe_rules.py`: the formulas T1 to T4 of the SWE theory
 - `src/cheap_teams/swe_dag.py`, `swe_belief.py`: the simulator of a software project, and what a director can know
 - `src/cheap_teams/swe_directors.py`, `swe_ppo.py`: the handcrafted directors, and the policy with its training
+- `src/cheap_teams/swe_scenes.py`: other versions of the world, for the experiments
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
 - `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts

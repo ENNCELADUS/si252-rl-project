@@ -783,15 +783,21 @@ def keep(thing, rows):
     return thing
 
 
-def play(project: Project, team: Team, policy, rng: torch.Generator) -> Result:
+def play(project: Project, team: Team, policy, rng, world=World, look=None) -> Result:
     """`policy` maps a `View` to an order for each run: item, worker, message, trust.
     The last two can be left out. When half of the runs are done, only the others go
-    on. So a policy that remembers something for each run needs `keep(rows)`."""
-    world = World(project, team, rng)
+    on. So a policy that remembers something for each run needs `keep(rows)`. `world`
+    can be a class with other rules. `look(world, view, order, runs)` sees each order,
+    and `runs` are the numbers of the runs."""
+    world = world(project, team, rng)
     left = torch.arange(world.runs, device=world.device)
     parts = []
     while len(left):
-        world.step(*policy(world.view()))
+        view = world.view()
+        order = policy(view)
+        if look is not None:
+            look(world, view, order, left)
+        world.step(*order)
         done = world.done
         if 2 * done.sum() >= len(left):
             parts.append((left[done], keep(world.result(), done)))

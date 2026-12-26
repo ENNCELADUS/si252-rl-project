@@ -439,13 +439,13 @@ def _fast(device):
     return torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda")
 
 
-def random_teams(rng: torch.Generator, runs: int, sizes=SIZES) -> World:
-    """New projects, with teams of mixed sizes."""
+def random_teams(rng: torch.Generator, runs: int, sizes=SIZES, world=World) -> World:
+    """New projects, with teams of mixed sizes. `world` can have other rules."""
     project, team = draw(rng, runs, PLACES)
     choice = torch.randint(len(sizes), (runs,), generator=rng, device=rng.device)
     size = torch.tensor(sizes, device=rng.device)[choice]
     missing = torch.arange(PLACES, device=rng.device) >= size[:, None]
-    return World(
+    return world(
         project, team._replace(price=team.price.masked_fill(missing, torch.inf)), rng
     )
 

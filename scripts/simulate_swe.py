@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from cheap_teams.swe_dag import Project, Result, Team, draw, play, strong_team
+from cheap_teams.swe_dag import Result, World, play
 from cheap_teams.swe_directors import DIRECTORS, near, settings
 from cheap_teams.swe_ppo import (
     Learned,
@@ -27,6 +27,7 @@ from cheap_teams.swe_ppo import (
     save,
     train,
 )
+from cheap_teams.swe_scenes import projects, scene
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
@@ -51,16 +52,7 @@ def pick(values, rows):
     return type(values)(*(v[rows] for v in values))
 
 
-def projects(seed: int, count: int, team: str) -> tuple[Project, Team]:
-    """`team` is a number of cheap workers, or "strong 1" or "strong 3"."""
-    copies = team.removeprefix("strong ")
-    if copies == team:
-        return draw(seeded(seed), count, int(team))
-    project, _ = draw(seeded(seed), count, 1)
-    return strong_team(seeded(seed + 1), project, int(copies))
-
-
-def run(name, table, project, team, seed, informed=False) -> Result:
+def run(name, table, project, team, seed, informed=False, world=World) -> Result:
     """Plays each setting of `table` on each project: [setting, project]."""
     count, runs = len(next(iter(table.values()))), len(project.money)
     parts = []
@@ -68,19 +60,21 @@ def run(name, table, project, team, seed, informed=False) -> Result:
         here = pick(project, rows % runs), pick(team, rows % runs)
         chosen = {key: values[rows // runs] for key, values in table.items()}
         director = DIRECTORS[name](chosen, known=here[1] if informed else None)
-        parts.append(play(*here, director, seeded(seed + len(parts))))
+        parts.append(play(*here, director, seeded(seed + len(parts)), world))
     return Result(*(torch.cat(p).view(count, runs) for p in zip(*parts, strict=True)))
 
 
 def tune(name: str, team: str) -> tuple[dict, float]:
     """The best setting on the tuning projects, and its objective there."""
-    project, workers = projects(TUNING, max(p for _, p in ROUNDS), team)
+    project, workers = projects(seeded(TUNING), max(p for _, p in ROUNDS), team)
+    world, _ = scene(team)
     table = settings(name, ROUNDS[0][0], DEVICE)
     for turn, (count, runs) in enumerate(ROUNDS):
         assert len(next(iter(table.values()))) == count
         rows = slice(0, runs)
         here = pick(project, rows), pick(workers, rows)
-        value = run(name, table, *here, TUNING + 100 * turn).objective.mean(dim=1)
+        value = run(name, table, *here, TUNING + 100 * turn, world=world)
+        value = value.objective.mean(dim=1)
         best = value.argsort(descending=True)
         if turn + 1 < len(ROUNDS):
             following = ROUNDS[turn + 1][0]
@@ -140,7 +134,7 @@ def tune_all(teams, only):
 def room(teams, _):
     """All tuned directors on the projects for the results."""
     for team in teams:
-        project, workers = projects(ROOM, PROJECTS, team)
+        project, workers = projects(seeded(ROOM), PROJECTS, team)
         names = ["fixed", "adaptive"]
         if "strong" not in team:
             names = [*DIRECTORS, "informed"]
@@ -163,9 +157,9 @@ def room(teams, _):
         store("swe_room", columns, rows, 2)
 
 
-def run_net(net, project, team, seed, heat=1.0) -> Result:
+def run_net(net, project, team, seed, heat=1.0, world=World) -> Result:
     """Plays each project once with the policy. The results are [1, project]."""
-    result = play(project, team, Learned(net, heat, seed), seeded(seed))
+    result = play(project, team, Learned(net, heat, seed), seeded(seed), world)
     return Result(*(values[None] for values in result))
 
 
@@ -177,7 +171,7 @@ def train_policy(seed: int, start: bool, updates: int):
     rng = seeded(TRAINING + seed)
     net, critic = make(rng)
     runs = Runs(lambda count: random_teams(rng, count), 1024)
-    checks = {team: projects(TUNING, 1024, team) for team in ("3", "10", "20")}
+    checks = {team: projects(seeded(TUNING), 1024, team) for team in ("3", "10", "20")}
     begin, columns = time.time(), ("policy", "step", "measure", "value")
 
     def check(step):
