@@ -59,6 +59,7 @@ export default function (pi: ExtensionAPI) {
 			next[list] = [...next[list], { role: "user", content }];
 		}
 		// A model can think in circles until its limit.
+		if (answer.budget) next.reasoning = { max_tokens: answer.budget };
 		if (!answer.think && next.messages) next.reasoning = { effort: "none" };
 		return next;
 	});

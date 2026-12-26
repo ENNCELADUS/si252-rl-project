@@ -126,8 +126,8 @@ One API call is one answer of a model. A model usually needs one call for each c
 - **Last calls of a worker.** Qwen uses `bash` even if only `save` and `post` are offered. So a worker must use one named tool: `save` if one written file is not saved, else `post`. Gemma can choose while its two files are not saved. A tester is told to use `none` if it is not sure, because a false report can damage a right program.
 - **The tested program.** A tester cannot change `team/main.cpp`. If it replaces the file, its verdict is refused, and it gets the right file again.
 - **Models alone** have no jobs and no limits inside the run. They save and submit when they want. Only the last 2 of the 80 calls are kept for `save` and `post`.
-- **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 16,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50. For this, it knows the tokens of the last call, and it counts one token for each new byte.
-- If an answer is cut off, it counts as a call, and the model gets a message to think less. The next answer of a worker is then without thinking. In the first live run, Qwen thought in circles in 6 answers, and this took 16 of its 24 minutes.
+- **Tokens.** One answer has at most 64,000 tokens for GPT and DeepSeek, and 32,000 for the workers, with thinking. Before each call, the runner lowers this limit so that the call cannot pass $0.50. For this, it knows the tokens of the last call, and it counts one token for each new byte.
+- If an answer is cut off, it counts as a call, and the model gets a message to think less. The next answer of a worker is then without thinking. In the first live run, with a limit of 16,000, Qwen was cut off in 6 answers, and this took 16 of its 24 minutes.
 
 | Example | Calls at most |
 |---|---|
@@ -273,7 +273,23 @@ The models can know these problems, because they are older than the models. This
 
 ### Thinking levels
 
-All models use `high`, except workers after a cut off answer and in their last calls. If the money limit cuts off more than a quarter of GPT's answers in the pilot, GPT uses `medium`.
+DeepSeek, Gemma and GPT use `high`. Qwen has a budget of 16,000 tokens for its thoughts, or half of the answer if the money limit makes the answer shorter. A worker does not think after a cut off answer and in its last calls.
+
+We sent the 9 worker prompts that were cut off in the live runs again, 97 times in total:
+
+| Model | Setting | Answers | Cut off | Longest answer |
+|---|---|---|---|---|
+| Qwen | `high` or `medium`, no budget | 28 | 0 | 29,011 tokens, 5.4 minutes |
+| Qwen | budget 16,000 | 21 | 0 | 17,621 tokens, 3.3 minutes |
+| Qwen | budget 8,000 | 28 | 0 | 10,947 tokens, 2.3 minutes |
+| Gemma | `high`, `medium` or budget 8,000 | 20 | 7 | 17,412 tokens, or no end before the limit of 32,000 or 64,000 |
+
+- OpenRouter lists no thinking levels for the workers, and `medium` had no clear effect. With `medium`, 2 of 6 answers of Gemma were cut off, and 3 of 6 with `high`.
+- Qwen follows its budget, and then uses a tool. We asked 12 times for `slow.cpp` with each budget. With 16,000, 6 first versions solved the first example, and with 8,000 only 3.
+- Gemma has no budget. Its answers ended before 18,000 tokens or not at all. So a limit above 32,000 would only take more time.
+- With these limits, the live run 22 ended after 17.2 minutes with a post in all 10 jobs. No answer of Qwen was cut off (0 of 34), and one answer of Gemma was.
+
+If the money limit cuts off more than a quarter of GPT's answers in the pilot, GPT uses `medium`.
 
 ### Money
 

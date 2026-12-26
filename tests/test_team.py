@@ -240,8 +240,10 @@ def test_requests_and_prices(provider, tmp_path):
         model, lead = body["model"], body["model"] == team.LEAD_MODEL
         routing = {"only": [team.PROVIDERS[model]], "allow_fallbacks": False}
         assert body["provider"] == routing and body["service_tier"] == "default"
-        assert body["max_tokens"] == (team.ANSWER_TOKENS if lead else 16_000)
-        assert body["reasoning"] == {"effort": "high"} and key == "Bearer test-key"
+        assert body["max_tokens"] == (64_000 if lead else 32_000)
+        qwen = model == team.WORKERS["qwen"]
+        thoughts = {"max_tokens": 16_000} if qwen else {"effort": "high"}
+        assert body["reasoning"] == thoughts and key == "Bearer test-key"
     assert len(result["calls"]) == len(seen) == 4 and result["wasted"] == 0
     expected = sum((1000 * i + 100 * o) / 1e6 * n for i, o, n in (
         (0.098, 0.294, 2), (0.075, 0.225, 1), (0.03, 0.13, 1)))  # fmt: skip
@@ -347,8 +349,9 @@ def test_a_worker_thinks_less_after_a_cut_off_answer(provider, tmp_path):
     look = tool("bash", command="true")
     script[team.WORKERS["qwen"]] = [CUT_OFF, look, look, post("no_bug")]
     start(tmp_path, controller=plan((WRITE, REST, REST), (REST, REST, TEST)))
-    effort = [b["reasoning"]["effort"] for _, _, b in seen]
-    assert effort == ["high"] * 3 + ["high", "none", "high", "high"]
+    lead, qwen = {"effort": "high"}, {"max_tokens": team.QWEN_THOUGHTS}
+    thoughts = [b["reasoning"] for _, _, b in seen]
+    assert thoughts == [lead] * 3 + [qwen, {"effort": "none"}, qwen, qwen]
     after = seen[4][2]
     assert "one concrete test" in last_text(after) and len(after["tools"]) == 6
     assert "tool_choice" not in after
@@ -479,6 +482,21 @@ def test_the_reserve_covers_text_with_one_token_for_each_byte(tmp_path):
         assert 1000 <= limit and most <= agent.reserved <= 0.04
     finally:
         run.settle(agent, {"usage": usage, "reason": "stop"})
+        shutil.rmtree(agent.root)
+
+
+def test_the_thoughts_of_qwen_fit_in_a_small_answer(tmp_path):
+    """The provider refuses a budget that is not smaller than the token limit."""
+    run = team.Run(PROBLEM, "solo", tmp_path / "log")
+    agent = team.Agent(run, "qwen-1", team.QWEN, team.WORKERS["qwen"], "")
+    agent.begin(TEST, 8, 1)
+    try:
+        run.spent = team.MONEY - 0.001
+        answer = run.allow(agent, 1000)
+        assert 1000 <= answer["max_tokens"] < team.QWEN_THOUGHTS
+        assert 0 < answer["budget"] < answer["max_tokens"]
+    finally:
+        agent.reserved = 0.0
         shutil.rmtree(agent.root)
 
 

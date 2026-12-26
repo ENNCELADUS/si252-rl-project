@@ -69,7 +69,8 @@ RETRY = {"maxRetries": 12, "maxAgentDelayMs": 60_000}
 NOT_SENT = re.compile(
     r"before secure TLS connection|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|^[45]\d\d\b"
 )
-ANSWER_TOKENS, WORKER_TOKENS = 64_000, 16_000
+ANSWER_TOKENS, WORKER_TOKENS = 64_000, 32_000
+QWEN_THOUGHTS = 16_000  # a budget; Gemma has none, and both have no effort levels
 EXTRA_TOKENS = 400  # for the text that pi_extension.ts adds after it reports the size
 RESERVED = (2, 1, 2, 1)  # last calls of each kind of work that can only save and post
 SUMMARY, TEXT_LENGTH, PROOF = 300, 6_000, 2_000
@@ -430,7 +431,10 @@ class Run:
             answer = {"max_tokens": limit, "only": only, "hide": hide, "text": text}
             # A worker that thought in circles until its limit often does it again.
             circles = agent.cut_off and agent.member != LEAD
-            return answer | {"think": not agent.last and not circles}
+            answer["think"] = not agent.last and not circles
+            if agent.member == QWEN:  # its provider refuses a budget above the limit
+                answer["budget"] = min(QWEN_THOUGHTS, limit // 2)
+            return answer
 
     def _last_turn(self, agent: Agent) -> tuple[list[str], str]:
         """The tools that are left, and a text. Qwen follows only a choice with one
