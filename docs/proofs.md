@@ -1,4 +1,4 @@
-# Proofs of L1–L6
+# OI proofs: L1–L6
 
 The statements and the symbols are in the [method](method.md#results). Each result has a numerical check in [test_lead.py](../tests/test_lead.py).
 

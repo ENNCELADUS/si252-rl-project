@@ -1,12 +1,12 @@
-# Design: many cheap models build one software project (Part II)
+# SWE design: many cheap models build one software project
 
-Approved on 2026-12-26. Part I is the test of three real models, with its own [design](oi-design.md). Part II is a simulation. It does not call a model.
+Approved on 2026-12-26. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](oi-design.md).
 
 ## 1. Purpose
 
 **Question.** One team of up to 20 different cheap models builds a full software project, with little money and a deadline. Can a rule learned by RL direct it better than a good fixed workflow, and better than a good adaptive one? When does the team beat one strong model?
 
-**Why a new world.** In Part I, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../results.md#controllers)). We measured why, on 400 random teams:
+**Why a new world.** In the OI experiment, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../results.md#controllers)). We measured why, on 400 random teams:
 
 - If we could select the best routine for each team, the gain would be only 0.7 ± 0.3 points. So the world has little to win, and PPO is not the main limit.
 - Each run has one problem and a new team. So there is no time to learn who is good.
@@ -29,19 +29,19 @@ In a project, an early choice has late effects. The controller can learn who is 
 - The policy sees something that the baselines do not see.
 - The results do not say where RL does not help.
 
-**Not in scope:** real model calls, changes to the Part I runner, and training of language models.
+**Not in scope:** real model calls, changes to the runner of the OI experiment, and training of language models.
 
 ## 2. Decisions
 
 | Topic | Decision | From |
 |---|---|---|
-| Real test of Part I | It stays as it is | User |
+| OI experiment | It is separate, with its own design | User |
 | World | A project as a graph of modules, with a shared small budget | User |
 | Team | Up to 20 different cheap models. No fixed lead. | User |
 | Messages | Three levels: bit, summary, full. The policy selects who gets what. | User |
 | Theorems | T1 to T4, corrected as in the [theory](../swe-theory.md) | User, with corrections shown to the user |
 | Controller | A dispatcher: when a worker is free, it selects the next job | User |
-| Code of Part I | `lead.py`, `arena.py`, `ppo.py` and `rule.npz` stay, because the real runner uses them. L1 to L6 stay. | My choice |
+| Code of the OI experiment | `lead.py`, `arena.py`, `ppo.py` and `rule.npz` stay, because the real runner uses them. L1 to L6 stay. | My choice |
 | Library | PyTorch for the simulator and the policy, on the RTX 4060 | My choice: the policy needs attention and automatic gradients |
 
 ### Approaches
@@ -139,8 +139,8 @@ A finished verification leaves one post. The controller selects a **level** and 
 - One budget of money and one deadline for the full project. They depend only on the project, and not on the team. So all team sizes get the same limits.
 - **Money:** 0.4 to 1.0 times the price of one draft, two tests and one fix for each module, by a tier 3 worker in the middle of its ranges. **Deadline:** 0.4 to 1.0 times the minutes of the same jobs, with 5 workers: one fifth of the total work, plus the longest path. So in most projects, not everything is possible.
 - At the deadline or without money, the project ends as with *deliver*. A job starts only if its highest price fits in the money that is left.
-- **Objective:** the score, minus `0.05·` share of the money used, minus `0.05·` share of the time used, as in Part I. It compares directors of the same team.
-- **The strong model** has the same deadline, but no money limit. With the money of the cheap team, it could do almost nothing. We compare it on score, money and minutes, with the [win rule](../research-question.md) of Part I, and not on the objective.
+- **Objective:** the score, minus `0.05·` share of the money used, minus `0.05·` share of the time used, as in the OI experiment. It compares directors of the same team.
+- **The strong model** has the same deadline, but no money limit. With the money of the cheap team, it could do almost nothing. We compare it on score, money and minutes, with the [win rule](../research-question.md) of the OI experiment, and not on the objective.
 
 ### Values
 
@@ -152,15 +152,15 @@ All ranges go into one table in the code. **They are committed before any baseli
 | Spread of job minutes (log-sd) | 0.5–0.8 | 0.60 for Gemma and 0.74 for Qwen, 49 jobs |
 | Median minutes of a job | 1–6, by tier | 1.9 for Gemma and 2.9 for Qwen, at most 10.8 |
 | Failed call | 0.02 for each job | 19 of 818 calls ended with an error |
-| Price of a job of the strong model | $0.10–0.15 | One solution of GPT costs $0.04–0.25 in Part I. The tiers then cost $0.001–0.015, and the real jobs cost $0.0035 (Qwen) and $0.011 (Gemma). |
-| False alarms `φ` | 0.05–0.4, by tier | As in Part I |
+| Price of a job of the strong model | $0.10–0.15 | One solution of GPT costs $0.04–0.25 in the OI experiment. The tiers then cost $0.001–0.015, and the real jobs cost $0.0035 (Qwen) and $0.011 (Gemma). |
+| False alarms `φ` | 0.05–0.4, by tier | As in the OI experiment |
 | Find `t`: special kind, other kinds | 0.5–0.9, 0.05–0.4 | Not known. The early runs have too few true bugs. |
-| Skill `a(z)` of the strong model: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | With the factors of the tiers, the cheap workers are near the ranges of Part I |
+| Skill `a(z)` of the strong model: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | With the factors of the tiers, the cheap workers are near the ranges of the OI experiment |
 | `γ`, `ψ` | 0.1–0.6, 0.3–0.9 | Not known |
 | `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](../literature-review.md)) |
 | `η`, `η_F` | 0.2–0.7, 0–0.2 | Not known |
 | `λ_m`, `λ_L` | 0.02–0.3, 0–1 | Not known. Reading uses up room for reasoning ([review](../literature-review.md)). |
-| Strong model: other values | `t` 0.4–0.9 for all kinds, `φ` 0–0.4, `ν` 0–0.1, 0.5–2 times the minutes of a tier 3 worker, no price step at 32K | `φ` as in Part I, the others are not known |
+| Strong model: other values | `t` 0.4–0.9 for all kinds, `φ` 0–0.4, `ν` 0–0.1, 0.5–2 times the minutes of a tier 3 worker, no price step at 32K | `φ` as in the OI experiment, the others are not known |
 
 ## 4. What the controller sees
 
@@ -245,7 +245,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | `docs/swe-theory.md`, `docs/swe-results.md` | The model with the proofs, and the results |
 | `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_rules.py`, `test_swe_ppo.py` | See below |
 
-When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of Part I stay, as the reason for Part II.
+When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of the OI experiment stay, as the reason for this design.
 
 **Tests**
 
@@ -253,7 +253,7 @@ When these exist, update the [research question](../research-question.md), the [
 - Simulator: money and time never pass the limits, no job uses a hidden value in what the controller sees, a wrong ancestor gives 0 for its descendants, the ripple breaks the right share of children, and the same seed gives the same project.
 - The simulator gives the numbers of L1 for one module and one worker.
 - Policy: the mask holds, the chances of all orders add up to 1, a different order of workers or modules gives the same chances, and PPO comes near to the exact best plan on a very small project (2 modules, 2 workers).
-- All tests of Part I pass.
+- All tests of the OI experiment pass.
 
 ## 11. Order of the work
 

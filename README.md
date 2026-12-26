@@ -2,9 +2,9 @@
 
 Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*).
 
-The project has two parts. The main theory asks when many cheap models can build one software project better than one strong model. It is a simulation, and its code does not exist yet.
+The **SWE theory** is the main part of the project. It asks when many cheap models can build one software project better than one strong model. It is a simulation, and its code does not exist yet.
 
-The experiment is about olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
+The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
 
 **Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
@@ -15,13 +15,13 @@ Read them in this order.
 | Document | Question it answers |
 |---|---|
 | [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
-| [Theory of Part II](docs/swe-theory.md) | Software project: when to wait, what to read, how many drafts, and when a large team wins? |
-| [Design of Part II](docs/spec/swe-design.md) | How do up to 20 cheap models build one software project in simulation? |
-| [Plan of Part II](docs/spec/swe-plan.md) | How do we build the simulation, step by step? |
-| [Method of Part I](docs/method.md) | Olympiad problems: what is the problem in math, and what follows from it? |
-| [Proofs of Part I](docs/proofs.md) | Why are the results L1 to L6 true? |
-| [Design of Part I](docs/spec/oi-design.md) | How do we simulate it, and how do we test real models? |
-| [Results of Part I](docs/results.md) | What did the simulation show? |
+| [SWE theory](docs/swe-theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
+| [SWE design](docs/spec/swe-design.md) | How do up to 20 cheap models build one software project in simulation? |
+| [SWE plan](docs/spec/swe-plan.md) | How do we build the simulation, step by step? |
+| [OI method](docs/method.md) | What is the problem in math, and what follows from it? |
+| [OI proofs](docs/proofs.md) | Why are the results L1 to L6 true? |
+| [OI design](docs/spec/oi-design.md) | How do we simulate it, and how do we test real models? |
+| [OI results](docs/results.md) | What did the simulation show? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |

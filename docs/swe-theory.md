@@ -1,6 +1,6 @@
-# Theory of Part II
+# SWE theory: many cheap models build one software project
 
-Four results about a project that many cheap models build together. The [design](spec/swe-design.md) describes the world. L1 to L6 of Part I are in the [method](method.md).
+Four results about a project that many cheap models build together. The [design](spec/swe-design.md) describes the world. L1 to L6, for one program, are in the [OI method](method.md).
 
 Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. We compared each formula with a small simulation. The [plan](spec/swe-plan.md) lists the tests that will repeat this.
 

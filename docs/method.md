@@ -1,4 +1,4 @@
-# Method
+# OI method
 
 How we describe one run in math, and what follows from it. The [design](spec/oi-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
 

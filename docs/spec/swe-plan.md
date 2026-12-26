@@ -1,4 +1,4 @@
-# Plan: steps 1 to 4 of Part II
+# SWE plan: steps 1 to 4 of the design
 
 > **For agentic workers:** use superpowers:executing-plans or superpowers:subagent-driven-development, one task at a time. The check boxes show the progress.
 
@@ -12,7 +12,7 @@
 
 ## Rules for all tasks
 
-- The files of Part I do not change, and all its tests pass.
+- The files of the OI experiment do not change, and all its tests pass.
 - No director gets a value that section 4 of the design does not list as visible.
 - Commit the ranges before any baseline is tuned (task 6).
 - The same seed gives the same result. Projects for tuning and for results have different seeds.
@@ -36,15 +36,15 @@ They go into the table of ranges with the others.
 
 | Value | Choice | Reason |
 |---|---|---|
-| Price of a job, compared with a draft | integration test 0.5, unit test 0.4, fix 0.5, prepare 0.5, compact 0.1 | Call limits of Part I: 20, 8, 8, 8, 10 |
+| Price of a job, compared with a draft | integration test 0.5, unit test 0.4, fix 0.5, prepare 0.5, compact 0.1 | Call limits of the OI experiment: 20, 8, 8, 8, 10 |
 | Minutes, compared with a draft | 0.7, 0.6, 0.7, 0.7, 0.2 | Not known |
 | Time limit of a job | 3 times its median minutes | The longest real job took 3.7 times the median |
-| Chance to find a simple bug | 0.4–0.9 | Part I |
+| Chance to find a simple bug | 0.4–0.9 | OI experiment |
 | Chance to find B1, B2, B3 for tiers 1 and 2 (weak kinds), 3, 4 | 0.05–0.4, 0.2–0.5, 0.4–0.7 | A general model has no special kind |
 | Context: start, growth by a draft, by another job | 4K, 12K, 8K tokens, and the messages | Real prompts: median 10K to 13K, 90% below 24K |
 | Price factor of a context of `L` tokens | `0.4 + 0.6·L/12K`, and the second part 3.3 times higher above 32K | Price step of Qwen |
 | Ramp-up | 6K tokens, and 0.25 times the minutes of a draft | Not known |
-| Odds factor of a fix: bit, best detail `g` | 1–1.5, 2–6 | Part I: up to 7.5 for full posts |
+| Odds factor of a fix: bit, best detail `g` | 1–1.5, 2–6 | OI experiment: up to 7.5 for full posts |
 | Copying `ρ_0` and overload `λ_m` of a summary | One quarter, and one half, of those of a full post | Not known |
 | Channel | 1K–4K tokens for each minute | Not known |
 
@@ -87,7 +87,7 @@ veto_bound(false, silent, workers, rounds) -> float
   - T3: `breadth_gain` is within 4 standard errors of a simulation for `(b, ρ_fam)` = (0.4, 0), (0.55, 0.3), (0.2, 1). `Q(b)` never falls in `b`. `Q` for `t` = 0.3, 0.6, 0.9 with `φ = t/3`, `a = b = 0.4`, `k = 4` is 0.46, 0.56, 0.70.
   - T4: on 500 random graphs, a busy dispatcher ends before `longest_time`. For 1 to 40 workers, "in time" is the same as `workers >= workers_needed`. For 3, 10 and 20 workers, the share of right programs that pass is below `veto_bound` + 0.01.
 - [ ] **Code**, then link the formulas and the tests in the [theory](../swe-theory.md).
-- [ ] **Commit:** `feat: add the formulas T1 to T4 of Part II`
+- [ ] **Commit:** `feat: add the formulas T1 to T4 of the SWE theory`
 
 ### Task 2: Random projects and teams
 
@@ -114,7 +114,7 @@ A smaller project fills its last places with modules that are not `real`. Module
   - `find[state] >= false` for each worker and each state.
   - Money and deadline are the same for each `workers`, with the same seed. (Draw the project before the team.)
 - [ ] **Code.** Draw everything without a loop over the projects.
-- [ ] **Commit:** `feat: draw random projects and teams for Part II`
+- [ ] **Commit:** `feat: draw random projects and teams for the SWE simulation`
 
 ### Task 3: The world with its basic jobs
 
@@ -207,7 +207,7 @@ class Belief:
 
 ### Task 6: Freeze the ranges, then the simple baselines
 
-- [ ] **Commit the ranges first**, alone: `chore: freeze the ranges of Part II`. After this commit, only section 8 of the design permits a change.
+- [ ] **Commit the ranges first**, alone: `chore: freeze the ranges of the SWE simulation`. After this commit, only section 8 of the design permits a change.
 
 **Files:** modify `src/cheap_teams/swe_rules.py`, `tests/test_swe_rules.py`
 

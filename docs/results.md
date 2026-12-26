@@ -1,4 +1,4 @@
-# Results in simulation
+# OI results in simulation
 
 What the [model](method.md) says about the three questions. All numbers come from [simulate.py](../scripts/simulate.py), with random teams from the [ranges of the design](spec/oi-design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 

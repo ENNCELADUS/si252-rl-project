@@ -1,4 +1,4 @@
-# Design: an RL rule that directs three cheap models, and no visible score
+# OI design: an RL rule that directs three cheap models, and no visible score
 
 Approved on 2026-12-25. Since 2026-12-26, the main test has three sides. The design of the first team is in Git at `bfec43b`. The [roadmap](../roadmap.md) shows what is done.
 
