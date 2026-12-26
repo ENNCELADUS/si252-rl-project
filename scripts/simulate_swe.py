@@ -126,6 +126,14 @@ def load_setting(name, team) -> dict:
     return json.loads(text)
 
 
+def heuristic(team) -> str:
+    """The better one of the greedy and the adaptive director, by the tuning."""
+    query = """SELECT director FROM swe_tuned WHERE team = ?
+        AND director IN ('greedy', 'adaptive') ORDER BY objective DESC LIMIT 1"""
+    with closing(sqlite3.connect(DATABASE)) as db:
+        return db.execute(query, (team,)).fetchone()[0]
+
+
 def load(name, team):
     setting = load_setting(name, team)
     return {key: torch.tensor([v], device=DEVICE) for key, v in setting.items()}
@@ -228,7 +236,7 @@ def train_policy(seed: int, start: bool, updates: int, kind: str = ""):
             check(update + 1)
 
     if start and not kind:
-        tuned = {n: load_setting("adaptive", str(n)) for n in SIZES}
+        tuned = {n: load_setting(heuristic(str(n)), str(n)) for n in SIZES}
         say = partial(print, name, flush=True)
         teacher = Teacher(tuned, DEVICE)
         copy_heuristic(net, runs, teacher, rng, COPIES, say=say)
@@ -296,6 +304,7 @@ def play_all(team: str, looks=None, plays=PLAYS) -> dict[str, Result]:
             director = DIRECTORS[tuned](table, known=known)
             result = play(project, workers, director, seeded(FINAL + 7), world, look)
         results[name] = Result(*(v.view(plays, PROJECTS).mean(dim=0) for v in result))
+    results["heuristic"] = results[heuristic(tuned_for)]
     seeds = [results[n] for n in names if n.startswith("seed") and "start" not in n]
     if seeds:
         parts = zip(*seeds, strict=True)
@@ -320,20 +329,20 @@ def compare(teams, _):
     for team, results in everything.items():
         for name, result in results.items():
             means.append((team, name, *(v.mean().item() for v in result)))
-            for other in ("fixed", "adaptive"):
-                if name != other:
+            for other in ("fixed", "greedy", "adaptive", "heuristic"):
+                if other in results and name != other:
                     gap(team, name, team, other, minus(result, results[other]))
             for strong in ("strong 1", "strong 3"):
                 if strong in everything and "strong" not in team:
-                    against = everything[strong]["adaptive"]
+                    against = everything[strong]["heuristic"]
                     values = minus(result, against)
                     del values["objective"]  # it has no price for the strong money
-                    gap(team, name, strong, "adaptive", values)
+                    gap(team, name, strong, "heuristic", values)
                     wins = (result.score >= against.score) & (
                         (result.money <= against.money)
                         & (result.minutes <= against.minutes)
                     )
-                    gap(team, name, strong, "adaptive", {"wins": wins.float()})
+                    gap(team, name, strong, "heuristic", {"wins": wins.float()})
     if {"3", "20"} <= set(teams):  # H15 and H16
         few, many = everything["3"], everything["20"]
         for name in few.keys() & many.keys():
@@ -347,7 +356,7 @@ def compare(teams, _):
     for team, name, *values in means:
         print(f"{team:20} {name:18}", *(f"{v:9.4f}" for v in values), flush=True)
     for team, name, other_team, other, column, value, error in gaps:
-        if column == "objective":
+        if column == "objective" and other in ("", "fixed", "heuristic"):
             text = f"{100 * value:6.2f} ± {100 * error:.2f}"
             print(f"{team:20} {name:18} - {other_team} {other:9} {text}", flush=True)
 

@@ -532,7 +532,7 @@ def _some(values, rows):
 
 
 class Teacher:
-    """The tuned adaptive heuristic, with the settings of the nearest team size."""
+    """The best tuned heuristic, with the settings of the nearest team size."""
 
     def __init__(self, tuned: dict[int, dict], device):
         self.sizes = torch.tensor(sorted(tuned), device=device)

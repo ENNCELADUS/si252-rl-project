@@ -19,7 +19,7 @@ INK, SOFT, GRID = "#191919", "#666666", "#e7e7e7"
 # One color for each director, in all figures.
 STYLE = {
     "RL": ("RL policy", "#257de0", "o"),
-    "adaptive": ("Adaptive heuristic", "#f47230", "s"),
+    "heuristic": ("Best heuristic", "#f47230", "s"),
     "fixed": ("Best fixed workflow", "#00b894", "D"),
     "broadcast": ("Broadcast", "#8a8a8a", "v"),
 }
@@ -73,13 +73,13 @@ def scaling():
         axis.set_title(f"{column.capitalize()}, points", fontsize=10, loc="left")
     for team, dash in (("strong 1", (6, 4)), ("strong 3", (2, 2))):
         ((score,),) = read(
-            "SELECT score FROM swe_results WHERE team = ? AND director = 'adaptive'",
+            "SELECT score FROM swe_results WHERE team = ? AND director = 'heuristic'",
             team,
         )
         axes[1].axhline(100 * score, color=SOFT, lw=1.5, dashes=dash)
         text = f"{team[-1]} strong model{'s' * (team[-1] == '3')}: {100 * score:.0f}"
         axes[1].text(0, 100 * score + 0.4, text, color=SOFT, fontsize=8)
-    for other in ("fixed", "adaptive"):
+    for other in ("fixed", "heuristic"):
         found = gaps("RL", other)
         label, color, marker = STYLE[other]
         shift = -0.06 if other == "fixed" else 0.06
@@ -120,7 +120,7 @@ def worlds():
     figure, axes = plt.subplots(
         1, 2, figsize=(9, 4), sharey=True, sharex=True, layout="constrained"
     )
-    for axis, other in zip(axes, ("fixed", "adaptive"), strict=True):
+    for axis, other in zip(axes, ("fixed", "heuristic"), strict=True):
         found, (label, color, marker) = gaps("RL", other), STYLE[other]
         for place, (world, _) in enumerate(WORLDS):
             team = f"10/{world}" if world else "10"
@@ -139,7 +139,7 @@ def worlds():
 
 def jobs():
     """Which tier gets which job, and where in the graph, for N = 10."""
-    names = [n for n in ("RL", "adaptive", "fixed")]
+    names = ("RL", "heuristic", "fixed")
     figure, axes = plt.subplots(
         1, 3, figsize=(11, 3.4), sharey=True, layout="constrained"
     )
@@ -253,9 +253,10 @@ def training():
                 steps, values = zip(*rows, strict=True)
                 values = [100 * v for v in values]
                 axis.plot(steps, values, color=color, lw=2, label=label)
-        for name in ("adaptive", "fixed"):
-            query = "SELECT objective FROM swe_tuned WHERE director = ? AND team = ?"
-            ((value,),) = read(query, name, str(team))
+        for name in ("heuristic", "fixed"):
+            query = """SELECT MAX(objective) FROM swe_tuned WHERE team = ?
+                AND (director = 'fixed') = ? AND director != 'broadcast'"""
+            ((value,),) = read(query, str(team), name == "fixed")
             label, color, _ = STYLE[name]
             dash = dict(lw=1.5, dashes=(6, 4))
             axis.axhline(100 * value, color=color, label=label, **dash)
