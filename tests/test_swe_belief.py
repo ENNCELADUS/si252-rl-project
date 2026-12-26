@@ -1,0 +1,153 @@
+"""Checks the filter that all directors of the SWE simulation share."""
+
+import math
+
+import torch
+from test_swe_dag import easy_world, order, random_policy, seeded, set_team, wait
+
+from cheap_teams.lead import more_odds
+from cheap_teams.swe_belief import MIDDLE, Belief
+from cheap_teams.swe_dag import (
+    BUG,
+    CLIFF,
+    DELIVER,
+    DRAFT,
+    FRESH,
+    INTERFACE,
+    ITEM,
+    RIGHT,
+    SIMPLE,
+    UNIT,
+    World,
+    draw,
+)
+
+
+def follow(world, belief, *item, **how):
+    order(world, *item, **how)
+    belief.update(world.view())
+
+
+def test_the_filter_is_bayes_if_the_workers_are_known():
+    world = easy_world(300, workers=5)
+    # The author has another family than the testers.
+    world.team.family[:, 0], world.team.family[:, 1:] = 0, 1
+    team, project = world.team, world.project
+    view = world.view()
+    belief = Belief(view, known=team)
+    follow(world, belief, DRAFT, 0, 0, worker=0)
+    wait(world)
+    belief.update(world.view())
+    hard = torch.full((300, 3), 0.15).scatter(1, project.guess[:, :1], 0.7)
+    # P(difficulty, state). The first context has only the ramp-up in it.
+    tired = math.exp(-MIDDLE["decay"] * 6_000 / CLIFF)
+    skill = more_odds(team.skill[:, 0], tired)
+    joint = torch.cat(
+        [skill[..., None], ((1 - skill) / 5)[..., None].repeat(1, 1, 5)], 2
+    )
+    joint = joint * hard[..., None]
+    for worker in (1, 2, 3, 4, 1):
+        length = world.context[:, worker] - FRESH + 6_000 * ~world.knows()[:, worker, 0]
+        follow(world, belief, UNIT, 0, 0, worker=worker)
+        wait(world)
+        belief.update(world.view())
+        bug = world.post_bug[:, 0, 0, worker]
+        find, false = team.find[:, worker], team.find[:, worker, :1]
+        odds = (-MIDDLE["decay"] * length / CLIFF).exp()[:, None]
+        chance = torch.maximum(more_odds(find, odds), false)
+        for state in (RIGHT, INTERFACE, 5):  # no mocks, and nobody finds state 5
+            chance[:, state] = false[:, 0]
+        like = torch.where(bug[:, None], chance, 1 - chance)
+        joint = joint * like[:, None]
+    expected = joint.sum(1) / joint.sum((1, 2))[:, None]
+    assert torch.allclose(belief.state[:, 0, 0], expected, atol=1e-5)
+
+
+def play_with_belief(runs, workers, seed, steps=None):
+    """Random orders, and the belief about the integrated versions at the end."""
+    project, team = draw(seeded(seed), runs, workers)
+    world, policy = World(project, team, seeded(seed + 1)), random_policy(seeded(3))
+    belief = Belief(world.view())
+    count = 0
+    while not world.done.all() and (steps is None or count < steps):
+        world.step(*policy(world.view()))
+        belief.update(world.view())
+        count += 1
+    return world, belief
+
+
+def test_the_belief_is_as_right_as_it_says():
+    world, belief = play_with_belief(2000, 10, seed=1)
+    state = belief.state[world.state >= 0]
+    assert torch.allclose(state.sum(1), torch.ones(len(state)), atol=1e-4)
+    on = world.live >= 0
+    said, true = belief.module_right()[on], (world.live_state == RIGHT)[on].float()
+    group = said.argsort().argsort() * 10 // len(said)
+    for g in range(10):
+        gap = said[group == g].mean() - true[group == g].mean()
+        assert abs(gap) < 0.07, f"group {g}: {gap:.3f}"
+
+
+def test_the_trust_finds_the_better_tester():
+    runs = 400
+    world = easy_world(runs, workers=5)
+    # Workers 1 and 4 are specialists. All project values are known to be calm here.
+    assert (world.team.tier[:, [1, 4]] == 1).all()
+    set_team(world, skill=0.5)
+    better = torch.rand(runs, generator=seeded(9)) < 0.5
+    for worker, good in ((1, better), (4, ~better)):
+        world.team.find[:, worker] = torch.where(good, 0.8, 0.3)[:, None]
+        world.team.find[:, worker, [RIGHT, 5]] = 0.1
+    world.project.kinds[:] = torch.eye(5)[0]
+    belief = Belief(world.view())
+    for turn in range(60):
+        module, job = turn // 6 % 10, turn % 3
+        if job == 0:
+            follow(world, belief, DRAFT, module, 0, worker=0)
+        else:
+            slot = turn // 3 % 2
+            follow(world, belief, UNIT, module, slot, worker=1 if job == 1 else 4)
+        wait(world)
+        belief.update(world.view())
+        world.context[:] = FRESH
+    trust = belief.trust()
+    assert ((trust[:, 1] > trust[:, 4]) == better).float().mean() > 0.6
+
+
+def test_a_worker_that_never_answers_looks_silent():
+    world = easy_world(20, workers=3)
+    world.team = world.team._replace(silent=torch.eye(3)[1].expand(20, 3))
+    belief = Belief(world.view())
+    for _ in range(8):
+        for worker in (1, 2):
+            world.state[:, 0, 0], world.author[:, 0, 0] = SIMPLE, 0
+            world.context[:] = FRESH
+            follow(world, belief, UNIT, 0, 0, worker=worker)
+            wait(world)
+            belief.update(world.view())
+    assert (belief.silent[:, 1] > belief.silent[:, 2] + 0.3).all()
+
+
+def test_the_belief_does_not_use_hidden_values():
+    """Two worlds with other hidden values, but the same view, give the same belief."""
+    project, team = draw(seeded(), 50, 5)
+    other = team._replace(skill=team.skill * 0.5, find=team.find * 0.5)
+    beliefs = [Belief(World(project, t, seeded(1)).view()) for t in (team, other)]
+    for name in ("find", "skill", "silent", "speed", "state"):
+        assert torch.equal(*(getattr(b, name) for b in beliefs))
+
+
+def test_a_report_lowers_the_belief_and_a_clean_test_raises_it():
+    world = easy_world(2000, workers=5)
+    belief = Belief(world.view())
+    follow(world, belief, DRAFT, 0, 0, worker=2)
+    wait(world)
+    belief.update(world.view())
+    before = belief.right()[:, 0, 0]
+    follow(world, belief, UNIT, 0, 0, worker=1)
+    wait(world)
+    belief.update(world.view())
+    bug = world.verdicts[:, 0, 0, 1, BUG] > 0
+    after = belief.right()[:, 0, 0]
+    assert (after[bug] < before[bug]).all() and (after[~bug] > before[~bug]).all()
+    assert ITEM[DELIVER, 0, 0]
