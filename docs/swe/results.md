@@ -22,5 +22,5 @@ This check came before the training of the policy, on 1,000 projects that no oth
 
 - **More workers do not help a fixed workflow.** From 5 to 20 workers, its objective stays between 7.4 and 8.1 points.
 - **To know the workers is worth more in a large team.** The informed heuristic is 3.2 points better than the adaptive one at `N` = 20, and only 0.3 points at `N` = 3. This is the room for a policy that learns about its workers.
-- **To wait for an upstream test seldom pays.** The tuned heuristics for 10 and 20 workers never wait, so they do not use T1. The deadline is too short for it. The best fixed workflows do wait, because they cannot repair a child in a different way.
+- **Directors differ on when to wait for an upstream test (T1).** All tuned fixed workflows wait. The tuned adaptive heuristics for 3, 10 and 20 workers never wait, and those for one worker and for strong models do.
 - **The opponent of the policy** is the better one of the greedy and the adaptive director, by their objective on the tuning projects: greedy for `N` = 1, 3 and 5, adaptive for 10 and 20. The policy also starts from it.
