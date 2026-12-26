@@ -243,7 +243,9 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | `src/cheap_teams/swe_belief.py` | The belief filter |
 | `src/cheap_teams/swe_directors.py` | The baselines |
 | `src/cheap_teams/swe_ppo.py` | The network and PPO |
-| `scripts/simulate_swe.py` | Tuning, training, tables `swe_…` in `results/results.sqlite`, figures. Each part can run alone. |
+| `src/cheap_teams/swe_scenes.py` | Other versions of the world, for outputs 2, 4 and 7 |
+| `scripts/simulate_swe.py` | Tuning, training, and the tables `swe_…` in `results/results.sqlite`. Each part can run alone. |
+| `scripts/plot_swe.py` | The figures, from these tables |
 | `docs/swe/theory.md`, `docs/swe/results.md` | The model with the proofs, and the results |
 | `tests/test_swe_*.py`, one for each file above | See below |
 
