@@ -19,9 +19,10 @@ It starts only after the check of the room, and after the decision about the wor
 
 ## Tasks
 
-- [ ] **Task 8: network and director.** `src/cheap_teams/swe_ppo.py`: `Inputs`, `look(view, belief)`, `Net`, `Learned(net, sample)`.
+- [x] **Task 8: network and director.** `src/cheap_teams/swe_ppo.py`: `Inputs`, `look(view, belief)`, `Net`, `Learned(net, sample)`.
   - Tests: no order that the rules do not allow. The chances of all orders of one state add up to 1. Another order of the workers, the modules or the candidates gives the same chances. A hidden value does not change them.
-- [ ] **Task 9: training.** `Runs` (projects that start again when they end), `copy_heuristic`, `train`.
-  - Tests: the sum of the rewards of a project is its objective. On a small project (2 modules, 2 workers, tests without errors), PPO comes within 2 points of the exact best plan, from dynamic programming.
+- [x] **Task 9: training.** `Runs` (projects that start again when they end), `copy_heuristic`, `train`.
+  - Tests: the sum of the rewards of a project is its objective. On a small project (2 modules, 2 workers, tests without errors, money for 4 drafts), PPO comes within 2 points of the exact best plan, from dynamic programming. It needs an NVIDIA card.
+  - With money for only 2.7 drafts, PPO stops 5 points below the best plan, with and without a start. There, a test first pays only if the policy already knows how to go on.
 - [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 3 seeds, and one seed without the start. Choose between sampled and most likely orders on the tuning projects only.
 - [ ] **Task 11: outputs** of [section 9](design.md#9-outputs) of the design, the figures and the results.

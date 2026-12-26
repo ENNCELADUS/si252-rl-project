@@ -9,22 +9,35 @@ import json
 import sqlite3
 import time
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 
 import torch
 
 from cheap_teams.swe_dag import Project, Result, Team, draw, play, strong_team
 from cheap_teams.swe_directors import DIRECTORS, near, settings
+from cheap_teams.swe_ppo import (
+    Learned,
+    Runs,
+    Settings,
+    Teacher,
+    copy_heuristic,
+    make,
+    random_teams,
+    save,
+    train,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
 SIZES = (1, 3, 5, 10, 20)
-TUNING, FINAL = 1_000, 2_000  # seeds. The training uses seeds from 10,000.
+TUNING, FINAL, TRAINING = 1_000, 2_000, 10_000  # seeds
 PROJECTS = 1_000  # for the results
 BATCH = 16_384
 # Rounds of the tuning: settings and projects. The best quarter of each round goes on,
 # with three changed copies of each.
 ROUNDS = ((256, 64), (128, 128), (64, 256), (16, 1024))
+COPIES = 400  # updates that copy the heuristic
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 COLUMNS = ("score", "money", "minutes", "objective")
 
@@ -92,11 +105,16 @@ def store(table, columns, rows, keys):
         db.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
 
 
-def load(name, team):
+def load_setting(name, team) -> dict:
     query = "SELECT setting FROM swe_tuned WHERE director = ? AND team = ?"
     with closing(sqlite3.connect(DATABASE)) as db:
         (text,) = db.execute(query, (name, team)).fetchone()
-    return {k: torch.tensor([v], device=DEVICE) for k, v in json.loads(text).items()}
+    return json.loads(text)
+
+
+def load(name, team):
+    setting = load_setting(name, team)
+    return {key: torch.tensor([v], device=DEVICE) for key, v in setting.items()}
 
 
 def interval(values):
@@ -105,18 +123,21 @@ def interval(values):
     return values.mean().item(), (1.96 * values.std() / len(values) ** 0.5).item()
 
 
-def tune_all(teams):
+def tune_all(teams, only):
     for team in teams:
         names = ("fixed", "adaptive") if "strong" in team else DIRECTORS
-        for name in names:
+        for name in only or names:
             start = time.time()
             best, value = tune(name, team)
             row = (name, team, json.dumps(best), value)
             store("swe_tuned", ("director", "team", "setting", "objective"), [row], 2)
-            print(f"{team:9} {name:10} {100 * value:6.2f}  {time.time() - start:.0f} s")
+            print(
+                f"{team:9} {name:10} {100 * value:6.2f}  {time.time() - start:.0f} s",
+                flush=True,
+            )
 
 
-def room(teams):
+def room(teams, _):
     """All tuned directors on the projects for the results."""
     for team in teams:
         project, workers = projects(FINAL, PROJECTS, team)
@@ -142,17 +163,74 @@ def room(teams):
         store("swe_room", columns, rows, 2)
 
 
+def run_net(net, project, team, seed, heat=1.0) -> Result:
+    """Plays each project once with the policy. The results are [1, project]."""
+    result = play(project, team, Learned(net, heat, seed), seeded(seed))
+    return Result(*(values[None] for values in result))
+
+
+def train_policy(seed: int, start: bool, updates: int):
+    """Copies the tuned heuristic if `start`, then improves the policy with PPO."""
+    name = f"seed {seed}" if start else f"seed {seed}, no start"
+    path = ROOT / f"results/swe_policy_{seed}{'' if start else '_no_start'}.pt"
+    torch.manual_seed(seed)
+    rng = seeded(TRAINING + seed)
+    net, critic = make(rng)
+    runs = Runs(lambda count: random_teams(rng, count), 1024)
+    checks = {team: projects(TUNING, 1024, team) for team in ("3", "10", "20")}
+    begin, columns = time.time(), ("policy", "step", "measure", "value")
+
+    def check(step):
+        rows = []
+        for team, (project, workers) in checks.items():
+            result = run_net(net, project, workers, TUNING + 1)
+            rows.append(
+                (name, step, f"objective {team}", result.objective.mean().item())
+            )
+        store("swe_training", columns, rows, 3)
+        text = "  ".join(f"{m[10:]}: {100 * v:.2f}" for _, _, m, v in rows)
+        print(f"{name} {step:5} {time.time() - begin:6.0f} s | {text}", flush=True)
+        save(net, path)
+
+    def after(update, numbers):
+        rows = [(name, update, key, value) for key, value in numbers.items()]
+        store("swe_training", columns, rows, 3)
+        if update % 10 == 0:
+            text = "  ".join(f"{k} {v:.4f}" for k, v in numbers.items())
+            print(f"{name} {update:5} {time.time() - begin:6.0f} s {text}", flush=True)
+        if (update + 1) % 50 == 0:
+            check(update + 1)
+
+    if start:
+        tuned = {n: load_setting("adaptive", str(n)) for n in SIZES}
+        say = partial(print, name, flush=True)
+        teacher = Teacher(tuned, DEVICE)
+        copy_heuristic(net, runs, teacher, rng, COPIES, say=say)
+        check(0)
+    train(net, critic, runs, rng, Settings(updates=updates), after)
+    check(updates)
+
+
 PARTS = {"tune": tune_all, "room": room}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("parts", nargs="*", default=list(PARTS), help=", ".join(PARTS))
+    parser.add_argument(
+        "parts", nargs="*", default=list(PARTS), help=", ".join([*PARTS, "train"])
+    )
     teams = [*map(str, SIZES), "strong 1", "strong 3"]
     parser.add_argument("--teams", nargs="*", default=teams)
+    parser.add_argument("--directors", nargs="*", help="tune only these")
+    parser.add_argument("--seed", type=int, default=0, help="of the training")
+    parser.add_argument("--updates", type=int, default=600)
+    parser.add_argument("--no-start", action="store_true", help="do not copy first")
     options = parser.parse_args()
     for part in options.parts:
-        PARTS[part](options.teams)
+        if part == "train":
+            train_policy(options.seed, not options.no_start, options.updates)
+        else:
+            PARTS[part](options.teams, options.directors)
 
 
 if __name__ == "__main__":

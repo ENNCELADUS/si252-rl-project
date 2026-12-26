@@ -228,8 +228,8 @@ Fixed(settings)                               # also broadcast, with its own gri
 Adaptive(settings, known=None)                # greedy: the same index, plans nothing ahead
 ```
 
-- [ ] **Tests:** each policy ends 100 projects with each team size, and gives only orders that the rules permit. `fixed` with a gate never drafts a child before all its parents are integrated. `broadcast` reads more posts for each job with 20 workers than with 5.
-- [ ] **Code**, then **commit:** `feat: add the fixed and greedy directors`
+- [x] **Tests:** each policy ends 100 projects with each team size, and gives only orders that the rules permit. `fixed` with a gate never drafts a child before all its parents are integrated. `broadcast` reads more posts for each job with 20 workers than with 5.
+- [x] **Code**, then **commit:** `feat: add the fixed and greedy directors`
 
 ### Task 7: Adaptive heuristic, strong model, and the check of the room
 
@@ -244,8 +244,8 @@ strong_team(rng, project, copies) -> Project, Team   # one or three strong model
 
 `Adaptive` gives each possible job an index: its expected gain in points for its price in money and time. The gain of a test is the exact value of its information for one step. The index uses the critical path, the risk of T1, the messages and the compact limit of T2, and it leaves out jobs that do not pay.
 
-- [ ] **Tests:** with a large wait price it never waits, and with slack it always waits. The strong model has no money limit and the same deadline. On 1,000 projects with 10 workers, `adaptive` is better than `broadcast`, with an interval above 0.
-- [ ] **Script:** `python scripts/simulate_swe.py tune room`
+- [x] **Tests:** with a large wait price it never waits, and with slack it always waits. The strong model has no money limit and the same deadline. On 1,000 projects with 10 workers, `adaptive` is better than `broadcast`, with an interval above 0.
+- [x] **Script:** `python scripts/simulate_swe.py tune room`
   - `tune`: four rounds for each baseline and each `N` in 1, 3, 5, 10, 20, with the same effort for each baseline: 256 settings on 64 projects, 128 on 128, 64 on 256, 16 on 1,024. The best quarter goes on, with three changed copies of each. Writes the best ones to the table `swe_tuned`.
   - `room`: the best settings on 1,000 other projects. Writes score, money, minutes and objective to `swe_room`, with paired 95% intervals against the best fixed workflow.
   - Each `N` runs alone, so the parts can run at the same time.

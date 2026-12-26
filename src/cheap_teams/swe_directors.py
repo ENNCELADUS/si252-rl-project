@@ -97,7 +97,7 @@ GRID = {
         "retry": (0.2, 0.5, 0.8),
     },
     "adaptive": {
-        "tries": (1.0, 2.0, 3.0, 5.0),  # planned programs of a module
+        "tries": (0.0, 1.0, 2.0, 3.0, 5.0),  # planned programs. 0 is the greedy one.
         "bonus": (0.0, 0.25, 0.5, 0.75),  # what a draft is worth if a fix can follow
         "hold": (0.0, 0.5, 0.7, 0.85),  # belief before the first integration
         "gate": (0.1, 0.3, 0.6, 1.1, 2.2, 99.0),  # price of a wait in T1
@@ -456,7 +456,8 @@ class Adaptive(Director):
             cost, least, hurry = price(job), points(job), urgent[:, None]
             if gain.dim() == 4:
                 cost, least, hurry = cost[..., None], least[..., None], hurry[..., None]
-            pays = gain > setting("stop", gain.dim()) * least
+            # A smaller gain is only an error of the rounding.
+            pays = gain > 1e-6 + setting("stop", gain.dim()) * least
             return (gain * hurry / cost.clamp(min=1e-9)) * pays
 
         blocks = [
