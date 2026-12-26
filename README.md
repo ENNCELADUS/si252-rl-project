@@ -17,7 +17,9 @@ Read them in this order.
 | [Proofs](docs/proofs.md) | Why are the results L1 to L6 true? |
 | [Design](docs/lead-team-design.md) | How do we simulate it, and how do we test real models? |
 | [Results](docs/results.md) | What did we find? |
-| [Design of Part II](docs/swe-design.md) | How do up to 20 cheap models build one software project in simulation? |
+| [Design of Part II](docs/spec/swe-design.md) | How do up to 20 cheap models build one software project in simulation? |
+| [Theory of Part II](docs/swe-theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
+| [Plan of Part II](docs/spec/swe-plan.md) | How do we build the simulation, step by step? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |

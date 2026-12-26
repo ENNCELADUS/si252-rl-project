@@ -1,12 +1,12 @@
 # Design: many cheap models build one software project (Part II)
 
-Approved on 2026-12-26. Part I is the test of three real models, with its own [design](lead-team-design.md). Part II is a simulation. It does not call a model.
+Approved on 2026-12-26. Part I is the test of three real models, with its own [design](../lead-team-design.md). Part II is a simulation. It does not call a model.
 
 ## 1. Purpose
 
 **Question.** One team of up to 20 different cheap models builds a full software project, with little money and a deadline. Can a rule learned by RL direct it better than a good fixed workflow, and better than a good adaptive one? When does the team beat one strong model?
 
-**Why a new world.** In Part I, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](results.md#controllers)). We measured why, on 400 random teams:
+**Why a new world.** In Part I, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../results.md#controllers)). We measured why, on 400 random teams:
 
 - If we could select the best routine for each team, the gain would be only 0.7 ± 0.3 points. So the world has little to win, and PPO is not the main limit.
 - Each run has one problem and a new team. So there is no time to learn who is good.
@@ -39,7 +39,7 @@ In a project, an early choice has late effects. The controller can learn who is 
 | World | A project as a graph of modules, with a shared small budget | User |
 | Team | Up to 20 different cheap models. No fixed lead. | User |
 | Messages | Three levels: bit, summary, full. The policy selects who gets what. | User |
-| Theorems | T1 to T4, corrected as in [section 5](#5-theorems) | User, with corrections shown to the user |
+| Theorems | T1 to T4, corrected as in the [theory](../swe-theory.md) | User, with corrections shown to the user |
 | Controller | A dispatcher: when a worker is free, it selects the next job | User |
 | Code of Part I | `lead.py`, `arena.py`, `ppo.py` and `rule.npz` stay, because the real runner uses them. L1 to L6 stay. | My choice |
 | Library | PyTorch for the simulator and the policy, on the RTX 4060 | My choice: the policy needs attention and automatic gradients |
@@ -140,7 +140,7 @@ A finished verification leaves one post. The controller selects a **level** and 
 - **Money:** 0.4 to 1.0 times the price of one draft, two tests and one fix for each module, by a tier 3 worker in the middle of its ranges. **Deadline:** 0.4 to 1.0 times the minutes of the same jobs, with 5 workers: one fifth of the total work, plus the longest path. So in most projects, not everything is possible.
 - At the deadline or without money, the project ends as with *deliver*. A job starts only if its highest price fits in the money that is left.
 - **Objective:** the score, minus `0.05·` share of the money used, minus `0.05·` share of the time used, as in Part I. It compares directors of the same team.
-- **The strong model** has the same deadline, but no money limit. With the money of the cheap team, it could do almost nothing. We compare it on score, money and minutes, with the [win rule](research-question.md) of Part I, and not on the objective.
+- **The strong model** has the same deadline, but no money limit. With the money of the cheap team, it could do almost nothing. We compare it on score, money and minutes, with the [win rule](../research-question.md) of Part I, and not on the objective.
 
 ### Values
 
@@ -157,9 +157,9 @@ All ranges go into one table in the code. **They are committed before any baseli
 | Find `t`: special kind, other kinds | 0.5–0.9, 0.05–0.4 | Not known. The early runs have too few true bugs. |
 | Skill `a(z)` of the strong model: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | With the factors of the tiers, the cheap workers are near the ranges of Part I |
 | `γ`, `ψ` | 0.1–0.6, 0.3–0.9 | Not known |
-| `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](literature-review.md)) |
+| `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](../literature-review.md)) |
 | `η`, `η_F` | 0.2–0.7, 0–0.2 | Not known |
-| `λ_m`, `λ_L` | 0.02–0.3, 0–1 | Not known. Reading uses up room for reasoning ([review](literature-review.md)). |
+| `λ_m`, `λ_L` | 0.02–0.3, 0–1 | Not known. Reading uses up room for reasoning ([review](../literature-review.md)). |
 | Strong model: other values | `t` 0.4–0.9 for all kinds, `φ` 0–0.4, `ν` 0–0.1, 0.5–2 times the minutes of a tier 3 worker, no price step at 32K | `φ` as in Part I, the others are not known |
 
 ## 4. What the controller sees
@@ -175,57 +175,14 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 
 ## 5. Theorems
 
-The full proofs go to `docs/swe-theory.md`. We checked each statement below with a small simulation. Each one uses a simple case of the world, and says which.
+The [theory](../swe-theory.md) has the statements, the proofs and the numerical checks.
 
-### T1. When to wait for an upstream test
-
-Module `u` is wrong with chance `p`. One verifier with `t > φ` tests it. **Blind:** start its `d` children now. **Gate:** wait for the verdict, and for the fix after a reported bug. A fix breaks each started child with chance `γ`, and the repair of one child costs `c`. The wait costs `D_0`, and `D_1` more after a report. Both are 0 if the critical path has enough slack. All prices are in points. If `dγc > D_1`, the gate is better exactly when `p > p*`, with
-
-$$p^*=\frac{\dfrac{D_0}{d\gamma c-D_1}-\varphi}{t-\varphi}.$$
-
-If `D_0 > 0`, then `p*` falls when `d`, `γ` or `c` rises. If `p* ≤ 0`, always wait. If `p* ≥ 1` or `dγc ≤ D_1`, never wait.
-
-### T2. How many messages, and when to compact
-
-**Messages.** Let the total gain of all messages be at most `G`, and let each message cost at least `h > 0`. Then no `m > G/h` is better than no messages. This limit does not depend on `N`, so a broadcast to all is worse than silence for each `N > 1 + G/h`. Convex losses are not necessary. A convex `ρ(m)` is also not possible for all `m`, because `ρ` is a chance.
-
-**Free messages.** Also with `h = 0`, overload gives a limit. The gain `(1 − (1 − i)^m)·e^{−λm}`, for `0 < i < 1` and `λ > 0`, has one maximum, at
-
-$$m^\circ=\frac{\ln(1+\mu/\lambda)}{\mu},\qquad \mu=-\ln(1-i).$$
-
-**Compact.** A worker has `k` jobs left. Each token of context costs `e` for each job, with the loss of quality included. A compact costs `R`, with the new ramp-up. To compact now is better than never exactly when
-
-$$L > L^*=L_0+\frac{R}{k\,e}.$$
-
-With the price step at 32K, there is still one threshold, but it has no simple form.
-
-### T3. Several drafts, or one draft and fixes
-
-**Breadth:** `k` drafts at the same time, each right with chance `a`. With chance `ρ_fam` they are all the same. Test each one once, and take one without a reported bug, or else any. **Depth:** the loop of [L1](method.md#l1-value-of-the-simple-loop) with at most `k` programs, where a fix is right with chance `b`. Let `Q(b)` be the chance of L1 that depth ends right. Then breadth ends right with chance `ρ_fam·a + (1 − ρ_fam)·Q(a)`.
-
-So for `b ≥ a` and `t ≥ φ`, depth is never worse in quality. Breadth can win only with time or money. Let `n` be the number of programs of depth, `T_n` its minutes, `T_b` the minutes of breadth, `s` the slack of the critical path, `λ` the price of a minute and `V` the value of the module. Breadth is better exactly when
-
-$$\lambda\big(\mathbb E(T_n-s)^+-(T_b-s)^+\big) > V\big[Q(b)-\rho_{fam}a-(1-\rho_{fam})Q(a)\big]+C_b-\mathbb E\,C_n,$$
-
-where `C_b` and `C_n` are the money of both sides. The ratio `t/φ` is not enough to decide: with ratio 3, `a = 0.4`, `ρ_fam = 0` and `k = 4`, breadth ends right with chance 0.46, 0.56 or 0.70 for `t` = 0.3, 0.6 or 0.9.
-
-### T4. When the team beats the strong model, and what collapses
-
-**Sufficient condition for a win on all three measures.** Each module is finished before its children start, and the modules are right or wrong independently of each other. Let `q_v`, `W` and `P` be the chance that a module is right, the total work in minutes, and the longest path in minutes. A dispatcher that never leaves a free worker without a possible job needs at most `W/N + (1 − 1/N)·P` minutes. So the team wins on score, money and time if
-
-1. `q_v` of the team is at least `q_v` of the strong model for each `v`,
-2. the expected money of the team, with all its messages, is at most the money of the strong model,
-3. `E[W]/N + (1 − 1/N)·E[P]` is at most the expected minutes of the strong model, which works alone,
-
-and one of them is strict. For modules with equal and fixed minutes, let the strong model need `σ` times as many minutes for a module as one cheap worker, and let the graph have `D` layers. If `σM > D`, point 3 is true exactly when
-
-$$N\ \ge\ \frac{M-D}{\sigma M-D}.$$
-
-Points 1 and 2 bring in `φ`, `η` and the price ratio `r`, through L1 and the number of jobs for each module.
-
-**Collapse of a fixed workflow.** All `N` workers test each candidate, and it is integrated only after a round without a reported bug. Let each worker have `φ_i ≥ φ > 0` and `ν_i ≤ ν < 1`. In `B` rounds, a right program passes with chance at most `B·(1 − (1 − ν)φ)^N`. This goes to 0 when `N` grows, and money makes `B` smaller too.
-
-**No collapse of the best controller.** If we add workers to a team and nothing else changes, the best value does not fall, because a worker without a job costs nothing. So the collapse comes from the workflow, and not from the size of the team.
+| Theorem | Question |
+|---|---|
+| T1 | When should the work on the children wait for a test of the parent? |
+| T2 | How many messages should a worker read, and when should it compact its context? |
+| T3 | When are several drafts at the same time better than one draft and its fixes? |
+| T4 | When does the team beat the strong model on all three measures, and which workflow collapses when the team grows? |
 
 ## 6. The policy
 
@@ -288,7 +245,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | `docs/swe-theory.md`, `docs/swe-results.md` | The model with the proofs, and the results |
 | `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_ppo.py` | See below |
 
-When these exist, update the [research question](research-question.md), the [roadmap](roadmap.md) and the README. The results of Part I stay, as the reason for Part II.
+When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of Part I stay, as the reason for Part II.
 
 **Tests**
 
@@ -308,9 +265,9 @@ Each step leaves something that works.
 4. Commit the ranges. Then all baselines, tuning, and the check of the room.
 5. The policy and PPO: first on a small project, then on all sizes
 6. The outputs, the figures and the results
-7. One review by Codex of the theory and the code, as the [project rules](../AGENTS.md) say
+7. One review by Codex of the theory and the code, as the [project rules](../../AGENTS.md) say
 
-Steps 1 to 4 come first. Step 5 starts only after the check of the room.
+Steps 1 to 4 come first, with this [plan](swe-plan.md). Step 5 starts only after the check of the room.
 
 The report is due on January 10, 2027. **If the work is late,** cut in this order: the mixed team, the stress test, the win map, three strong models, and output 4. Do not cut the adaptive heuristic, the scaling curves or the seeds.
 
