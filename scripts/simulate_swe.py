@@ -379,7 +379,15 @@ def win_map(*_):
                 ]
                 rows.append((size, money, false, name, *gaps))
                 print(*rows[-1], flush=True)
-    columns = ("team", "money_factor", "false", "director", "score", "money", "minutes")
+    columns = (
+        "team",
+        "money_factor",
+        "alarms",
+        "director",
+        "score",
+        "money",
+        "minutes",
+    )
     store("swe_win_map", columns, rows, 4)
 
 

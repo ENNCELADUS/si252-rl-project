@@ -184,7 +184,7 @@ RED_BLUE = LinearSegmentedColormap.from_list(
 def win_map():
     """Score of the RL team minus the strong model, by money and false alarms."""
     rows = read(
-        """SELECT team, money_factor, false, score, money, minutes FROM swe_win_map
+        """SELECT team, money_factor, alarms, score, money, minutes FROM swe_win_map
         WHERE director = 'RL'"""
     )
     factors, alarms = (sorted({row[i] for row in rows}) for i in (1, 2))
