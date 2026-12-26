@@ -102,16 +102,17 @@ def scaling():
 
 
 WORLDS = (
-    ("", "The world of the design"),
+    ("", "The world of the design, 3 policies"),
     ("posts lose more", "Posts lose half of what they kept"),
     ("overload x3", "Overload by messages ×3"),
     ("copying x3", "Copied mistakes ×3"),
     ("channel /10", "Channel 10 times slower"),
+    ("failures", "Workers fail during the project"),
+    ("usual", "More training, same world"),
     ("no messages", "No messages"),
     ("no ripple", "No ripple to the children"),
     ("one draft", "Only one draft for each module"),
     ("free memory", "Contexts never get long"),
-    ("failures", "Workers fail during the project"),
 )
 
 
@@ -128,6 +129,8 @@ def worlds():
                 value, error = found[team]
                 how = dict(color=color, marker=marker, ms=7, markeredgecolor="white")
                 axis.errorbar(value, place, xerr=error, elinewidth=1.5, **how)
+        # Below the line, one policy has trained 150 more updates in each world.
+        axis.axhline(5.5, color="#c2c2c2", lw=1)
         axis.axvline(0, color=SOFT, lw=1)
         axis.set_title(f"RL minus {label.lower()}", fontsize=10, loc="left")
         axis.set_xlabel("Points of the objective", fontsize=9, color=SOFT)
@@ -184,8 +187,8 @@ RED_BLUE = LinearSegmentedColormap.from_list(
 def win_map():
     """Score of the RL team minus the strong model, by money and false alarms."""
     rows = read(
-        """SELECT team, money_factor, alarms, score, money, minutes FROM swe_win_map
-        WHERE director = 'RL'"""
+        """SELECT team, money_factor, alarms, score, money, minutes, score_error
+        FROM swe_win_map WHERE director = 'RL'"""
     )
     factors, alarms = (sorted({row[i] for row in rows}) for i in (1, 2))
     figure, axes = plt.subplots(
@@ -197,8 +200,8 @@ def win_map():
         image = axis.imshow(score, cmap=RED_BLUE, vmin=-20, vmax=20, aspect="auto")
         for y, a in enumerate(alarms):
             for x, f in enumerate(factors):
-                gap, money, minutes = cells[f, a]
-                wins = gap >= 0 and money <= 0 and minutes <= 0
+                gap, money, minutes, error = cells[f, a]
+                wins = gap - error > 0 and money <= 0 and minutes <= 0
                 ink = "white" if abs(gap) > 0.08 else INK
                 text = f"{100 * gap:+.0f}" + ("\nwins" if wins else "")
                 how = dict(ha="center", va="center", color=ink, fontsize=9)

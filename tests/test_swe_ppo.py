@@ -7,7 +7,6 @@ import torch
 from test_swe_dag import seeded
 
 from cheap_teams import swe_ppo
-from cheap_teams.swe_belief import Belief
 from cheap_teams.swe_dag import (
     COMPACT,
     FRESH,
@@ -41,13 +40,12 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 def states(runs=64, steps=60):
     """Views and beliefs from the middle of projects."""
     world = random_teams(seeded(), runs)
-    belief = Belief(world.view())
     director = Adaptive(settings("adaptive", runs, "cpu"))
-    director.belief = belief
     for _ in range(steps):
-        world.step(*director.choose(world.view()), belief.trust())
-        belief.update(world.view())
-    return world, belief
+        world.step(*director(world.view()))
+    assert (world.money >= -1e-6).all()
+    director.belief.update(world.view())
+    return world, director.belief
 
 
 def new_net(seed=0):

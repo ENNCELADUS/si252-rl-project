@@ -154,8 +154,12 @@ def reach(view: View):
     size = torch.tensor(SIZE[:COMPACT], device=view.money.device)
     money = view.money[:, None, None, None] + 1e-9
     runs = len(view.money)
-    legal = [view.items[:, tables(size.device).job == job] for job in range(COMPACT)]
-    legal = torch.stack([v.view(runs, M, -1).any(dim=2) for v in legal], dim=2)
+    # The rules forbid some tests that leave no money for a fix. The price of the other
+    # jobs does not need a rule: a plan can ask for a fix before a bug is reported.
+    legal = torch.ones((runs, M, COMPACT), dtype=torch.bool, device=size.device)
+    for job in (JOIN, UNIT):
+        items = view.items[:, tables(size.device).job == job]
+        legal[..., job] = items.view(runs, M, -1).any(dim=2)
     direct = view.cost[..., None] * size
     direct = direct.masked_fill((view.context >= MOST)[..., None, None], torch.inf)
     direct = direct.masked_fill((direct > money) | ~legal[:, None], torch.inf)

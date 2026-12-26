@@ -188,7 +188,7 @@ def room(teams, _):
 
 def run_net(net, project, team, seed, heat=1.0, world=World, look=None) -> Result:
     """Plays each project once with the policy. The results are [1, project]."""
-    policy = Learned(net, heat, seed)
+    policy = Learned(net, heat, seed + 1)
     result = play(project, team, policy, seeded(seed), world, look)
     return Result(*(values[None] for values in result))
 
@@ -242,6 +242,7 @@ def train_policy(seed: int, start: bool, updates: int, kind: str = ""):
         teacher = Teacher(tuned, DEVICE)
         copy_heuristic(net, runs, teacher, rng, COPIES, say=say)
         check(0)
+        runs.finished.clear()
     how = dict(rate=1e-4) if kind else {}
     train(net, critic, runs, rng, Settings(updates=updates, **how), after)
     check(updates)
@@ -284,7 +285,8 @@ def play_all(team: str, looks=None, plays=PLAYS, names=None) -> dict[str, Result
     size, _, kind = team.partition("/")
     # Nobody knows that workers can fail, so nobody is tuned for it. The win map uses
     # the settings of the usual world too.
-    tuned_for = size if kind == "failures" or RICHER.fullmatch(kind) else team
+    same = kind in ("failures", "usual") or RICHER.fullmatch(kind)
+    tuned_for = size if same else team
     world, _ = scene(team)
     here = projects(seeded(FINAL), PROJECTS, team)
     rows = torch.arange(PROJECTS, device=DEVICE).repeat(plays)
@@ -373,11 +375,10 @@ def win_map(*_):
             team = f"{size}/money {money} false {false}"
             results = play_all(team, plays=1, names=names)
             for name in ("RL", "heuristic"):
-                gaps = [
-                    (getattr(results[name], c) - getattr(strong, c)).mean().item()
-                    for c in COLUMNS[:3]
-                ]
-                rows.append((size, money, false, name, *gaps))
+                gaps = [getattr(results[name], c) - getattr(strong, c) for c in COLUMNS]
+                error = 1.96 * gaps[0].std().item() / PROJECTS**0.5
+                means = (gap.mean().item() for gap in gaps[:3])
+                rows.append((size, money, false, name, *means, error))
                 print(*rows[-1], flush=True)
     columns = (
         "team",
@@ -387,6 +388,7 @@ def win_map(*_):
         "score",
         "money",
         "minutes",
+        "score_error",
     )
     store("swe_win_map", columns, rows, 4)
 
@@ -449,8 +451,8 @@ class Habits:
         early = (view.parents[r, m] & (view.live[r] < 0)).any(dim=1)
         has = view.parents[r, m].any(dim=1)
         self.add("drafts before all parents are integrated", early[draft & has])
-        first = self.drafted[runs[r[draft]], m[draft]] == 0
-        self.add("drafts that are a second candidate", ~first)
+        beside = (view.exists | view.writing)[r, m].any(dim=1)
+        self.add("drafts that are a second candidate", beside[draft])
         self.drafted[runs[r[draft]], m[draft]] += 1
         # How good is the chosen tester, compared with its team?
         find = world.team.find

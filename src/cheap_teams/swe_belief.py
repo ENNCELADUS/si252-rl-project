@@ -236,7 +236,7 @@ class Belief:
     def _tired(self, last, r, worker, job):
         """Odds factor of the context at the start of the job that ended now."""
         growth = torch.tensor(GROWTH, device=self.device)[job]
-        length = last.context[r, worker] - growth - FRESH
+        length = (last.context[r, worker] - growth - FRESH).clamp(min=0)
         return (-MIDDLE["decay"] * length / CLIFF).exp()
 
     def _new_version(self, last, r, worker, job, module, slot, message):

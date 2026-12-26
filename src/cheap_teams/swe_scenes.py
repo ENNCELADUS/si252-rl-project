@@ -72,6 +72,8 @@ class Failures(World):
 
 # What changes in the hidden values of the project, or in the rules.
 CHANGES = {
+    # Nothing. The control for the policies that train more in another world.
+    "usual": lambda p: {},
     "posts lose more": lambda p: dict(loss=p.loss + 0.5 * (1 - p.loss)),
     "overload x3": lambda p: dict(overload=3 * p.overload),
     "copying x3": lambda p: dict(copy=(3 * p.copy).clamp(max=0.9)),
@@ -86,7 +88,7 @@ RULES = {
 }
 RICHER = re.compile(r"money ([\d.]+) false ([\d.]+)")
 LIMITS = ("posts lose more", "overload x3", "copying x3", "channel /10")
-MECHANISMS = ("no ripple", "one draft", "no messages", "free memory")
+MECHANISMS = ("usual", "no ripple", "one draft", "no messages", "free memory")
 
 
 def scene(name: str) -> tuple[type[World], object]:

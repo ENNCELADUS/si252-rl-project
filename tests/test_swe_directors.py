@@ -10,9 +10,12 @@ from cheap_teams.swe_dag import (
     COMPACT,
     DELIVER,
     DRAFT,
+    FIX,
+    FRESH,
     INTEGRATE,
     JOIN,
     NO_LIMIT,
+    SIZE,
     Team,
     World,
     draw,
@@ -22,7 +25,7 @@ from cheap_teams.swe_dag import (
     what,
     who,
 )
-from cheap_teams.swe_directors import DIRECTORS, NEVER, Adaptive, Fixed, settings
+from cheap_teams.swe_directors import DIRECTORS, NEVER, Adaptive, Fixed, reach, settings
 
 
 def watch(name, runs, workers, look, **changes):
@@ -173,6 +176,20 @@ def test_finished_work_is_integrated_before_the_deadline(name):
     while not world.done.all():
         world.step(*director(world.view()))
     assert (world.live[:, 0] == 0).all()
+
+
+def test_a_fix_has_a_price_before_somebody_reports_a_bug():
+    """The value of a test needs the price of the fix after it."""
+    world = easy_world(50, workers=3)
+    set_team(world, skill=1.0)
+    order(world, DRAFT, 0, 0)
+    wait(world)
+    view = world.view()
+    paid, first = reach(view)
+    fresh = view.context[:, 1:] <= FRESH
+    assert fresh.all() and not first[:, 1:, 0, FIX].any()
+    price = view.cost[:, 1:, 0] * SIZE[FIX]
+    assert torch.allclose(paid[:, 1:, 0, FIX], price)
 
 
 def test_the_informed_heuristic_avoids_a_silent_worker():

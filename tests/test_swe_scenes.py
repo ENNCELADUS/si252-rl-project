@@ -4,6 +4,7 @@ import pytest
 import torch
 from test_swe_dag import random_policy, seeded
 
+from cheap_teams.swe_belief import Belief
 from cheap_teams.swe_dag import FRESH, RIGHT, M, play
 from cheap_teams.swe_directors import DIRECTORS, settings
 from cheap_teams.swe_ppo import random_teams
@@ -38,6 +39,22 @@ def test_the_rules_of_the_scenes_hold():
         assert not (view.items[:, :M] & begun).any()
     assert all((order[2] == 0).all() for _, _, order in seen("no messages"))
     assert all((view.context == FRESH).all() for _, view, _ in seen("free memory"))
+
+
+def test_the_belief_never_takes_a_worker_for_better_than_fresh():
+    team = "5/free memory"
+    project, workers = projects(seeded(), 40, team)
+    policy = DIRECTORS["adaptive"](settings("adaptive", 40, "cpu"))
+    factors, tired = [], Belief._tired
+
+    def watch(self, *args):
+        factors.append(tired(self, *args).max())
+        return tired(self, *args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Belief, "_tired", watch)
+        play(project, workers, policy, seeded(2), scene(team)[0])
+    assert max(factors) <= 1
 
 
 def test_workers_fail_only_after_one_third_of_the_time():
