@@ -4,7 +4,7 @@ import pytest
 import torch
 from test_swe_dag import random_policy, seeded
 
-from cheap_teams.swe_dag import FRESH, M, play
+from cheap_teams.swe_dag import FRESH, RIGHT, M, play
 from cheap_teams.swe_directors import DIRECTORS, settings
 from cheap_teams.swe_ppo import random_teams
 from cheap_teams.swe_scenes import CHANGES, RULES, projects, scene
@@ -53,6 +53,14 @@ def test_workers_fail_only_after_one_third_of_the_time():
 def test_training_can_use_the_rules_of_a_scene():
     world = random_teams(seeded(), 8, world=RULES["free memory"])
     assert world.known.all()
+
+
+def test_a_team_can_have_more_money_and_other_false_alarms():
+    before, _ = projects(seeded(), 20, "5")
+    project, workers = projects(seeded(), 20, "5/money 4 false 0.3")
+    assert torch.allclose(project.money, 4 * before.money)
+    assert torch.allclose(workers.find[..., RIGHT], torch.tensor(0.3))
+    assert (workers.find >= 0.3 - 1e-6).all()
 
 
 def test_an_unknown_scene_is_an_error():

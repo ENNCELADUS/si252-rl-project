@@ -10,6 +10,7 @@ import sqlite3
 import time
 from contextlib import closing
 from functools import partial
+from itertools import product
 from pathlib import Path
 
 import torch
@@ -46,7 +47,7 @@ from cheap_teams.swe_ppo import (
     train,
 )
 from cheap_teams.swe_ppo import load as load_net
-from cheap_teams.swe_scenes import LIMITS, MECHANISMS, projects, scene
+from cheap_teams.swe_scenes import LIMITS, MECHANISMS, RICHER, projects, scene
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
@@ -277,19 +278,20 @@ def best_heat() -> float:
         return db.execute(query).fetchone()[0]
 
 
-def play_all(team: str, looks=None, plays=PLAYS) -> dict[str, Result]:
+def play_all(team: str, looks=None, plays=PLAYS, names=None) -> dict[str, Result]:
     """Mean result of each director on each project for the results. `looks` gives an
     observer for a director."""
     size, _, kind = team.partition("/")
-    # Nobody knows that workers can fail, so nobody is tuned for it.
-    tuned_for = size if kind == "failures" else team
+    # Nobody knows that workers can fail, so nobody is tuned for it. The win map uses
+    # the settings of the usual world too.
+    tuned_for = size if kind == "failures" or RICHER.fullmatch(kind) else team
     world, _ = scene(team)
     here = projects(seeded(FINAL), PROJECTS, team)
     rows = torch.arange(PROJECTS, device=DEVICE).repeat(plays)
     project, workers = (pick(part, rows) for part in here)
-    names = ["fixed", "adaptive"]
-    if "strong" not in team:
-        names = [*DIRECTORS, "informed", *finished(kind)]
+    if names is None and "strong" in team:
+        names = ["fixed", "adaptive"]
+    names = names or [*DIRECTORS, "informed", *finished(kind)]
     results = {}
     for name in names:
         look = looks and looks(name)
@@ -359,6 +361,26 @@ def compare(teams, _):
         if column == "objective" and other in ("", "fixed", "heuristic"):
             text = f"{100 * value:6.2f} ± {100 * error:.2f}"
             print(f"{team:20} {name:18} - {other_team} {other:9} {text}", flush=True)
+
+
+def win_map(*_):
+    """Against one strong model: teams with more money, and other false alarms."""
+    strong = play_all("strong 1")["heuristic"]
+    rows = []
+    for size in ("3", "10", "20"):
+        names = [heuristic(size), *(n for n in finished() if "start" not in n)]
+        for money, false in product((1, 2, 4, 8), (0.05, 0.15, 0.3)):
+            team = f"{size}/money {money} false {false}"
+            results = play_all(team, plays=1, names=names)
+            for name in ("RL", "heuristic"):
+                gaps = [
+                    (getattr(results[name], c) - getattr(strong, c)).mean().item()
+                    for c in COLUMNS[:3]
+                ]
+                rows.append((size, money, false, name, *gaps))
+                print(*rows[-1], flush=True)
+    columns = ("team", "money_factor", "false", "director", "score", "money", "minutes")
+    store("swe_win_map", columns, rows, 4)
 
 
 JOBS = {
@@ -524,6 +546,7 @@ PARTS = {
     "room": room,
     "heat": choose_heat,
     "compare": compare,
+    "map": win_map,
     "habits": habits,
     "chart": chart,
 }

@@ -176,6 +176,47 @@ def jobs():
     save(figure, "swe-jobs.png")
 
 
+RED_BLUE = LinearSegmentedColormap.from_list(
+    "strong-team", ["#a82a2b", "#ec4647", "#efefef", "#338ced", "#0f4a96"]
+)
+
+
+def win_map():
+    """Score of the RL team minus the strong model, by money and false alarms."""
+    rows = read(
+        """SELECT team, money_factor, false, score, money, minutes FROM swe_win_map
+        WHERE director = 'RL'"""
+    )
+    factors, alarms = (sorted({row[i] for row in rows}) for i in (1, 2))
+    figure, axes = plt.subplots(
+        1, 3, figsize=(11, 3), sharey=True, layout="constrained"
+    )
+    for axis, team in zip(axes, ("3", "10", "20"), strict=True):
+        cells = {(row[1], row[2]): row[3:] for row in rows if row[0] == team}
+        score = [[100 * cells[f, a][0] for f in factors] for a in alarms]
+        image = axis.imshow(score, cmap=RED_BLUE, vmin=-20, vmax=20, aspect="auto")
+        for y, a in enumerate(alarms):
+            for x, f in enumerate(factors):
+                gap, money, minutes = cells[f, a]
+                wins = gap >= 0 and money <= 0 and minutes <= 0
+                ink = "white" if abs(gap) > 0.08 else INK
+                text = f"{100 * gap:+.0f}" + ("\nwins" if wins else "")
+                how = dict(ha="center", va="center", color=ink, fontsize=9)
+                axis.text(x, y, text, **how)
+        axis.set_xticks(range(len(factors)), [f"×{f:g}" for f in factors])
+        axis.set_yticks(range(len(alarms)), [f"{a:g}" for a in alarms])
+        axis.set_xlabel("Money of the team", fontsize=9, color=SOFT)
+        axis.set_title(f"$N$ = {team}", fontsize=10, loc="left")
+        axis.spines[:].set_visible(False)
+        axis.tick_params(colors=SOFT, length=0, labelsize=9)
+    axes[0].set_ylabel("False alarms of each worker", fontsize=9, color=SOFT)
+    bar = figure.colorbar(image, ax=axes, shrink=0.8, extend="both")
+    bar.set_label("Score of the team minus\nthe strong model, points", fontsize=9)
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(colors=SOFT, length=0, labelsize=8)
+    save(figure, "swe-win-map.png")
+
+
 # Writing, testing, and the rest.
 KINDS = {0: "Draft or fix", 4: "Draft or fix", 2: "Test", 3: "Test"}
 KIND_COLORS = {"Draft or fix": "#257de0", "Test": "#f47230", "Other": "#c2c2c2"}
@@ -268,7 +309,7 @@ def training():
     save(figure, "swe-training.png")
 
 
-PARTS = {f.__name__: f for f in (scaling, worlds, jobs, timeline, training)}
+PARTS = {f.__name__: f for f in (scaling, worlds, win_map, jobs, timeline, training)}
 
 
 def main():

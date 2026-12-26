@@ -1,13 +1,18 @@
 """Other versions of the world of the SWE simulation, for the experiments.
 
 A team is named by a text: "10" is 10 cheap workers, "strong 3" is three strong models,
-and "10/no ripple" is 10 workers in the scene "no ripple".
+and "10/no ripple" is 10 workers in the scene "no ripple". "10/money 4 false 0.1" is 10
+workers with 4 times the money, that report a bug in a right program with chance 0.1.
 """
+
+import re
 
 import torch
 
 from cheap_teams.swe_dag import (
     FRESH,
+    HIDDEN,
+    RIGHT,
     M,
     Project,
     Team,
@@ -79,6 +84,7 @@ RULES = {
     "free memory": FreeMemory,
     "failures": Failures,
 }
+RICHER = re.compile(r"money ([\d.]+) false ([\d.]+)")
 LIMITS = ("posts lose more", "overload x3", "copying x3", "channel /10")
 MECHANISMS = ("no ripple", "one draft", "no messages", "free memory")
 
@@ -86,14 +92,14 @@ MECHANISMS = ("no ripple", "one draft", "no messages", "free memory")
 def scene(name: str) -> tuple[type[World], object]:
     """The rules of a team, and the change of its projects."""
     _, _, kind = name.partition("/")
-    if kind and kind not in CHANGES and kind not in RULES:
+    if kind and not (kind in CHANGES or kind in RULES or RICHER.fullmatch(kind)):
         raise ValueError(f"no scene {kind!r}")
     change = CHANGES.get(kind, lambda _: {})
     return RULES.get(kind, World), lambda p: p._replace(**change(p))
 
 
 def projects(rng: torch.Generator, count: int, name: str) -> tuple[Project, Team]:
-    team, _, _ = name.partition("/")
+    team, _, kind = name.partition("/")
     _, change = scene(name)
     copies = team.removeprefix("strong ")
     if copies == team:
@@ -101,4 +107,11 @@ def projects(rng: torch.Generator, count: int, name: str) -> tuple[Project, Team
     else:
         project, _ = draw(rng, count, 1)
         project, workers = strong_team(rng, project, int(copies))
+    if found := RICHER.fullmatch(kind):
+        money, false = map(float, found.groups())
+        find = workers.find.clamp(min=false)
+        find[..., [RIGHT, HIDDEN]] = false
+        return project._replace(money=money * project.money), workers._replace(
+            find=find
+        )
     return change(project), workers
