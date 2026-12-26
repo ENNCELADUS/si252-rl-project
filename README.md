@@ -19,6 +19,7 @@ Read them in this order.
 | [SWE design](docs/swe/design.md) | How do up to 20 cheap models build one software project in simulation? |
 | [SWE plan](docs/swe/plan.md) | How do we build the simulation, step by step? |
 | [SWE plan for PPO](docs/swe/plan-ppo.md) | How do we build and train the policy? |
+| [SWE results](docs/swe/results.md) | What did the simulation of the project show? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
 | [OI results](docs/oi/results.md) | What did the simulation show? |

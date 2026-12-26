@@ -249,9 +249,9 @@ strong_team(rng, project, copies) -> Project, Team   # one or three strong model
   - `tune`: four rounds for each baseline and each `N` in 1, 3, 5, 10, 20, with the same effort for each baseline: 256 settings on 64 projects, 128 on 128, 64 on 256, 16 on 1,024. The best ones of a round go on, with three changed copies of each. Writes the best ones to the table `swe_tuned`.
   - `room`: the best settings on 1,000 other projects. Writes score, money, minutes and objective to `swe_room`, with paired 95% intervals against the best fixed workflow.
   - Each `N` runs alone, so the parts can run at the same time.
-- [ ] **Run it on WSL**, and write the numbers to `docs/swe/results.md`, with a row in the README.
-- [ ] **Decide** with the rule of [section 8](design.md#8-assumptions-to-test) of the design, and write the decision below the numbers.
-- [ ] **Commit:** `feat: measure the room above the best fixed workflow`
+- [x] **Run it on WSL**, and write the numbers to `docs/swe/results.md`, with a row in the README.
+- [x] **Decide** with the rule of [section 8](design.md#8-assumptions-to-test) of the design, and write the decision below the numbers.
+- [x] **Commit:** `feat: measure the room above the best fixed workflow`
 
 ## After this plan
 
