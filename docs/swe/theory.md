@@ -2,7 +2,7 @@
 
 Four results about a project that many cheap models build together. The [design](design.md) describes the world. L1 to L6, for one program, are in the [OI theory](../oi/theory.md).
 
-Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. We compared each formula with a small simulation. The [plan](plan.md) lists the tests that will repeat this.
+Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. The [formulas](../../src/cheap_teams/swe_rules.py) are in code, and the [tests](../../tests/test_swe_theory.py) compare each one with a small simulation.
 
 ### T1. When to wait for an upstream test
 

@@ -81,13 +81,13 @@ workers_needed(modules, layers, slower) -> float                    # inf if imp
 veto_bound(false, silent, workers, rounds) -> float
 ```
 
-- [ ] **Tests**, each against a simulation with 400,000 runs or an exact sum:
+- [x] **Tests**, each against a simulation with 400,000 runs or an exact sum:
   - T1: at `p* − 0.1` the mean gain of the gate is below 0, at `p* + 0.1` above 0, by more than 4 standard errors, for `d` = 2 and 4. `p*` falls if `d`, `γ` or `c` rises. `gate_threshold(..., wait=0) < 0`. If `dγc ≤ D_1`, it is `inf`.
   - T2: `best_posts(i, λ)` is the best of 0 to 199 posts, for `i` in 0.2, 0.5, 0.9 and `λ` in 0.02, 0.1, 0.5. At `L*` both sides of compact cost the same, for 1, 3 and 6 jobs.
   - T3: `breadth_gain` is within 4 standard errors of a simulation for `(b, ρ_fam)` = (0.4, 0), (0.55, 0.3), (0.2, 1). `Q(b)` never falls in `b`. `Q` for `t` = 0.3, 0.6, 0.9 with `φ = t/3`, `a = b = 0.4`, `k = 4` is 0.46, 0.56, 0.70.
   - T4: on 500 random graphs, a busy dispatcher ends before `longest_time`. For 1 to 40 workers, "in time" is the same as `workers >= workers_needed`. For 3, 10 and 20 workers, the share of right programs that pass is below `veto_bound` + 0.01.
-- [ ] **Code**, then link the formulas and the tests in the [theory](theory.md).
-- [ ] **Commit:** `feat: add the formulas T1 to T4 of the SWE theory`
+- [x] **Code**, then link the formulas and the tests in the [theory](theory.md).
+- [x] **Commit:** `feat: add the formulas T1 to T4 of the SWE theory`
 
 ### Task 2: Random projects and teams
 

@@ -2,7 +2,7 @@
 
 Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*).
 
-The **SWE theory** is the main part of the project. It asks when many cheap models can build one software project better than one strong model. It is a simulation, and its code does not exist yet.
+The **SWE theory** is the main part of the project. It asks when many cheap models can build one software project better than one strong model. It is a simulation.
 
 The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
 
@@ -90,6 +90,7 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 
 ## Layout
 
+- `src/cheap_teams/swe_rules.py`: the formulas T1 to T4 of the SWE theory
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
 - `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
