@@ -253,7 +253,7 @@ def finished(kind=""):
     if kind in MECHANISMS:
         names = [f"seed 0, {kind}"]
     else:
-        names = [*(f"seed {i}" for i in range(3)), "seed 0, no start"]
+        names = [*(f"seed {i}" for i in range(2)), "seed 0, no start"]
     return [name for name in names if policy_path(name).exists()]
 
 

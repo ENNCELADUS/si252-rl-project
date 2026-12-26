@@ -276,7 +276,7 @@ def training():
         1, 3, figsize=(10, 3), sharey=True, layout="constrained"
     )
     for axis, team in zip(axes, (3, 10, 20), strict=True):
-        for policy in ("seed 0", "seed 1", "seed 2", "seed 0, no start"):
+        for policy in ("seed 0", "seed 1", "seed 0, no start"):
             rows = read(
                 """SELECT step, value FROM swe_training WHERE policy = ?
                 AND measure = ? ORDER BY step""",
@@ -289,7 +289,7 @@ def training():
                     if own
                     else (
                         "#257de0",
-                        "From the copied heuristic, 3 seeds"
+                        "From the copied heuristic, 2 seeds"
                         if policy == "seed 0"
                         else None,
                     )

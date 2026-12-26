@@ -15,7 +15,7 @@ The [plan](swe/plan.md) has the tasks of the first two items.
 - [x] **World and baselines.** The simulator, the baselines, and the check of the room (tasks 2 to 7).
   - There is [enough room](swe/results.md#the-room-above-the-best-fixed-workflow): with 10 workers, a heuristic that adapts is 2 points better than the best fixed workflow, and 3 points if it knows the workers.
 - [ ] **Policy and PPO.** Starts only after the check of the room. Settles H13 to H16.
-  - Now: the training runs of task 10 in the [plan for PPO](swe/plan-ppo.md). Seed 0 is trained. The other runs and the final comparison follow in one chain on WSL.
+  - Now: the training runs of task 10 in the [plan for PPO](swe/plan-ppo.md). Seed 0 is trained and seed 1 is in training; there is no third seed, to save time. The other runs and the final comparison follow in one chain on WSL.
 - [ ] **Outputs and review.** The outputs and figures of the [design](swe/design.md#9-outputs), and one review by Codex.
 
 ### OI experiment

@@ -24,5 +24,5 @@ It starts only after the check of the room, and after the decision about the wor
 - [x] **Task 9: training.** `Runs` (projects that start again when they end), `copy_heuristic`, `train`.
   - Tests: the sum of the rewards of a project is its objective. On a small project (2 modules, 2 workers, tests without errors, money for 4 drafts), PPO comes within 2 points of the exact best plan, from dynamic programming. It needs an NVIDIA card.
   - With money for only 2.7 drafts, PPO stops 5 points below the best plan, with and without a start. There, a test first pays only if the policy already knows how to go on.
-- [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 3 seeds, and one seed without the start. Each has 600 updates and takes about 2.5 hours. The world without one mechanism: 150 more updates from seed 0. Choose between sampled and most likely orders on the tuning projects only.
+- [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 2 seeds, and one seed without the start. Each has 600 updates and takes about 2.5 hours. The world without one mechanism: 150 more updates from seed 0. Choose between sampled and most likely orders on the tuning projects only.
 - [ ] **Task 11: outputs** of [section 9](design.md#9-outputs) of the design, the figures and the results.
