@@ -3,18 +3,30 @@
 import math
 
 import torch
-from test_swe_dag import easy_world, order, random_policy, seeded, set_team, wait
+from test_swe_dag import (
+    easy_world,
+    order,
+    random_policy,
+    seeded,
+    set_team,
+    wait,
+    with_posts,
+)
 
 from cheap_teams.lead import more_odds
 from cheap_teams.swe_belief import MIDDLE, Belief
 from cheap_teams.swe_dag import (
     BUG,
+    CLEAN,
     CLIFF,
     DELIVER,
     DRAFT,
     FRESH,
+    FULL,
+    INTEGRATE,
     INTERFACE,
     ITEM,
+    MESSAGE,
     RIGHT,
     SIMPLE,
     UNIT,
@@ -151,3 +163,67 @@ def test_a_report_lowers_the_belief_and_a_clean_test_raises_it():
     after = belief.right()[:, 0, 0]
     assert (after[bug] < before[bug]).all() and (after[~bug] > before[~bug]).all()
     assert ITEM[DELIVER, 0, 0]
+
+
+def joint(world, belief, module):
+    """Mean belief and real share of right first candidates."""
+    said = belief.right()[:, module, 0].mean()
+    return said.item(), (world.state[:, module, 0] == RIGHT).float().mean().item()
+
+
+def middle_world(runs, workers, **project):
+    """The values of the project that the filter expects, and known workers."""
+    values = {
+        "ripple": MIDDLE["ripple"],
+        "copy": MIDDLE["copy"],
+        "read": MIDDLE["read"],
+    }
+    values |= project
+    world = easy_world(
+        runs, workers, project={k: torch.full((runs,), v) for k, v in values.items()}
+    )
+    set_team(world, skill=0.6, find=0.8, false=0.1)
+    # Module 1 is a child of module 0 in all projects, and no two workers are related.
+    world.project.parents[:, 1] = world.project.parents[:, 1] & False
+    world.project.parents[:, 1, 0] = True
+    world.team.family[:] = torch.arange(workers) % 4
+    return world, Belief(world.view(), known=world.team)
+
+
+def test_each_change_of_a_parent_during_a_draft_counts():
+    world, belief = middle_world(20_000, 2)
+    world.state[:, 0, :2] = SIMPLE
+    follow(world, belief, DRAFT, 1, 0, worker=0)
+    follow(world, belief, INTEGRATE, 0, 0)
+    world.locked[:] = False
+    follow(world, belief, INTEGRATE, 0, 1)
+    wait(world)
+    belief.update(world.view())
+    assert belief.moves[:, 0].eq(2).all()
+    said, true = joint(world, belief, 1)
+    assert abs(said - true) < 0.02
+
+
+def test_a_verdict_is_about_the_version_before_the_parent_changed():
+    world, belief = middle_world(40_000, 2)
+    follow(world, belief, DRAFT, 1, 0, worker=0)
+    wait(world)
+    belief.update(world.view())
+    world.state[:, 0, 0] = SIMPLE
+    follow(world, belief, UNIT, 1, 0, worker=1)
+    follow(world, belief, INTEGRATE, 0, 0)
+    wait(world)
+    belief.update(world.view())
+    clean = world.verdicts[:, 1, 0, 1, CLEAN] > 0
+    said, right = belief.right()[:, 1, 0], world.state[:, 1, 0] == RIGHT
+    for group in (clean, ~clean):
+        assert abs(said[group].mean() - right[group].float().mean()) < 0.03
+
+
+def test_the_filter_knows_how_many_posts_were_read():
+    world, belief = middle_world(50, 5)
+    with_posts(world, 3)
+    belief.update(world.view())
+    for worker, (which, count) in enumerate((("newest 1", 1), ("all", 3))):
+        follow(world, belief, UNIT, 0, 0, worker=worker, message=MESSAGE[FULL, which])
+        assert (belief.reads[:, worker] == count).all()

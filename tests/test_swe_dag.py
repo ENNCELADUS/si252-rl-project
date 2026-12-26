@@ -396,7 +396,7 @@ def test_compact_empties_the_context_and_the_memory():
 def test_a_full_context_only_permits_a_compact():
     world = easy_world(50, workers=3)
     world.state[:, 0, 0] = SIMPLE
-    world.context[:] = 128_001
+    world.context[:] = 128_000
     items = world.items()
     allowed = {key for key, index in ITEM.items() if items[:, index].any()}
     assert allowed == {(COMPACT, 0, 0), (INTEGRATE, 0, 0), (DELIVER, 0, 0)}

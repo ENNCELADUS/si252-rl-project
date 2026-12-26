@@ -12,6 +12,7 @@ from cheap_teams.swe_dag import (
     BIT,
     BUG,
     CLIFF,
+    COMPACT,
     COPY,
     DRAFT,
     FAILED,
@@ -98,6 +99,12 @@ class Belief:
         self.given = torch.zeros((runs, M, K, 3, 6), device=device)
         self.old = torch.zeros((runs, M, 6), device=device)  # replaced, but integrated
         self.tested = torch.zeros((runs, M, K), dtype=torch.bool, device=device)
+        # The conditions at the start of the job of each worker: posts that it reads,
+        # mocks, other candidates. And how often a parent changed since then.
+        self.reads = torch.zeros_like(view.job)
+        self.mocked = torch.zeros_like(view.job, dtype=torch.bool)
+        self.merged = torch.zeros_like(view.job, dtype=torch.bool)
+        self.moves = torch.zeros_like(view.job)
 
     def keep(self, rows):
         vars(self).update({k: keep(v, rows) for k, v in vars(self).items()})
@@ -181,6 +188,10 @@ class Belief:
     def update(self, view: View) -> None:
         """Takes what changed since the last view. Call it after each order."""
         last, self.view = self.view, view
+        started = (last.job < 0) & (view.job >= 0) & (view.job < COMPACT)
+        r = started.any(dim=1).nonzero()[:, 0]
+        if len(r):
+            self._job_started(last, r, started[r].long().argmax(dim=1))
         ended = (last.job >= 0) & (view.job < 0)
         r = ended.any(dim=1).nonzero()[:, 0]
         if len(r):
@@ -189,6 +200,17 @@ class Belief:
         r = new.any(dim=1).nonzero()[:, 0]
         if len(r):
             self._integrated(r, new[r].long().argmax(dim=1))
+
+    def _job_started(self, last, r, worker):
+        view, at = self.view, (r, worker)
+        module, slot = view.module[at], view.slot[at]
+        most = torch.tensor([1, 3, 1, 3, 10**6, 0], device=self.device)
+        most = most[tables(self.device).which[view.message[at]]]
+        count = (last.post_time[r, module, slot] >= 0).sum(dim=1)
+        self.reads[at] = torch.minimum(count, most)
+        self.mocked[at] = last.mocks[r, module]
+        self.merged[at] = last.exists[r, module].sum(dim=1) > 1
+        self.moves[at] = 0
 
     def _job_ended(self, last, r, worker):
         view, at = self.view, (r, worker)
@@ -217,11 +239,6 @@ class Belief:
         length = last.context[r, worker] - growth - FRESH
         return (-MIDDLE["decay"] * length / CLIFF).exp()
 
-    def _posts(self, last, r, module, slot, message):
-        """About how many posts a worker got. The newest 3 are the usual case."""
-        count = (last.post_time[r, module, slot] >= 0).sum(dim=1)
-        return torch.where(message < 0, 0, count.clamp(max=3))
-
     def _new_version(self, last, r, worker, job, module, slot, message):
         target = r, module, slot
         # The integrated version stays the old one.
@@ -229,14 +246,12 @@ class Belief:
         old = self.state[target]
         self.old[r, module] = torch.where(was_live[:, None], old, self.old[r, module])
         odds = self._tired(last, r, worker, job)
-        posts = self._posts(last, r, module, slot, message)
-        gain = self.detail(message, posts, 1 - old[:, RIGHT])
-        others = last.exists[r, module].sum(dim=1) > 1
-        gain = gain * torch.where(others, MIDDLE["merge"], 1.0)
+        gain = self.detail(message, self.reads[r, worker], 1 - old[:, RIGHT])
+        gain = gain * torch.where(self.merged[r, worker], MIDDLE["merge"], 1.0)
         odds = torch.where(job == FIX, odds * gain, odds)
         skill = more_odds(self.skill[r, worker], odds[:, None])
-        # A parent changed during the job.
-        broken = MIDDLE["ripple"] * self.view.stale[target][:, None]
+        # Each change of a parent during the job can break it.
+        broken = 1 - (1 - MIDDLE["ripple"]) ** self.moves[r, worker][:, None]
         given = torch.empty((len(r), 3, 6), device=self.device)
         given[..., SIMPLE:] = ((1 - skill) / 5)[..., None]
         given[..., RIGHT] = skill * (1 - broken)
@@ -260,8 +275,7 @@ class Belief:
 
     def _verdict(self, last, r, worker, job, module, slot, message, bug):
         target = r, module, slot
-        mocks = last.mocks[r, module]
-        posts = self._posts(last, r, module, slot, message)
+        mocks, posts = self.mocked[r, worker], self.reads[r, worker]
         level = message.clamp(min=0)
         copy = MIDDLE["copy"] * torch.tensor(COPY, device=self.device)[level]
         load = torch.tensor(LOAD, device=self.device)[level]
@@ -274,6 +288,14 @@ class Belief:
         chance = self.chance(
             r, worker, job, author, mocks, odds, 1 - (1 - copy) ** posts
         )
+        # The verdict is about the version at the start. Some of the programs that a
+        # parent broke since then were still right.
+        kept = (1 - MIDDLE["ripple"]) ** self.moves[r, worker]
+        state = self.state[target]
+        moved = state[:, RIGHT] * (1 / kept - 1)
+        moved = (moved / state[:, INTERFACE].clamp(min=1e-9)).clamp(max=1)
+        mixed = moved * chance[:, RIGHT] + (1 - moved) * chance[:, INTERFACE]
+        chance[:, INTERFACE] = mixed
         plain = chance
         if (job == JOIN).any():
             others = self.module_right()[r].clamp(min=1e-6).log()
@@ -309,6 +331,7 @@ class Belief:
     def _integrated(self, r, module):
         """The children that have work can break."""
         child = self.view.parents[r, :, module]
+        self.moves[r] += child.gather(1, self.view.module[r]).long()
         move = MIDDLE["ripple"] * child
         for table, share in (
             (self.given, move[..., None, None]),

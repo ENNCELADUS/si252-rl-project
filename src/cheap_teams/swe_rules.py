@@ -71,6 +71,8 @@ def longest_time(work, path, workers):
 def workers_needed(modules, layers, slower) -> float:
     """T4: the team size that is in time, if the strong model needs `slower` times the
     minutes of a cheap worker for a module. Infinite if no size is enough."""
+    if modules == layers:  # a chain has no parallel work
+        return 1 if slower >= 1 else np.inf
     left = slower * modules - layers
     return (modules - layers) / left if left > 0 else np.inf
 

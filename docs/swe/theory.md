@@ -10,7 +10,7 @@ Module `u` is wrong with chance `p`. One verifier with `t > φ` tests it. **Blin
 
 $$p^*=\frac{\dfrac{D_0}{d\gamma c-D_1}-\varphi}{t-\varphi}.$$
 
-If `D_0 > 0`, then `p*` falls when `d`, `γ` or `c` rises. If `p* ≤ 0`, always wait. If `p* ≥ 1` or `dγc ≤ D_1`, never wait.
+If `D_0 > 0`, then `p*` falls when `d`, `γ` or `c` rises. If `p* < 0`, always wait. If `p* = 0`, both are equal for `p = 0`, and the gate is better for `p > 0`. If `p* ≥ 1` or `dγc ≤ D_1`, never wait.
 
 **Proof.** Both sides pay for the test, and for the fix after a report. Let `P = p·t + (1 − p)·φ` be the chance of a report. Blind also pays `P·dγc` for the children. The gate also pays `D_0 + P·D_1` for the wait. So the gate is better exactly when `P·(dγc − D_1) > D_0`. If `dγc > D_1`, this is `P > D_0/(dγc − D_1)`. `P` rises with `p`, because `t > φ`, and solving for `p` gives `p*`. If `dγc ≤ D_1`, the left side is never above 0, so the gate is never better. A missed bug does the same damage on both sides. A larger `d`, `γ` or `c` makes `D_0/(dγc − D_1)` smaller. ∎
 

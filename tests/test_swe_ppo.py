@@ -146,6 +146,26 @@ def test_the_places_of_workers_modules_and_candidates_do_not_matter():
     assert torch.allclose(before, after, atol=1e-4)
 
 
+def test_the_order_of_candidates_does_not_matter_for_any_job():
+    """Also for an integration test of a candidate that is not the first one."""
+    world, belief = states()
+    world.live[:], world.same[:] = 1, True
+    view = world.view()
+    x = look(view, belief)
+    net, _ = new_net()
+    k = torch.tensor([1, 0, 2])
+    other = x._replace(candidate=x.candidate[:, :, k])
+    can = torch.ones_like(x.here)
+    for job in range(COMPACT):
+        has_slot = (job, 0, 1) in ITEM
+        item = torch.full((64,), ITEM[job, 2, 1 if has_slot else 0])
+        moved = torch.full((64,), ITEM[job, 2, 0])
+        links = link(view, item)
+        before, _ = net.workers(x, net.items(x)[1], item, links, can)
+        after, _ = net.workers(other, net.items(other)[1], moved, links, can)
+        assert torch.allclose(before, after, atol=1e-5), job
+
+
 def test_empty_places_do_not_change_the_orders_of_the_heuristic():
     project, team = draw(seeded(), 80, 20)
     small = type(team)(*(v[:, :5] for v in team))

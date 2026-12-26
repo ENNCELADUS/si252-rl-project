@@ -4,13 +4,16 @@ import math
 
 import pytest
 import torch
-from test_swe_dag import seeded
+from test_swe_dag import easy_world, order, seeded, set_team, wait
 
 from cheap_teams.swe_dag import (
     COMPACT,
+    DELIVER,
     DRAFT,
     INTEGRATE,
+    JOIN,
     NO_LIMIT,
+    Team,
     World,
     draw,
     play,
@@ -19,7 +22,7 @@ from cheap_teams.swe_dag import (
     what,
     who,
 )
-from cheap_teams.swe_directors import DIRECTORS, Adaptive, Fixed, settings
+from cheap_teams.swe_directors import DIRECTORS, NEVER, Adaptive, Fixed, settings
 
 
 def watch(name, runs, workers, look, **changes):
@@ -70,7 +73,7 @@ def early_drafts(name, **changes):
 
 
 @pytest.mark.parametrize(
-    "name, closed, open_", [("fixed", 1, 0), ("adaptive", 0.1, 99)]
+    "name, closed, open_", [("fixed", 1, 0), ("adaptive", 0, NEVER)]
 )
 def test_a_gate_stops_the_drafts_of_children(name, closed, open_):
     drafts, early = early_drafts(name, gate=closed)
@@ -127,6 +130,102 @@ def test_the_adaptive_heuristic_is_better_than_broadcast():
         director = DIRECTORS[name](settings(name, runs, "cpu"))
         gap = gap + sign * play(project, team, director, seeded(1)).objective
     assert gap.mean() > 1.96 * gap.std() / math.sqrt(runs)
+
+
+def same_settings(name, runs, **changes):
+    """One sensible setting for all runs."""
+    values = dict(testers=1, clean=1, majority=0, message=0, read_tests=0, gate=0)
+    values |= dict(drafts=1, rounds=1, recheck=0, compact_at=64_000, by_value=0, drop=0)
+    values |= dict(writers=20, choose=1, margin=1)
+    if name in ("greedy", "adaptive"):
+        values = dict(tries=1, bonus=0.5, hold=0, gate=NEVER, path=0, time=0.3, stop=0)
+        values |= dict(patience=0, jobs=2, retry=0.2, margin=1)
+    values |= changes
+    return {key: torch.full((runs,), float(v)) for key, v in values.items()}
+
+
+@pytest.mark.parametrize("name", DIRECTORS)
+def test_a_compact_comes_before_the_end_if_it_makes_a_draft_possible(name):
+    world = easy_world(50)
+    world.context[:] = 34_000
+    # A draft costs 7 of these now, 0.9 after a compact, and the compact 0.1.
+    world.money = 1.1 * world.team.price[:, 0]
+    director = DIRECTORS[name](same_settings(name, 50))
+    jobs = []
+    for _ in range(2):
+        order = director(world.view())
+        jobs.append(tables("cpu").job[order[0]])
+        world.step(*order)
+        wait(world)
+    assert (jobs[0] == COMPACT).all() and (jobs[1] == DRAFT).all()
+
+
+@pytest.mark.parametrize("name", DIRECTORS)
+def test_finished_work_is_integrated_before_the_deadline(name):
+    world = easy_world(50, workers=3)
+    set_team(world, skill=1.0)
+    director = DIRECTORS[name](same_settings(name, 50))
+    director(world.view())  # it sees the project from the start
+    order(world, DRAFT, 0, 0)
+    director(world.view())
+    wait(world)
+    world.now = world.project.minutes - 0.1
+    while not world.done.all():
+        world.step(*director(world.view()))
+    assert (world.live[:, 0] == 0).all()
+
+
+def test_the_informed_heuristic_avoids_a_silent_worker():
+    for quiet in (0, 1):
+        project, team = draw(seeded(), 60, 2)
+        same = {
+            name: getattr(team, name)[:, :1].expand_as(getattr(team, name)).clone()
+            for name in team._fields
+        }
+        silent = torch.full((60, 2), 0.02)
+        silent[:, quiet] = 0.6
+        team = Team(**(same | dict(silent=silent)))
+        director = Adaptive(same_settings("adaptive", 60), known=team)
+        item, worker, *_ = director(World(project, team, seeded(1)).view())
+        assert (tables("cpu").job[item] == DRAFT).all()
+        assert (worker == 1 - quiet).all()
+
+
+def test_a_module_is_tested_again_after_each_change_of_a_parent():
+    world = easy_world(40, workers=3)
+    set_team(world, skill=1.0, find=0.9, false=0.0)
+    changes = dict(recheck=1, testers=1)
+    director = Fixed(same_settings("fixed", 40, **changes))
+    rows, tests = torch.arange(40), torch.zeros(40)
+    child = world.project.parents[:, :, 0].long().argmax(dim=1)
+    linked = world.project.parents[rows, child, 0]
+    world.state[:, :, 0] = torch.where(world.project.real, 0, -1)
+    world.author[:, :, 0] = 0
+    world.version[:, :, 0] = 1
+    for m in range(16):
+        world.live[:, m], world.live_state[:, m] = 0, 0
+    world.same[:] = world.project.real
+    world.verdicts[:, :, 0, 1, 1] = 1  # all are accepted
+    director(world.view())
+    for _ in range(2):
+        # A new version of module 0 arrives, and it is integrated.
+        world.same[:, 0], world.locked[:, 0] = False, False
+        director(world.view())
+        order(world, INTEGRATE, 0, 0)
+        for _ in range(60):
+            view = world.view()
+            item, *rest = director(view)
+            job = tables("cpu").job[item]
+            hit = (job == JOIN) & (tables("cpu").module[item] == child)
+            tests += hit
+            # Projects with nothing to do wait for the others.
+            busy = job < DELIVER
+            world.done = ~busy
+            world.step(item, *rest)
+            world.done[:] = False
+            if not busy.any():
+                break
+    assert (tests[linked] >= 2).float().mean() > 0.9
 
 
 def test_the_informed_heuristic_knows_the_workers():

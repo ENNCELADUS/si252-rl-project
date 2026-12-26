@@ -18,6 +18,7 @@ from cheap_teams.swe_dag import (
     CLIFF,
     COMPACT,
     DRAFT,
+    FIX,
     FRESH,
     JOIN,
     MESSAGES,
@@ -301,7 +302,10 @@ class Net(nn.Module):
         project, modules, workers, candidates = tokens
         job, module, slot = t.job[item], t.module[item], t.slot[item]
         named = (job < COMPACT)[:, None]
-        exact = named & (job != DRAFT)[:, None]
+        # An integration test is about the integrated candidate, column 3 of `look`.
+        live = x.candidate[rows, module, :, 3].argmax(dim=1)
+        slot = torch.where(job == JOIN, live, slot)
+        exact = ((job == JOIN) | (job == UNIT) | (job == FIX))[:, None]
         target = [
             project,
             modules[rows, module] * named,
@@ -321,7 +325,8 @@ class Net(nn.Module):
         return _logs(self.message(mixed[rows, worker]), can)
 
     def rate(self, x: Inputs, order: Order):
-        """Log chance of each order, and the entropy of its three steps."""
+        """Log chance of each order, and the entropy of its three steps. The entropy
+        of a later step counts only for the choice that was made before it."""
         items, tokens = self.items(x)
         workers, mixed = self.workers(x, tokens, order.item, order.link, order.who)
         messages = self.messages(mixed, order.worker, order.what)
@@ -466,6 +471,8 @@ class Runs:
         self.world, self.belief = self._fresh()
         self.pool, self.used = self._fresh(), 0
         self.view = self.world.view()
+        self.total = torch.zeros(runs, device=self.world.device)
+        self.finished = []  # objectives of the projects that ended
 
     def _fresh(self):
         world = self.make(self.runs)
@@ -484,6 +491,10 @@ class Runs:
         rows = done.nonzero()[:, 0]
         if len(rows):
             reward[rows] += world.result().score[rows]
+        self.total += reward
+        if len(rows):
+            self.finished.append(self.total[rows])
+            self.total[rows] = 0
             if self.used + len(rows) > self.runs:
                 self.pool, self.used = self._fresh(), 0
             these = torch.arange(self.used, self.used + len(rows), device=rows.device)
@@ -702,7 +713,8 @@ def train(net, critic, runs: Runs, rng, s: Settings = Settings(), after=None):
                     break
         if after is not None:
             count = torch.stack(ends).sum()
-            total = torch.stack(rewards).sum() / count.clamp(min=1)
+            total = torch.cat(runs.finished or [torch.zeros(1)]).mean()
+            runs.finished.clear()
             numbers = dict(objective=total, projects=count, unexplained=left)
             numbers |= dict(change=change, entropy=spread)
             after(update, {k: float(v) for k, v in numbers.items()})

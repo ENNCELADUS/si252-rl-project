@@ -169,6 +169,7 @@ class View(NamedTuple):
     failed_jobs: torch.Tensor  # [N, 6]: those without a result
     pace: torch.Tensor  # [N, 2]: minutes and LENGTH of all jobs with a result
     items: torch.Tensor  # [ITEM]: allowed items
+    open: torch.Tensor  # [ITEM]: the same with enough money and short contexts
 
 
 class Result(NamedTuple):
@@ -389,7 +390,7 @@ def who(view: View, item) -> torch.Tensor:
     size = t.size[job.clamp(max=COMPACT)][:, None]
     compact = (job == COMPACT)[:, None]
     price = torch.where(compact, view.price, view.cost[rows, :, t.module[item]]) * size
-    fits = torch.where(compact, view.context > FRESH, view.context <= MOST)
+    fits = torch.where(compact, view.context > FRESH, view.context < MOST)
     money = view.money[:, None] + 1e-9
     return (view.job < 0) & fits & (price <= money) & (job <= COMPACT)[:, None]
 
@@ -483,18 +484,21 @@ class World:
         factor = _factor(self.length(), self.team.steep[..., None])
         return self.team.price[..., None] * factor
 
-    def items(self, cost=None):
-        """[run, item]: what the rules and the money allow."""
+    def items(self, cost=None, rich=False):
+        """[run, item]: what the rules and the money allow. `rich` leaves out the money
+        and the full contexts, because a compact can change both."""
         cost = self.cost() if cost is None else cost
         t, real, exists = tables(self.device), self.project.real, self.state != EMPTY
         money = self.money[:, None, None] + 1e-9
+        if rich:
+            money = torch.full_like(money, 1e30)
         ready = exists & ~self.writing
         bug = self.verdicts[..., BUG].sum(dim=3) > 0
         slots = torch.arange(K, device=self.device)
         is_live = (self.live[..., None] == slots) & self.same[..., None]
         ancestors_on = (~self.project.ancestors | (self.live >= 0)[:, None]).all(dim=2)
         free = self.job < 0
-        able = (free & (self.context <= MOST))[..., None]
+        able = (free & (rich | (self.context < MOST)))[..., None]
         low = cost.masked_fill(~able, torch.inf).amin(dim=1)[..., None]
         pay = low * t.size <= money  # [run, M, job]
         # A test tells nothing useful if the module has only this integrated version
@@ -543,6 +547,7 @@ class World:
             length=self.length(),
             cost=cost,
             items=self.items(cost),
+            open=self.items(cost, rich=True),
         )
 
     def step(self, item, worker, message=None, trust=None):

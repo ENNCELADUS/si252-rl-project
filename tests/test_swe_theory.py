@@ -176,3 +176,9 @@ def test_t4_a_veto_by_everybody_collapses():
         assert passed[-1] <= veto_bound(false, silent, workers, rounds) + 0.01
     assert passed[0] > 0.99 and passed[2] < 0.5
     assert veto_bound(0.2, 0.4, 100, 8) < 1e-4
+
+
+def test_a_chain_needs_one_worker_if_the_strong_model_is_not_faster():
+    assert workers_needed(10, 10, 1) == 1
+    assert workers_needed(10, 10, 2) == 1
+    assert workers_needed(10, 10, 0.5) == np.inf

@@ -56,7 +56,7 @@ In a project, an early choice has late effects. The controller can learn who is 
 
 ### Project
 
-- A random graph without cycles, with `M` modules from 10 to 16, in 3 to 6 layers. Each module has 0 to 3 direct parents. In each project, one or two modules are **hubs** with at least 4 children.
+- A random graph without cycles, with `M` modules from 10 to 16, in 3 to 6 layers. Each module has 0 to 3 direct parents. In each project, one or two modules are made **hubs** with at least 4 children. By chance, other modules can also have 4 children, so 4 of 10 projects have more than two.
 - Module `v` has a difficulty `z_v` (easy, medium, hard) and a value `w_v`. The values add up to 1. The controller sees the graph, the values and a noisy guess of the difficulty: it is right with chance 0.7.
 - Each module keeps at most 3 **candidates**. One of them can be **integrated**. Each candidate has a hidden state: right, A, B1, B2, B3 or C.
 
@@ -106,7 +106,7 @@ Each worker has a context of length `L_i`.
 
 ### Messages
 
-A finished verification leaves one post. The controller selects a **level** and a **number of posts** `m` for each fix or verification: the newest 1, the newest 3, the most trusted 1, the most trusted 3, or all. The trust comes from the belief filter: how much a verdict of this author says about the program. So all directors can leave out a noisy worker.
+A finished verification leaves one post. A newer post of the same worker about the same version replaces the older one, but all verdicts stay visible. The controller selects a **level** and a **number of posts** `m` for each fix or verification: the newest 1, the newest 3, the most trusted 1, the most trusted 3, or all. The trust comes from the belief filter: how much a verdict of this author says about the program. So all directors can leave out a noisy worker.
 
 | Level | Tokens | Value for a fix | Loss |
 |---|---|---|---|
@@ -189,9 +189,9 @@ The [theory](theory.md) has the statements and the proofs. Task 1 of the [plan](
 - **Input.** One token for each module, one for each candidate, one for each worker and one for the project. The numbers are normalized.
 - **Network.** A few attention layers between the tokens, with the edges of the graph as a bias. No token has a fixed place, so one network works for all `N` and `M`.
 - **Output, in sequence.** First the target and the job, or integrate, wait or deliver. Then the worker for this job. Then the message level, and which posts. The chance of an order is the product of the three. So there is no list of all combinations.
-- **Mask.** Orders that the rules or the budget do not allow. With the rules for *wait* and *integrate*, no project can go on without an end. Also a test that leaves no money or time for a fix or for an integration that could follow it. The baselines get the same mask.
+- **Mask.** Orders that the rules or the budget do not allow. With the rules for *wait* and *integrate*, no project can go on without an end. Also a test of the only, integrated version of a module, if the money cannot pay for this test and a fix at the lowest prices of the team. The baselines get the same mask.
 - **Start.** The network first learns to copy the adaptive heuristic. Then only the critic learns, with a fixed policy, until it predicts the returns well. Then PPO improves both. So the first updates do not destroy the copied policy. We also train once without this start, to see what it gives.
-- **Training.** PPO on full projects, with `N` from 3 to 20 mixed. There are no short projects. Each step pays its price at once: `−0.05·Δmoney/budget − 0.05·Δtime/deadline`. The score comes at the end. Without discount, the sum is exactly the objective. The advantages use GAE, because a project can have 150 to 400 steps. We use 3 seeds, and report all of them.
+- **Training.** PPO on full projects, with `N` from 3 to 20 mixed. There are no short projects. Each step pays its price at once: `−0.05·Δmoney/budget − 0.05·Δtime/deadline`. The score comes at the end. Without discount, the sum is exactly the objective. The advantages use GAE, because a project can have 150 to 400 steps. The entropy bonus is the sum of the entropies of the three choices, each for the choices before it. We use 3 seeds, and report all of them.
 - **Hardware.** The RTX 4060 of the WSL computer, with 8 GB. The tests also run on a processor without a card.
 
 ## 7. Baselines
@@ -209,7 +209,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | **Mixed team** (optional) | `N − 1` cheap workers and the strong model, with the same small budget. It pays for only two or three jobs of the strong model. Does RL keep them for the hubs? |
 | **Three strong models** | The same in parallel, to separate the effect of parallel work |
 
-**Three sets of projects** with different seeds: training, tuning, and 1,000 projects for the results. All policies play the same projects.
+**Four sets of projects** with different seeds: training, tuning, 1,000 projects for the check of the room, and 1,000 projects for the results. Nothing is decided on the last set. All policies play the same projects.
 
 ## 8. Assumptions to test
 

@@ -31,11 +31,12 @@ from cheap_teams.swe_ppo import (
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
 SIZES = (1, 3, 5, 10, 20)
-TUNING, FINAL, TRAINING = 1_000, 2_000, 10_000  # seeds
+# Seeds of the projects. The decision about the world used ROOM, so FINAL is separate.
+TUNING, ROOM, FINAL, TRAINING = 1_000, 2_000, 5_000, 10_000
 PROJECTS = 1_000  # for the results
 BATCH = 16_384
-# Rounds of the tuning: settings and projects. The best quarter of each round goes on,
-# with three changed copies of each.
+# Rounds of the tuning: settings and projects. The best ones go on, so that they and
+# three changed copies of each fill the next round. The last round only compares.
 ROUNDS = ((256, 64), (128, 128), (64, 256), (16, 1024))
 COPIES = 400  # updates that copy the heuristic
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -76,20 +77,19 @@ def tune(name: str, team: str) -> tuple[dict, float]:
     project, workers = projects(TUNING, max(p for _, p in ROUNDS), team)
     table = settings(name, ROUNDS[0][0], DEVICE)
     for turn, (count, runs) in enumerate(ROUNDS):
-        table = {key: values[:count] for key, values in table.items()}
+        assert len(next(iter(table.values()))) == count
         rows = slice(0, runs)
         here = pick(project, rows), pick(workers, rows)
         value = run(name, table, *here, TUNING + 100 * turn).objective.mean(dim=1)
-        best = value.argsort(descending=True)[: max(count // 4, 1)]
-        table = {key: values[best] for key, values in table.items()}
+        best = value.argsort(descending=True)
         if turn + 1 < len(ROUNDS):
-            more = [near(name, table, 10 * turn + i) for i in range(3)]
             following = ROUNDS[turn + 1][0]
-            # The last round only compares, so it takes the best ones as they are.
-            if following > len(best):
-                table = {
-                    k: torch.cat([v, *(m[k] for m in more)]) for k, v in table.items()
-                }
+            last = turn + 2 == len(ROUNDS)
+            best = best[: following if last else following // 4]
+        table = {key: values[best] for key, values in table.items()}
+        if turn + 2 < len(ROUNDS):
+            more = [table, *(near(name, table, 10 * turn + i) for i in range(3))]
+            table = {key: torch.cat([m[key] for m in more]) for key in table}
     return {key: values[0].item() for key, values in table.items()}, value[
         best[0]
     ].item()
@@ -140,7 +140,7 @@ def tune_all(teams, only):
 def room(teams, _):
     """All tuned directors on the projects for the results."""
     for team in teams:
-        project, workers = projects(FINAL, PROJECTS, team)
+        project, workers = projects(ROOM, PROJECTS, team)
         names = ["fixed", "adaptive"]
         if "strong" not in team:
             names = [*DIRECTORS, "informed"]
@@ -149,7 +149,7 @@ def room(teams, _):
             tuned = "adaptive" if name == "informed" else name
             table = load(tuned, team)
             how = dict(informed=name == "informed")
-            results[name] = run(tuned, table, project, workers, FINAL + 7, **how)
+            results[name] = run(tuned, table, project, workers, ROOM + 7, **how)
         rows = []
         for name, result in results.items():
             means = [values.mean().item() for values in result]
