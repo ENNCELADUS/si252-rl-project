@@ -1,6 +1,6 @@
 # Results in simulation
 
-What the [model](method.md) says about the three questions. All numbers come from [simulate.py](../scripts/simulate.py), with random teams from the [ranges of the design](lead-team-design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](method.md) says about the three questions. All numbers come from [simulate.py](../scripts/simulate.py), with random teams from the [ranges of the design](spec/oi-design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
@@ -29,7 +29,7 @@ A routine has a name such as "both, full, 2 clean": the lead writes and both wor
 
 **H10 in simulation.** The RL rule minus the best routine is 0.3 ± 0.3 points, so the interval is just above 0. The rule is 0.4 ± 0.2 points better than "both, full, 2 clean". But two trainings of the same rule differ too: the standard deviation is 0.24 points with 600 updates. The final rule has 2,000 updates and one seed.
 
-**The fixed routine for the real test** is "both, full, 2 clean". "Qwen, full, 3 clean" is 0.1 points better in the model. But it is worse as soon as a tester repeats its verdict with chance 0.25, because it asks the same model three times.
+**The fixed routine of the runner** is "both, full, 2 clean". "Qwen, full, 3 clean" is 0.1 points better in the model. But it is worse as soon as a tester repeats its verdict with chance 0.25, because it asks the same model three times.
 
 **What the rule does.** It uses 6 steps in one run. In 16% of the steps it selects other jobs than the fixed routine, and in 46% other jobs than the best routine. The lead always reads full posts if it can. Both workers test in 74% of the test steps. A tester reads in only 8% of them, and the lead tests in 0.5%. The rule asks once for the slow program of Qwen and once for the generators of Gemma in almost every run.
 

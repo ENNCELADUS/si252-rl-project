@@ -246,7 +246,7 @@ WORKER_ROUTINES = {
     for clean in (1, 2, 3)
 }
 
-# The routine of the real test. docs/results.md#controllers says why.
+# The fixed routine of the runner. docs/results.md#controllers says why.
 FIXED = "both, full, 2 clean"
 
 

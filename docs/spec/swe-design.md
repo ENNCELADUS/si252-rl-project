@@ -1,6 +1,6 @@
 # Design: many cheap models build one software project (Part II)
 
-Approved on 2026-12-26. Part I is the test of three real models, with its own [design](../lead-team-design.md). Part II is a simulation. It does not call a model.
+Approved on 2026-12-26. Part I is the test of three real models, with its own [design](oi-design.md). Part II is a simulation. It does not call a model.
 
 ## 1. Purpose
 
@@ -175,7 +175,7 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 
 ## 5. Theorems
 
-The [theory](../swe-theory.md) has the statements, the proofs and the numerical checks.
+The [theory](../swe-theory.md) has the statements and the proofs. Task 1 of the [plan](swe-plan.md) puts the formulas and the numerical checks in code.
 
 | Theorem | Question |
 |---|---|
@@ -243,7 +243,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | `src/cheap_teams/swe_ppo.py` | The network and PPO |
 | `scripts/simulate_swe.py` | Tuning, training, tables `swe_…` in `results/results.sqlite`, figures. Each part can run alone. |
 | `docs/swe-theory.md`, `docs/swe-results.md` | The model with the proofs, and the results |
-| `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_ppo.py` | See below |
+| `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_rules.py`, `test_swe_ppo.py` | See below |
 
 When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of Part I stay, as the reason for Part II.
 

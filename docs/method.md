@@ -1,6 +1,6 @@
 # Method
 
-How we describe one run in math, and what follows from it. The [design](lead-team-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
+How we describe one run in math, and what follows from it. The [design](spec/oi-design.md) gives the experiments, and joins each symbol to the real runner. The [code](../src/cheap_teams/lead.py) has the same model: the planner, the simulator and the runner use its actions and its rules.
 
 One run is a partially observable Markov decision process (POMDP) with limits on money, minutes and calls. A **controller** selects the jobs of a lead and two workers, and decides when to submit. Nobody sees the official score. No signal is free: each test is a paid job of a model, and its verdict can be wrong or missing.
 
@@ -166,4 +166,4 @@ where `ℓ_k` is the chance of the earlier verdicts if the bug has kind `k`. Als
 - The prepared files are always useful, or missing. A real slow program can be wrong, and its worker can correct it during a test.
 - DeepSeek keeps its history, so its later calls cost more than its first ones.
 
-The [design](lead-team-design.md#outputs) says which of these points the simulation tests.
+The [design](spec/oi-design.md#outputs) says which of these points the simulation tests.

@@ -1,4 +1,4 @@
-"""Trains the RL rule, and makes outputs 1-5 of docs/lead-team-design.md.
+"""Trains the RL rule, and makes outputs 1-5 of docs/spec/oi-design.md.
 
 Writes results/rule.npz, the tables `sim_...` in results/results.sqlite, and the figures
 in docs/figures/. Name parts to run only these.
@@ -190,7 +190,7 @@ def check(pool, teams=160):
 
 def decisions(sides, seed, best):
     """What the RL rule does, and how often two routines do something else: the one of
-    the real test, and `best`."""
+    the runner, and `best`."""
     steps = []
     result = play(sides, rule(load_rule(RULE)), np.random.default_rng(seed), steps)
     mine = np.concatenate([choice for *_, choice in steps])
