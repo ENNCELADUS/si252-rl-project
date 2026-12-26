@@ -1,0 +1,27 @@
+# SWE plan: step 5 of the design, the policy and PPO
+
+**Goal:** one network that directs teams of 1 to 20 workers, trained with PPO, and its comparison with the baselines of the [first plan](plan.md). It settles H13 to H16 of the [design](design.md#8-assumptions-to-test).
+
+It starts only after the check of the room, and after the decision about the world.
+
+## Choices
+
+| Part | Choice | Reason |
+|---|---|---|
+| Teams | Each run has 20 places. A place without a worker has an infinite price, so no rule can use it. | One batch can mix all team sizes |
+| Input | Numbers from the `View` and from the shared belief filter, the same as for the adaptive heuristic | A fair comparison |
+| Tokens | One for the project, 16 for the modules, 20 for the workers. The 3 candidates of a module go through one shared encoder, and its sum joins the token of the module. | 37 tokens and not 85, so the training fits in 8 GB. The order of the candidates still does not matter. |
+| Graph | A learned bias of the attention for each kind of edge: parent, child, ancestor, descendant, and what a worker knows about a module | No fixed places |
+| Order | Item, then worker, then message. Each step sees the choice before it. | Design, section 6 |
+| Critic | A second network. In the training only, it also sees the hidden states and values. | Less noise in the advantages. The policy never sees them, and the critic is not used after the training. |
+| Value | The present true score plus the output of the critic | The critic learns only what still changes |
+| Start | The network copies the tuned adaptive heuristic. First the heuristic plays, then more and more the network, and the heuristic labels each state. | The network also learns states that its own errors cause |
+
+## Tasks
+
+- [ ] **Task 8: network and director.** `src/cheap_teams/swe_ppo.py`: `Inputs`, `look(view, belief)`, `Net`, `Learned(net, sample)`.
+  - Tests: no order that the rules do not allow. The chances of all orders of one state add up to 1. Another order of the workers, the modules or the candidates gives the same chances. A hidden value does not change them.
+- [ ] **Task 9: training.** `Runs` (projects that start again when they end), `copy_heuristic`, `train`.
+  - Tests: the sum of the rewards of a project is its objective. On a small project (2 modules, 2 workers, tests without errors), PPO comes within 2 points of the exact best plan, from dynamic programming.
+- [ ] **Task 10: runs.** `scripts/simulate_swe.py train` on WSL: 3 seeds, and one seed without the start. Choose between sampled and most likely orders on the tuning projects only.
+- [ ] **Task 11: outputs** of [section 9](design.md#9-outputs) of the design, the figures and the results.

@@ -13,7 +13,7 @@ The [plan](swe/plan.md) has the tasks of the first two items.
 - [x] **Theory.** T1 to T4 with proofs, and their formulas and numerical checks in code (task 1).
   - [T1 to T4](swe/theory.md) hold in all [checks](../tests/test_swe_theory.py).
 - [ ] **World and baselines.** The simulator, the baselines, and the check of the room (tasks 2 to 7).
-  - Now: task 2.
+  - Now: task 7, the tuning of the baselines.
 - [ ] **Policy and PPO.** Starts only after the check of the room. Settles H13 to H16.
 - [ ] **Outputs and review.** The outputs and figures of the [design](swe/design.md#9-outputs), and one review by Codex.
 

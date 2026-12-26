@@ -201,7 +201,7 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 | Baseline | What it does |
 |---|---|
 | **Broadcast** | All free workers test, and everybody reads all full posts |
-| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, message level and number, with or without a gate, 1 or 2 drafts, clean rounds, compact at a fixed length. The order of the modules is fixed at the start: by the graph, or by value for the expected price. It can leave out a fixed share of the modules with the lowest value for their price. Workers get jobs at random or by public score. |
+| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, reject by one report or by a majority, message level and number, with or without a gate, 1 or 2 drafts, clean rounds, 0 to 3 fixes, a test again after a parent changed, compact at a fixed length. The order of the modules is fixed at the start: by the graph, or by value for the expected price. It can leave out a fixed share of the modules with the lowest value for their price. Workers get jobs at random, by public score, or by score for writing and by price for tests. |
 | **Greedy** | The job with the highest expected gain for each dollar, from the belief filter |
 | **Adaptive heuristic** | The belief filter, the critical path, the thresholds of T1 to T3, and it leaves modules with a low value for their price. This is the main opponent. |
 | **Informed heuristic** | The same, but it knows the true values of the workers. The difference shows what learning about workers can give. It is not a fair opponent. |
@@ -238,12 +238,14 @@ Each baseline has parameters. We tune them for each `N` on the tuning projects.
 
 | File | Content |
 |---|---|
-| `src/cheap_teams/swe_dag.py` | The world, the ranges, the belief filter, the simulator for many projects at once |
-| `src/cheap_teams/swe_rules.py` | The baselines and the formulas of T1 to T4 |
+| `src/cheap_teams/swe_dag.py` | The world, the ranges, the simulator for many projects at once |
+| `src/cheap_teams/swe_rules.py` | The formulas of T1 to T4 |
+| `src/cheap_teams/swe_belief.py` | The belief filter |
+| `src/cheap_teams/swe_directors.py` | The baselines |
 | `src/cheap_teams/swe_ppo.py` | The network and PPO |
 | `scripts/simulate_swe.py` | Tuning, training, tables `swe_…` in `results/results.sqlite`, figures. Each part can run alone. |
 | `docs/swe/theory.md`, `docs/swe/results.md` | The model with the proofs, and the results |
-| `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_rules.py`, `test_swe_ppo.py` | See below |
+| `tests/test_swe_*.py`, one for each file above | See below |
 
 When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of the OI experiment stay, as the reason for this design.
 

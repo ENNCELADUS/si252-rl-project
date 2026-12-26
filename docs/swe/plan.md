@@ -2,7 +2,7 @@
 
 > **For agentic workers:** use superpowers:executing-plans or superpowers:subagent-driven-development, one task at a time. The check boxes show the progress.
 
-**Goal:** the project world, the formulas T1 to T4, all baselines, and the check of the room. PPO (step 5) gets its own plan after this check.
+**Goal:** the project world, the formulas T1 to T4, all baselines, and the check of the room. PPO (step 5) has its [own plan](plan-ppo.md).
 
 **Architecture:** one simulator in PyTorch plays many projects at once, as tables with the runs as their first axis. The clock goes from one finished job to the next. Each director is a function from a `View` to one order. Hidden values are never in a `View`.
 
@@ -24,10 +24,12 @@
 
 | File | Content | Tasks |
 |---|---|---|
-| `src/cheap_teams/swe_rules.py` | Formulas T1 to T4, belief filter, baselines | 1, 5, 6, 7 |
+| `src/cheap_teams/swe_rules.py` | Formulas T1 to T4 | 1 |
 | `src/cheap_teams/swe_dag.py` | Ranges, random projects and teams, `World`, `View` | 2, 3, 4 |
+| `src/cheap_teams/swe_belief.py` | Belief filter | 5 |
+| `src/cheap_teams/swe_directors.py` | Baselines and their grids | 6, 7 |
 | `scripts/simulate_swe.py` | Tuning and the check of the room | 7 |
-| `tests/test_swe_theory.py`, `tests/test_swe_dag.py`, `tests/test_swe_rules.py` | Tests | all |
+| `tests/test_swe_theory.py`, `test_swe_dag.py`, `test_swe_belief.py`, `test_swe_directors.py` | Tests | all |
 | `docs/swe/results.md` | The numbers of the check | 7 |
 
 ## Values that the design leaves open
@@ -47,6 +49,11 @@ They go into the table of ranges with the others.
 | Odds factor of a fix: bit, best detail `g` | 1–1.5, 2–6 | OI experiment: up to 7.5 for full posts |
 | Copying `ρ_0` and overload `λ_m` of a summary | One quarter, and one half, of those of a full post | Not known |
 | Channel | 1K–4K tokens for each minute | Not known |
+| Odds factors: a fix that sees other candidates, a test that reads posts, a unit test with mocks | 1–1.5, 1–2, 1–2 | Not known |
+| Public skill score | The true log odds against the strong model, with noise of sd 0.3 | Not known |
+| Compact | A flat price: a context of any length costs the same | It is one short call |
+
+Only a report of a real bug of this module can have a useful detail for a fix. A false alarm has none.
 
 The first `n` workers of this list of tiers are the team, so the teams are nested: 3, 2, 4, 1, 2, 1, 1, 1, 2, 3, then four times 1, 2, then 1, 3.
 
@@ -106,15 +113,15 @@ draw(rng: torch.Generator, runs: int, workers: int) -> tuple[Project, Team]
 
 A smaller project fills its last places with modules that are not `real`. Modules are in the order of their layers, so a parent always has a smaller number than its child.
 
-- [ ] **Tests**, on 3,000 projects:
+- [x] **Tests**, on 3,000 projects:
   - 10 to 16 real modules, 3 to 6 layers, at most 3 parents. Each module after the first layer has a parent in the layer before.
   - At least 95% of the projects have a module with 4 or more children.
   - `ancestors` is the closure of `parents`. The values add up to 1. The guess of the difficulty is right in 0.70 ± 0.02 of the modules.
   - 20 workers have 9, 7, 3 and 1 of the four tiers. The first 5 workers of a team of 20 have the same tiers as a team of 5. No cheap worker costs more than one tenth of the strong model.
   - `find[state] >= false` for each worker and each state.
   - Money and deadline are the same for each `workers`, with the same seed. (Draw the project before the team.)
-- [ ] **Code.** Draw everything without a loop over the projects.
-- [ ] **Commit:** `feat: draw random projects and teams for the SWE simulation`
+- [x] **Code.** Draw everything without a loop over the projects.
+- [x] **Commit:** `feat: draw random projects and teams for the SWE simulation`
 
 ### Task 3: The world with its basic jobs
 
@@ -130,7 +137,7 @@ class Result(NamedTuple)                           # score, money, minutes, obje
 class World:
     __init__(project, team, rng); view() -> View; items() -> [run, item]
     step(item, worker); done: [run]; result() -> Result
-play(project, team, policy, rng) -> Result         # policy: View -> (item, worker)
+play(project, team, policy, rng) -> Result         # policy: View -> order
 ```
 
 Rules that the design does not say in full:
@@ -141,7 +148,7 @@ Rules that the design does not say in full:
 - A unit test does not find B2 (`INTERFACE`). In this task, a fix knows only the verdict (bit).
 - Mask a test if its module has only this one integrated version and the money after the test pays for no fix.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - Random orders with 1, 5 and 20 workers: money and minutes never go below 0, each project ends, *wait* is masked if no job runs, no place that is not real gets work, and *deliver* is always possible.
   - The same seed gives the same `Result`.
   - All modules right gives score 1. A wrong module 0 takes away its own value and that of all its descendants, and nothing else.
@@ -153,23 +160,23 @@ Rules that the design does not say in full:
   - Deadline during a job: `result()` has its price, and not its program. The minutes are the deadline.
   - No money and one job runs: *wait* is possible, and after it the project can end.
   - One module and one worker, draft, test, fix after a report, at most 3 programs: the share of right programs is `depth_chance(...)` within 4 standard errors (60,000 runs).
-- [ ] **Code**, then **commit:** `feat: simulate a project with an event clock`
+- [x] **Code**, then **commit:** `feat: simulate a project with an event clock`
 
 ### Task 4: Context, messages, families, mocks
 
 **Files:** modify `src/cheap_teams/swe_dag.py`, `tests/test_swe_dag.py`
 
-**Interfaces.** New jobs `PREPARE` and `COMPACT`. `COMPACT` has no module. `step(item, worker, message)`, and a policy returns three numbers.
+**Interfaces.** New jobs `PREPARE` and `COMPACT`. `COMPACT` has no module. `step(item, worker, message, trust)`.
 
 ```python
 MESSAGES: list[tuple[level, which]]   # (none), and bit / summary / full with
                                       # newest 1, newest 3, trusted 1, trusted 3, all: 16 options
 View.context, View.known              # [N] tokens, [N, M] modules in the context
 View.channel                          # minutes until the channel is free
-play(project, team, policy, rng, trust=None)   # trust: View -> [run, N], for "trusted"
+# An order is (item, worker, message, trust). trust [run, N] says who "trusted" means.
 ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - Above 32K tokens, the context part of the price is 3.3 times higher. Two jobs on one module pay the ramp-up once. A neighbor in the graph also saves it.
   - Compact sets the context to 4K, and `known` is empty after it. The next job pays the ramp-up again.
   - All workers above 128K: only compact, integrate, wait and deliver are possible.
@@ -180,17 +187,17 @@ play(project, team, policy, rng, trust=None)   # trust: View -> [run, N], for "t
   - Drafts of one family for one module are right or wrong together with chance `ρ_fam`.
   - Two jobs with full posts at the same time: the second one starts after the first transfer.
   - With mocks, a unit test finds B2. Without them, it does not.
-- [ ] **Code**, then **commit:** `feat: add contexts, messages, families and mocks`
+- [x] **Code**, then **commit:** `feat: add contexts, messages, families and mocks`
 
 ### Task 5: Belief filter
 
-**Files:** modify `src/cheap_teams/swe_rules.py`; create `tests/test_swe_rules.py`
+**Files:** create `src/cheap_teams/swe_belief.py`, `tests/test_swe_belief.py`
 
 **Interfaces.** Gives:
 
 ```python
 class Belief:
-    __init__(view: View)              # starts from the ranges, the tiers and the guesses
+    __init__(view: View, known=None)  # starts from the ranges, the tiers and the guesses
     update(view: View) -> None        # uses only what changed in the view
     state: [run, M, K, 6]             # chance of each hidden state
     find, false, silent, skill        # estimates for each worker
@@ -198,47 +205,48 @@ class Belief:
     module_right() -> [run, M]        # chance that the integrated version is right
 ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - If the values of the workers are known, and there is one module: `state` is the exact Bayes result for a list of 5 verdicts (tolerance 1e-5).
   - On 2,000 random projects: in each of 10 groups by `module_right()`, the real share of right modules is within 0.07 of the mean belief.
   - After 60 jobs, the trust puts the better one of two tier 2 workers first in more than 60% of the cases.
   - `Belief` reads only `View`: a change of a hidden value alone does not change it.
-- [ ] **Code**, then **commit:** `feat: add the belief filter that all directors share`
+- [x] **Code**, then **commit:** `feat: add the belief filter that all directors share`
 
 ### Task 6: Freeze the ranges, then the simple baselines
 
-- [ ] **Commit the ranges first**, alone: `chore: freeze the ranges of the SWE simulation`. After this commit, only section 8 of the design permits a change.
+- [x] **Commit the ranges first**, alone: `chore: freeze the ranges of the SWE simulation`. After this commit, only section 8 of the design permits a change.
 
-**Files:** modify `src/cheap_teams/swe_rules.py`, `tests/test_swe_rules.py`
+**Files:** create `src/cheap_teams/swe_directors.py`, `tests/test_swe_directors.py`
 
-**Interfaces.** Each one gives a policy, and has no hidden state between projects:
+**Interfaces.** A director is made again for each `play`. Its settings are tensors with one value for each run, so one batch compares many settings.
 
 ```python
-fixed(testers, message, gate, drafts, clean, compact_at, order, drop, by_score) -> policy
-broadcast() -> policy                 # all test, all read all full posts
-greedy(scale) -> policy
-SETTINGS: dict[str, list[dict]]       # 60 settings for each baseline, from one seed
+GRID: dict[str, dict[str, tuple]]             # the values that the tuning can select
+settings(name, count, device, seed) -> dict   # random settings
+near(name, table, seed) -> dict               # each value drawn again with chance 1/4
+Fixed(settings)                               # also broadcast, with its own grid
+Adaptive(settings, known=None)                # greedy: the same index, plans nothing ahead
 ```
 
-- [ ] **Tests:** each policy ends 300 projects with each team size, and gives only orders that `items` permits. `fixed` with a gate never drafts a child before all its parents are integrated with a clean test. `broadcast` with 20 workers pays more for reading than with 5.
+- [ ] **Tests:** each policy ends 100 projects with each team size, and gives only orders that the rules permit. `fixed` with a gate never drafts a child before all its parents are integrated. `broadcast` reads more posts for each job with 20 workers than with 5.
 - [ ] **Code**, then **commit:** `feat: add the fixed and greedy directors`
 
 ### Task 7: Adaptive heuristic, strong model, and the check of the room
 
-**Files:** modify `src/cheap_teams/swe_rules.py`, `tests/test_swe_rules.py`; create `scripts/simulate_swe.py`, `docs/swe/results.md`
+**Files:** modify `src/cheap_teams/swe_dag.py`, `src/cheap_teams/swe_directors.py`, `tests/test_swe_directors.py`; create `scripts/simulate_swe.py`, `docs/swe/results.md`
 
 **Interfaces:**
 
 ```python
-adaptive(settings, known: Team | None = None) -> policy   # with `known`: the informed heuristic
-strong(project, copies=1) -> Team                         # one or three strong models
+Adaptive(settings, known: Team | None = None)      # with `known`: the informed heuristic
+strong_team(rng, project, copies) -> Project, Team   # one or three strong models
 ```
 
-`adaptive` orders the modules by value for the expected price on the critical path, uses `gate_threshold`, `best_posts`, `compact_threshold` and `breadth_gain` with the estimates of the belief, and leaves out modules below a limit.
+`Adaptive` gives each possible job an index: its expected gain in points for its price in money and time. The gain of a test is the exact value of its information for one step. The index uses the critical path, the risk of T1, the messages and the compact limit of T2, and it leaves out jobs that do not pay.
 
 - [ ] **Tests:** with a large wait price it never waits, and with slack it always waits. The strong model has no money limit and the same deadline. On 1,000 projects with 10 workers, `adaptive` is better than `broadcast`, with an interval above 0.
 - [ ] **Script:** `python scripts/simulate_swe.py tune room`
-  - `tune`: 60 settings for each baseline and each `N` in 1, 3, 5, 10, 20, on 500 tuning projects. Writes the best ones to the table `swe_tuned`.
+  - `tune`: four rounds for each baseline and each `N` in 1, 3, 5, 10, 20, with the same effort for each baseline: 256 settings on 64 projects, 128 on 128, 64 on 256, 16 on 1,024. The best quarter goes on, with three changed copies of each. Writes the best ones to the table `swe_tuned`.
   - `room`: the best settings on 1,000 other projects. Writes score, money, minutes and objective to `swe_room`, with paired 95% intervals against the best fixed workflow.
   - Each `N` runs alone, so the parts can run at the same time.
 - [ ] **Run it on WSL**, and write the numbers to `docs/swe/results.md`, with a row in the README.
@@ -247,4 +255,4 @@ strong(project, copies=1) -> Team                         # one or three strong 
 
 ## After this plan
 
-A review of the theory and the code by Codex, then the plan for the policy and PPO. The mixed team, the stress test and the outputs of section 9 of the design belong to that plan.
+The [plan for the policy and PPO](plan-ppo.md), then a review of the theory and the code by Codex. The mixed team, the stress test and the outputs of section 9 of the design belong to that plan.

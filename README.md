@@ -18,6 +18,7 @@ Read them in this order.
 | [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
 | [SWE design](docs/swe/design.md) | How do up to 20 cheap models build one software project in simulation? |
 | [SWE plan](docs/swe/plan.md) | How do we build the simulation, step by step? |
+| [SWE plan for PPO](docs/swe/plan-ppo.md) | How do we build and train the policy? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
 | [OI results](docs/oi/results.md) | What did the simulation show? |
@@ -91,6 +92,7 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 ## Layout
 
 - `src/cheap_teams/swe_rules.py`: the formulas T1 to T4 of the SWE theory
+- `src/cheap_teams/swe_dag.py`, `swe_belief.py`: the simulator of a software project, and what a director can know
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
 - `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
