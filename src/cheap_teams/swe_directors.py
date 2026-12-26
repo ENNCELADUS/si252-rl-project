@@ -1,0 +1,528 @@
+"""The directors that need no learning (docs/swe/design.md, section 7).
+
+A director maps a `View` to an order for each run. Make a new one for each `play`.
+Each setting is a tensor with one value for each run, so one batch can compare many.
+"""
+
+import torch
+
+from cheap_teams.lead import PRICE, more_odds
+from cheap_teams.swe_belief import MIDDLE, Belief
+from cheap_teams.swe_dag import (
+    BIT,
+    BUG,
+    CLEAN,
+    CLIFF,
+    COMPACT,
+    DELIVER,
+    DRAFT,
+    FIX,
+    FRESH,
+    FULL,
+    INTEGRATE,
+    INTERFACE,
+    ITEM,
+    JOIN,
+    LENGTH,
+    MESSAGE,
+    MOST,
+    PREPARE,
+    RIGHT,
+    SIZE,
+    SUMMARY,
+    UNIT,
+    WAIT,
+    K,
+    M,
+    View,
+    keep,
+    tables,
+    what,
+    who,
+)
+from cheap_teams.swe_rules import compact_threshold
+
+LEVELS = {
+    f"{name} {which}": MESSAGE[level, which]
+    for name, level in (("bit", BIT), ("summary", SUMMARY), ("full", FULL))
+    for which in ("newest 1", "newest 3", "trusted 1", "trusted 3", "all")
+}
+_READ = [LEVELS[f"{a} {b}"] for a in ("bit", "summary", "full") for b in ("newest 1",)]
+_READ += [LEVELS[f"{a} {b} 3"] for a in ("summary", "full") for b in ("newest",)]
+_READ += [LEVELS[f"{a} trusted {n}"] for a in ("summary", "full") for n in (1, 3)]
+# The values that the tuning can select from.
+GRID = {
+    "fixed": {
+        "testers": (1, 2, 3, 5),  # tests of a version in one round
+        "clean": (1, 2),  # rounds
+        "majority": (0, 1),  # reject by a majority, or by one report
+        "message": _READ,
+        "read_tests": (0, 1),  # do testers read too?
+        "gate": (0, 1),
+        "drafts": (1, 2),
+        "rounds": (0, 1, 2, 3),  # fixes of one candidate
+        "recheck": (0, 1),  # an integration test after a parent changed
+        "compact_at": (12_000, 20_000, 32_000, 64_000),
+        "by_value": (0, 1),  # order of the modules: graph, or value for the price
+        "drop": (0.0, 0.2, 0.4, 0.6),
+        "writers": (1, 2, 3, 20),  # so many workers with the best score can write
+        "choose": (0, 1, 2),  # random, best score, best writer and cheapest tester
+    },
+    "broadcast": {
+        "testers": (99,),
+        "clean": (1,),
+        "majority": (0, 1),
+        "message": (LEVELS["full all"],),
+        "read_tests": (1,),
+        "gate": (0, 1),
+        "drafts": (1, 2),
+        "rounds": (0, 1, 2, 3),
+        "recheck": (0, 1),
+        "compact_at": (12_000, 20_000, 32_000, 64_000),
+        "by_value": (0, 1),
+        "drop": (0.0, 0.2, 0.4, 0.6),
+        "writers": (1, 2, 3, 20),
+        "choose": (0, 1, 2),
+    },
+    "greedy": {
+        "tries": (0.0,),  # plan nothing: the value of a module as it is now
+        "bonus": (0.0, 0.25, 0.5, 0.75),
+        "hold": (0.0, 0.5, 0.7),
+        "gate": (99.0,),
+        "path": (0.0,),
+        "time": (0.0, 0.3, 1.0, 3.0),
+        "stop": (0.0, 1.0, 3.0),
+        "patience": (0.0,),
+        "jobs": (0.3, 0.6, 1.0, 2.0),
+        "retry": (0.2, 0.5, 0.8),
+    },
+    "adaptive": {
+        "tries": (1.0, 2.0, 3.0, 5.0),  # planned programs of a module
+        "bonus": (0.0, 0.25, 0.5, 0.75),  # what a draft is worth if a fix can follow
+        "hold": (0.0, 0.5, 0.7, 0.85),  # belief before the first integration
+        "gate": (0.1, 0.3, 0.6, 1.1, 2.2, 99.0),  # price of a wait in T1
+        "path": (0.0, 0.5, 2.0),  # weight of the critical path
+        "time": (0.0, 0.3, 1.0, 3.0),  # price of a minute, compared with money
+        "stop": (0.0, 1.0, 3.0),  # least gain for the price of the objective
+        "patience": (0.0, 0.3, 0.6, 0.9),  # wait for a much better busy worker
+        "jobs": (0.3, 0.6, 1.0, 2.0),  # jobs left of a worker in T2
+        "retry": (0.2, 0.5, 0.8),  # value of one more candidate
+    },
+}
+
+
+def settings(name: str, count: int, device, seed: int = 0) -> dict:
+    """`count` random settings of a director."""
+    rng = torch.Generator().manual_seed(seed)
+    table = {}
+    for key, values in GRID[name].items():
+        values = torch.tensor(values, dtype=torch.float32)
+        index = torch.randint(len(values), (count,), generator=rng)
+        table[key] = values[index].to(device)
+    return table
+
+
+def near(name: str, table: dict, seed: int) -> dict:
+    """The same settings, but each value is drawn again with chance 1/4."""
+    count = len(next(iter(table.values())))
+    device = next(iter(table.values())).device
+    other = settings(name, count, device, seed)
+    rng = torch.Generator().manual_seed(seed + 1)
+    change = {key: torch.rand(count, generator=rng) < 0.25 for key in table}
+    return {
+        key: torch.where(change[key].to(device), other[key], table[key])
+        for key in table
+    }
+
+
+def _gather(values, index):
+    return values.gather(1, index[:, None])[:, 0]
+
+
+class Director:
+    """Keeps the belief, and gives the order that `choose` selects."""
+
+    def __init__(self, settings: dict, known=None):
+        self.set, self.known, self.belief = settings, known, None
+
+    def __call__(self, view: View):
+        if self.belief is None:
+            self.belief = Belief(view, self.known)
+            self.start(view)
+        else:
+            self.belief.update(view)
+        item, worker, message = self.choose(view)
+        fits = _gather(what(view, item, worker), message)
+        message = torch.where(fits, message, 0)
+        return item, worker, message, self.belief.trust()
+
+    def start(self, view):
+        pass
+
+    def keep(self, rows):
+        vars(self).update({k: keep(v, rows) for k, v in vars(self).items()})
+
+
+class Fixed(Director):
+    """One procedure for each module. Its choices do not depend on the belief."""
+
+    def start(self, view):
+        rows = torch.arange(len(view.money), device=view.money.device)
+        size = view.real.sum(dim=1)
+        below = view.ancestors.transpose(1, 2).float()
+        total = view.value + (below @ view.value[..., None])[..., 0]
+        worth = total / (1 + view.guess)
+        rank = worth.masked_fill(~view.real, -1).argsort(1, descending=True).argsort(1)
+        out = rank >= (size * (1 - self.set["drop"])).ceil()[:, None]
+        out = out | (view.ancestors & out[:, None]).any(dim=2)
+        self.chosen = view.real & ~out
+        graph = torch.arange(M, device=rows.device).expand_as(rank)
+        self.rank = torch.where(self.set["by_value"][:, None] > 0, rank, graph)
+        best = view.rating.argsort(dim=1, descending=True).argsort(dim=1)
+        self.writer = best < self.set["writers"][:, None]
+        self.checked = torch.full_like(view.version, -1)
+        self.random = torch.Generator(rows.device).manual_seed(1)
+
+    def choose(self, view):
+        s, device = self.set, view.money.device
+        runs, workers = view.price.shape
+        rows = torch.arange(runs, device=device)
+        t = tables(device)
+
+        def setting(name, dims=3):
+            return s[name].view(-1, *[1] * (dims - 1))
+
+        # What is known about each candidate?
+        bug, clean = view.verdicts[..., BUG].sum(3), view.verdicts[..., CLEAN].sum(3)
+        testing = torch.zeros((runs, M * K), device=device)
+        tests = (view.job == UNIT) | (view.job == JOIN)
+        testing.scatter_add_(1, view.module * K + view.slot, tests.float())
+        testing = testing.view(runs, M, K)
+        heard = bug + clean
+        want = setting("testers").clamp(max=workers) * setting("clean")
+        majority = setting("majority") > 0
+        ready = view.exists & ~view.writing
+        vetoed = ~majority & (bug > 0)
+        decided = ready & (testing == 0) & ((heard >= want) | vetoed)
+        bad = decided & torch.where(majority, 2 * bug >= heard, bug > 0)
+        good = decided & ~bad
+        spent = bad & (view.version > setting("rounds"))
+        count = (view.exists | view.writing).sum(dim=2)
+        complete = (count >= setting("drafts", 2)) & ~view.writing.any(dim=2)
+        # The candidate of the module: a good one, else the one with fewest reports.
+        rating = good * 100.0 - bug - 1000.0 * ~view.exists
+        first = torch.nn.functional.one_hot(rating.argmax(dim=2), K).bool()
+        first &= complete[..., None] & ((good | bad) | ~ready).all(dim=2, keepdim=True)
+        first |= (
+            good & (rating == rating.amax(2, keepdim=True)) & (good.sum(2, True) < 2)
+        )
+        slots = torch.arange(K, device=device)
+        is_live = (view.live[..., None] == slots) & view.same[..., None]
+        finished = (is_live & (good | spent)).any(dim=2)
+        parents = (~view.parents | finished[:, None]).all(dim=2)
+        open_gate = parents | (setting("gate", 2) == 0)
+
+        free = (view.job < 0) & (view.context <= MOST)
+        writers = (free & self.writer)[..., None] & (
+            view.cost * SIZE[FIX] <= view.money[:, None, None]
+        )
+        writers = writers.any(dim=1)
+        drafters = (free & self.writer)[..., None] & (
+            view.cost <= view.money[:, None, None]
+        )
+        chosen = self.chosen
+        more = ready & (heard + testing < want) & ~vetoed & ~good.any(2, keepdim=True)
+        again = (setting("recheck") > 0) & is_live & view.stale & (testing == 0)
+        again &= (self.checked < view.version) & ~bad
+        fix = first & bad & ~spent & writers[..., None]
+        wishes = torch.cat(
+            [
+                chosen & (count < setting("drafts", 2)) & open_gate & drafters.any(1),
+                torch.zeros_like(chosen),
+                chosen & again.any(dim=2),
+                (chosen[..., None] & more).flatten(1),
+                (chosen[..., None] & fix).flatten(1),
+                torch.zeros((runs, 1), dtype=torch.bool, device=device),
+                (first & (good | spent) & ~is_live).flatten(1),
+                torch.zeros((runs, 2), dtype=torch.bool, device=device),
+            ],
+            dim=1,
+        )
+        wishes &= view.items
+        rank = self.rank[:, t.module].float()
+        score = torch.where(t.job == INTEGRATE, 1000.0, 500.0 - rank)
+        score = score.expand(runs, -1).masked_fill(~wishes, -1.0)
+        best, item = score.max(dim=1)
+        # At the end, a candidate that nobody accepted is better than none.
+        last = view.items & (t.job == INTEGRATE) & (view.live < 0)[:, t.module]
+        salvage = torch.where(last, -bug[:, t.module, t.slot].float(), -torch.inf)
+        left, spare = salvage.max(dim=1)
+        end = torch.where(left > -torch.inf, spare, ITEM[DELIVER, 0, 0])
+        rest = torch.where(view.items[:, ITEM[WAIT, 0, 0]], ITEM[WAIT, 0, 0], end)
+        item = torch.where(best > 0, item, rest)
+        # A free worker with a long context compacts before it gets more work.
+        long = who(view, torch.full_like(item, ITEM[COMPACT, 0, 0]))
+        long &= view.context > setting("compact_at", 2)
+        compact = long.any(dim=1) & (best > 0) & (t.job[item] != INTEGRATE)
+        item = torch.where(compact, ITEM[COMPACT, 0, 0], item)
+
+        # Who does it?
+        job, module, slot = t.job[item], t.module[item], t.slot[item]
+        slot = torch.where(job == JOIN, view.live[rows, module].clamp(min=0), slot)
+        writes = ((job == DRAFT) | (job == FIX))[:, None]
+        able = who(view, item) & (self.writer | ~writes)
+        able &= long | ~compact[:, None]
+        seen = view.verdicts[rows, module, slot].sum(dim=2) + (
+            tests & (view.module == module[:, None]) & (view.slot == slot[:, None])
+        )
+        seen = seen + 0.5 * (
+            view.author[rows, module, slot][:, None]
+            == torch.arange(workers, device=device)
+        )
+        luck = torch.rand((runs, workers), generator=self.random, device=device)
+        choose = setting("choose", 2)
+        cheap = -view.price / view.price.amax(dim=1, keepdim=True)
+        liking = torch.where(choose == 0, luck, view.rating / 10)
+        liking = torch.where((choose == 2) & ~writes, cheap, liking)
+        liking = liking - 10.0 * seen * ~writes
+        worker = liking.masked_fill(~able, -torch.inf).argmax(dim=1)
+        read = (job == FIX) | (s["read_tests"] > 0)
+        message = torch.where(read, s["message"].long(), 0)
+        r = (job == JOIN).nonzero()[:, 0]
+        at = r, module[r], slot[r]
+        self.checked[at] = view.version[at]
+        return item, worker, message
+
+
+class Adaptive(Director):
+    """An index for each job: the expected gain in points for its price in money and
+    time. It uses the belief, the critical path, and the thresholds of T1 and T2.
+    With `tries` = 0 it plans nothing ahead, and is the greedy director."""
+
+    def choose(self, view):
+        s, belief, device = self.set, self.belief, view.money.device
+        runs, workers = view.price.shape
+        t = tables(device)
+
+        def setting(name, dims):
+            return s[name].view(-1, *[1] * (dims - 1))
+
+        state, hard = belief.state, belief.hard
+        right = state[..., RIGHT]  # [run, M, K]
+        live = belief.module_right()
+        slots = torch.arange(K, device=device)
+        is_live = (view.live[..., None] == slots) & view.same[..., None]
+        top = torch.maximum(right.amax(dim=2), live)
+
+        # A place without a worker has an infinite price.
+        here = view.price.isfinite()[..., None]
+        size = here.sum(dim=1, keepdim=True)
+        busy = size.clamp(max=5)  # about so many can work at the same time
+
+        def average(values):
+            return (values * here[..., 0]).sum(dim=1, keepdim=True) / size[..., 0]
+
+        # Chance of a right draft of each worker in each module.
+        tired = (-MIDDLE["decay"] * (view.length - FRESH) / CLIFF).exp()
+        skill = belief.skill  # [run, N, 3]
+
+        def success(odds):  # odds [run, N, M] -> [run, N, M]
+            chance = more_odds(skill[:, :, None], odds[..., None])
+            return (chance * hard[:, None]).sum(dim=3) * here
+
+        draft = success(tired)
+        able = (view.job < 0) & (view.context <= MOST)
+
+        # What is a module worth, if the others go as planned?
+        plan = 1 - (1 - draft.amax(dim=1)) ** setting("tries", 2)
+        hope = torch.maximum(top, plan).clamp(0.02, 0.98)
+        greedy = setting("tries", 2) == 0
+        hope = torch.where(greedy, top.clamp(0.1, 0.98), hope)
+        need = view.ancestors | torch.eye(M, dtype=torch.bool, device=device)
+        whole = (need * hope.log()[:, None]).sum(dim=2).exp() * view.value
+        worth = (need * whole[..., None]).sum(dim=1) / hope  # [run, M]
+
+        # Prices of the jobs, as shares of what is left.
+        speed = belief.speed[..., None]
+        length = torch.tensor(LENGTH, device=device)
+        money = view.money[:, None, None].clamp(min=1e-9)
+        minutes = view.minutes[:, None, None].clamp(min=1e-9)
+
+        def price(job):  # [run, N, M]
+            share = view.cost * SIZE[job] / money
+            late = speed * length[job] / minutes / busy
+            return share + setting("time", 3) * late
+
+        def points(job):
+            """The same price in points of the objective."""
+            paid = view.cost * SIZE[job] / view.full_money[:, None, None]
+            late = speed * length[job] / view.full_minutes[:, None, None]
+            return PRICE * (paid + late / busy)
+
+        # The best message for a fix, by T2: the detail against the overload.
+        posts = (view.post_time >= 0).sum(dim=3)
+        options, factors = [MESSAGE[BIT, "newest 1"]], []
+        factors.append(torch.where(posts > 0, MIDDLE["bit"], 1.0))
+        for level, name in ((SUMMARY, "summary"), (FULL, "full")):
+            for most in (1, 3):
+                options.append(LEVELS[f"{name} trusted {most}"])
+                m = posts.clamp(max=most)
+                factors.append(belief.detail(level, m, 1 - right))
+        detail, best_message = torch.stack(factors).max(dim=0)
+        others = view.exists.sum(dim=2, keepdim=True) > 1
+        detail = detail * torch.where(others, MIDDLE["merge"], 1.0)
+        fixed = torch.stack(
+            [success(tired * detail[:, None, :, k]) for k in range(K)], dim=3
+        )  # [run, N, M, K]
+        rest = right[..., None, :].expand(-1, -1, K, -1)
+        rest = rest.masked_fill(torch.eye(K, dtype=torch.bool, device=device), 0)
+        other = rest.amax(dim=3)  # the best other candidate
+
+        # Chance that a worker reports a bug in each candidate, now and if it is right.
+        find, false = belief.find, belief.false
+        family = MIDDLE["family"]
+        author = view.author.clamp(min=0).flatten(1)
+        same = view.family[:, :, None] == view.family.gather(1, author)[:, None]
+        same = same.view(runs, workers, M, K)
+        mocked = view.mocks[:, None, :, None]
+        blind = find.clone()
+        blind[..., INTERFACE] = false
+
+        def reports(table):
+            seen = torch.einsum("rmkx,rnx->rnmk", state, table)
+            seen_false = state.sum(3)[:, None] * false[..., None, None]
+            return torch.where(same, (1 - family) * seen + family * seen_false, seen)
+
+        whole_find = reports(find)
+        unit = torch.where(mocked, whole_find, reports(blind))
+        ancestors = (view.ancestors * live.clamp(min=1e-3).log()[:, None]).sum(2).exp()
+        damaged = MIDDLE["mask"] * (1 - ancestors)[:, None, :, None]
+        join = 1 - (1 - whole_find) * (1 - damaged)
+        false_join = 1 - (1 - false[..., None, None]) * (1 - damaged)
+
+        value = worth[:, None, :, None]
+        best_fix = fixed.masked_fill((view.context > MOST)[..., None, None], 0).amax(
+            dim=1, keepdim=True
+        )
+        fix_price = points(FIX).amin(dim=1, keepdim=True)[..., None]
+
+        def information(chance, false_chance):
+            """The value of the best choice after the verdict, minus the one now. Only
+            after a report, a fix is possible."""
+            reported = right[:, None] * false_chance / chance.clamp(min=1e-6)
+            cleared = right[:, None] * (1 - false_chance) / (1 - chance).clamp(min=1e-6)
+            fix = best_fix - fix_price / value.clamp(min=1e-6)
+            second = other[:, None]
+            bad = torch.maximum(torch.maximum(reported, second), fix)
+            good = torch.maximum(cleared, second)
+            now = torch.maximum(right, other)[:, None]
+            return value * (chance * bad + (1 - chance) * good - now)
+
+        test_gain = information(unit, false[..., None, None])
+        join_gain = information(join, false_join)
+        ahead = (
+            torch.maximum(fixed, other[:, None]) - torch.maximum(right, other)[:, None]
+        )
+        fix_gain = value * ahead
+        # A draft: the first one can be fixed later, one more only helps if a test
+        # can tell the candidates apart.
+        none = (view.exists | view.writing).sum(dim=2)[:, None] == 0
+        first = draft + setting("bonus", 3) * (1 - draft) * draft.amax(1, keepdim=True)
+        again = setting("retry", 3) * draft * (1 - top[:, None])
+        again = again * ~view.writing.any(dim=2)[:, None]
+        draft_gain = worth[:, None] * torch.where(none, first, again)
+        # T1: a child waits while its parents can still change.
+        alarm, base = average(find.mean(2) - false), average(false)
+        change = base + (1 - live) * alarm
+        change = torch.where(view.live >= 0, change, 1.0)
+        change = change.masked_fill(~view.real, 0)
+        risk = (view.parents * change[:, None]).sum(dim=2)
+        opened = risk <= setting("gate", 2)
+        draft_gain = draft_gain * opened[:, None]
+        # Mocks help if a parent changed: then only they show an interface bug.
+        hurt = (state[..., INTERFACE] * view.exists).amax(dim=2)
+        mock_gain = (0.3 * worth * hurt)[:, None].expand(-1, workers, -1)
+
+        # The critical path: work that is left below a module.
+        left = torch.where(top > 0.6, 0.3, 1.0) * view.real
+        below = torch.zeros_like(left)
+        for v in range(M - 1, -1, -1):
+            chain = view.parents[:, :, v] * (below + left)
+            below[:, v] = chain.amax(dim=1)
+        urgent = 1 + setting("path", 2) * below / 3
+
+        def index(gain, job):
+            """[run, N, ...]: points for the price, or 0 if it does not pay."""
+            cost, least, hurry = price(job), points(job), urgent[:, None]
+            if gain.dim() == 4:
+                cost, least, hurry = cost[..., None], least[..., None], hurry[..., None]
+            pays = gain > setting("stop", gain.dim()) * least
+            return (gain * hurry / cost.clamp(min=1e-9)) * pays
+
+        blocks = [
+            index(draft_gain, DRAFT),
+            index(mock_gain, PREPARE),
+            index(join_gain, JOIN).masked_fill(~is_live[:, None], 0).amax(dim=3),
+            index(test_gain, UNIT).flatten(2),
+            index(fix_gain, FIX).flatten(2),
+        ]
+        table = torch.cat(blocks, dim=2)  # [run, N, items of the jobs up to FIX]
+        items = view.items[:, : table.shape[2]]
+        size = t.size[t.job[: table.shape[2]]]
+        pays = view.cost[:, :, t.module[: table.shape[2]]] * size <= money
+        table = table * items[:, None] * pays
+        mine = table * able[..., None]
+        # Do not take a worker that is much worse than a busy one.
+        everyone = table.amax(dim=1)
+        score, worker = mine.max(dim=1)
+        score = score * (score >= setting("patience", 2) * everyone)
+        best, item = score.max(dim=1)
+        worker = _gather(worker, item)
+
+        # Integrate a candidate if it is better, and if the children lose less.
+        started = (view.exists | view.writing).any(dim=2)
+        hold = (right >= setting("hold", 3)) | (view.live >= 0)[..., None]
+        damage = (view.parents * (started * top * worth)[..., None]).sum(dim=1)
+        damage = MIDDLE["ripple"] * damage
+        better = worth[..., None] * (right - live[..., None]) - 0.5 * damage[..., None]
+        can = view.items[:, t.job == INTEGRATE].view(runs, M, K)
+        swap = (better * hold).masked_fill(~can, 0).flatten(1)
+        gain, place = swap.max(dim=1)
+        now = gain > 1e-6
+        # At the end, take each candidate that can still help.
+        late = (worth[..., None] * (right - live[..., None])).masked_fill(~can, 0)
+        late_gain, late_place = late.flatten(1).max(dim=1)
+        start = ITEM[INTEGRATE, 0, 0]
+        end = torch.where(late_gain > 1e-6, start + late_place, ITEM[DELIVER, 0, 0])
+        can_wait = view.items[:, ITEM[WAIT, 0, 0]]
+        idle = torch.where(can_wait, ITEM[WAIT, 0, 0], end)
+        order = torch.where(best > 0, item, idle)
+
+        # T2: compact before the next job of a worker with a long context.
+        limit = compact_threshold(FRESH, 0.4, setting("jobs", 1), 0.36 / 12_000)
+        long = _gather(view.context, worker) > limit
+        ok = _gather(who(view, torch.full_like(item, ITEM[COMPACT, 0, 0])), worker)
+        compact = (best > 0) & long & ok
+        order = torch.where(compact, ITEM[COMPACT, 0, 0], order)
+        # All workers with work can be too full.
+        full = who(view, torch.full_like(item, ITEM[COMPACT, 0, 0]))
+        full &= view.context > MOST
+        stuck = full.any(dim=1) & (best <= 0) & ~can_wait
+        stuck &= ~able.any(dim=1)
+        order = torch.where(stuck, ITEM[COMPACT, 0, 0], order)
+        worker = torch.where(stuck, full.long().argmax(dim=1), worker)
+        order = torch.where(now, start + place, order)
+
+        job, module, slot = t.job[order], t.module[order], t.slot[order]
+        rows = torch.arange(runs, device=device)
+        choice = torch.tensor(options, device=device)[best_message[rows, module, slot]]
+        message = torch.where(job == FIX, choice, 0)
+        return order, worker, message
+
+
+DIRECTORS = {
+    "fixed": Fixed,
+    "broadcast": Fixed,
+    "greedy": Adaptive,
+    "adaptive": Adaptive,
+}
