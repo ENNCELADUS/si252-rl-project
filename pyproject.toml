@@ -19,6 +19,7 @@ dev = [
     "pyarrow>=27",
     "pytest>=8",
     "ruff>=0.11",
+    "torch>=2.8",
 ]
 gpu = ["cupy-cuda12x[ctk]>=14; sys_platform == 'linux'"]
 
