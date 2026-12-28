@@ -358,6 +358,8 @@ def train_policy(options):
     """Copies the best heuristic of each team and case, then improves the policy with
     PPO. Both seeds copy the same heuristics."""
     policy, begin = str(options.seed), time.time()
+    # Only a training that comes to its end leaves a policy.
+    policy_path(options.seed).unlink(missing_ok=True)
     torch.manual_seed(options.seed)
     rng = seeded(TRAINING + options.seed)
     copied = {
@@ -373,7 +375,7 @@ def train_policy(options):
 
     def rows_of(step, start, team, values):
         """`values` is [MEANS, case, project]."""
-        for name in ("objective", "hours", "idle"):
+        for name in ("objective", "hours", "cut", "idle"):
             for case, value in zip(cases, values[MEANS.index(name)], strict=True):
                 measure = f"{start}{name} {team} ${case[0]} {case[1]}"
                 yield policy, step, measure, value.mean().item()
@@ -410,7 +412,6 @@ def train_policy(options):
                 f"after {step} updates, more than 30% of the projects end without a job"
                 f" for {', '.join(lazy)}"
             )
-        save(net, policy_path(options.seed))
 
     def after(update, numbers):
         nonlocal begin
@@ -421,7 +422,7 @@ def train_policy(options):
         text = "  ".join(f"{key} {value:.3f}" for key, value in numbers.items())
         print(f"policy {policy} {update:4} {text}", flush=True)
         done = update + 1
-        if done % 25 == 0 or done == (plan.stop or plan.updates):
+        if done == 25 or done % 50 == 0 or done == (plan.stop or plan.updates):
             check(done)
         begin = time.time()
 
@@ -432,6 +433,7 @@ def train_policy(options):
     print(f"policy {policy} copied after {time.time() - begin:.0f} s", flush=True)
     begin = time.time()
     train(net, critic, runs, rng, plan, after)
+    save(net, policy_path(options.seed))
 
 
 def choose_heat(options):
@@ -693,14 +695,17 @@ def use(options):
             start = time.time()
             real = heuristic(team, case) if name == "best heuristic" else name
             habits = Habits(PLAYS, PROJECTS, int(team))
-            value = final_means(real, team, case, look=habits)[OBJECTIVE]
+            values = final_means(real, team, case, look=habits)
             seen[name] = habits.measures()
             jobs[name] = habits.jobs / (PLAYS * PROJECTS)
             if team == "10" and name in policies():
-                few = final_means(real, team, case, first=3)[OBJECTIVE]
-                random = final_means(real, team, case, any_worker=True)[OBJECTIVE]
-                seen[name]["value of the other workers"] = value - few
-                seen[name]["value of the choice"] = value - random
+                few = final_means(real, team, case, first=3)
+                random = final_means(real, team, case, any_worker=True)
+                gain = "value of the other workers", "value of the choice"
+                cut = "cut with three workers", "cut with a random worker"
+                for other, one, two in zip((few, random), gain, cut, strict=True):
+                    seen[name][one] = (values - other)[OBJECTIVE]
+                    seen[name][two] = other[MEANS.index("cut")]
             print(label(name, team, case), f"{time.time() - start:.0f} s", flush=True)
         seen["rl"] = {
             measure: torch.stack([seen[name][measure] for name in policies()]).nanmean(

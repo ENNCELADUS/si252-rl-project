@@ -421,6 +421,9 @@ def test_all_parts_from_the_training_to_the_chart(small, monkeypatch):
     assert places == [("none",)]
     values = {row[0] for row in rows(small, "SELECT measure FROM swe_use")}
     assert {"value of the choice", "value of the other workers", *SHARES} <= values
+    assert {"cut with three workers", "cut with a random worker"} <= values
+    seen = {row[0] for row in rows(small, "SELECT measure FROM swe_training")}
+    assert any(measure.startswith("cut 10 ") for measure in seen)
 
     bars = rows(small, "SELECT * FROM swe_chart WHERE director = 'fixed'")
     assert bars and len({row[5] for row in bars}) == 1  # one project
@@ -435,6 +438,8 @@ def test_a_training_that_learns_to_do_nothing_stops(small, monkeypatch):
         return torch.ones(len(small.MEANS), len(cases), count)  # idle is 1
 
     monkeypatch.setattr(small, "on_tuning", nothing)
+    small.policy_path(0).write_bytes(b"of an earlier training")
     with pytest.raises(RuntimeError, match=r"without a job.*team 3.*\$0.2"):
         run_main(small, monkeypatch, *TRAIN)
     assert rows(small, "SELECT * FROM swe_training WHERE step = 2")  # to find the cause
+    assert not small.policy_path(0).exists()  # nothing later can use a bad policy
