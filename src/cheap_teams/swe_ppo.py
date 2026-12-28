@@ -1,7 +1,7 @@
 """A network that directs teams of 1 to 20 workers, and its training with PPO.
 
-docs/swe/plan-ppo.md explains the choices. The policy sees only the `View` and the
-shared belief. In the training, the critic also sees the hidden values.
+docs/swe/design.md, section 6, explains the choices. The policy sees only the `View` and
+the shared belief. In the training, the critic also sees the hidden values.
 """
 
 from typing import NamedTuple
@@ -25,14 +25,17 @@ from cheap_teams.swe_dag import (
     MOST,
     NONE,
     RIGHT,
+    STRONG,
     UNIT,
     K,
     M,
+    Team,
     View,
     World,
     draw,
     keep,
     points,
+    strong_team,
     tables,
     what,
     who,
@@ -378,7 +381,7 @@ def secrets(world: World) -> tuple[torch.Tensor, ...]:
     right = world.live_state == RIGHT
     score = world.result().score
     numbers = [getattr(p, name) for name in _SECRET]
-    left = (world.end - world.now[:, None]).clamp(max=100) / team.speed
+    left = ((world.end - world.now[:, None]) / team.speed).clamp(max=5)
     project = _stack(1, score, p.kinds, p.loss, *numbers)
     module = _stack(2, right, _one_hot(p.hard, 3))
     candidate = _one_hot(world.state, 6).float()
@@ -416,11 +419,13 @@ class Critic(nn.Module):
 
 
 class Learned(Director):
-    """The network as a director."""
+    """The network as a director. With `any_worker` it selects only the job, and a
+    random free worker does it."""
 
-    def __init__(self, net: Net, heat=1.0, seed=0, limit=None):
+    def __init__(self, net: Net, heat=1.0, seed=0, limit=None, any_worker=False):
         super().__init__({})
         self.net, self.heat, self.seed, self.limit = net, heat, seed, limit
+        self.any_worker = any_worker
 
     def start(self, view):
         self.rng = torch.Generator(view.money.device).manual_seed(self.seed)
@@ -431,24 +436,38 @@ class Learned(Director):
             x = x._replace(items=self.limit(view, x.items))
         with _fast(view.money.device):
             order, _ = self.net.act(view, x, self.rng, self.heat)
-        return order.item, order.worker, order.message
+        worker = order.worker
+        if self.any_worker:
+            luck = torch.rand(order.who.shape, generator=self.rng, device=worker.device)
+            worker = (luck + order.who).argmax(dim=1)
+        return order.item, worker, order.message
 
 
 def _fast(device):
     return torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda")
 
 
-def random_teams(rng, runs: int, sizes=SIZES, world=World, change=None) -> World:
-    """New projects, with teams of mixed sizes. `world` can have other rules, and
-    `change` can change the projects."""
-    project, team = draw(rng, runs, PLACES)
+def random_teams(
+    rng, runs: int, sizes=SIZES, strong=0.125, world=World, change=None
+) -> World:
+    """New projects, with small teams of mixed sizes. In a share `strong` of the runs,
+    the strong model is alone. `world` can have other rules, and `change` can change
+    the projects."""
+    project, small = draw(rng, runs, PLACES)
     project = change(project) if change else project
-    choice = torch.randint(len(sizes), (runs,), generator=rng, device=rng.device)
-    size = torch.tensor(sizes, device=rng.device)[choice]
-    missing = torch.arange(PLACES, device=rng.device) >= size[:, None]
-    return world(
-        project, team._replace(price=team.price.masked_fill(missing, torch.inf)), rng
+    _, large = strong_team(rng, project, PLACES)
+    alone = torch.rand(runs, generator=rng, device=rng.device) < strong
+    team = Team(
+        *(
+            torch.where(alone.view(-1, *[1] * (a.dim() - 1)), b, a)
+            for a, b in zip(small, large, strict=True)
+        )
     )
+    choice = torch.randint(len(sizes), (runs,), generator=rng, device=rng.device)
+    size = torch.tensor(sizes, device=rng.device)[choice].masked_fill(alone, 1)
+    missing = torch.arange(PLACES, device=rng.device) >= size[:, None]
+    team = team._replace(price=team.price.masked_fill(missing, torch.inf))
+    return world(project, team, rng)
 
 
 def _put(thing, rows, new, these):
@@ -531,19 +550,35 @@ def _some(values, rows):
 
 
 class Teacher:
-    """The best tuned heuristic, with the settings of the nearest team size."""
+    """The best tuned heuristic, with the settings of the nearest team size, limit and
+    value of an hour. The strong model takes only settings that were tuned for it."""
 
-    def __init__(self, tuned: dict[int, dict], device):
-        self.sizes = torch.tensor(sorted(tuned), device=device)
-        names = next(iter(tuned.values()))
+    def __init__(self, tuned: dict[tuple[str, float, float], dict], device):
+        teams, limits, hours = zip(*tuned, strict=True)
+        self.strong = torch.tensor(["strong" in t for t in teams], device=device)
+        if self.strong.all() or not self.strong.any():
+            raise ValueError("needs settings of small teams and of strong 1")
+        sizes = [int(t.removeprefix("strong ")) for t in teams]
+        # The size decides first: limits and hours are never 100 apart on a log scale.
+        self.cases = torch.stack(
+            [
+                100 * torch.tensor(sizes, device=device),
+                torch.tensor(limits, device=device).log(),
+                torch.tensor(hours, device=device).log(),
+            ],
+            dim=1,
+        )
         self.table = {
-            name: torch.tensor([tuned[n][name] for n in sorted(tuned)], device=device)
-            for name in names
+            name: torch.tensor([s[name] for s in tuned.values()], device=device)
+            for name in next(iter(tuned.values()))
         }
 
     def __call__(self, view: View, belief: Belief):
         size = view.price.isfinite().sum(dim=1)
-        nearest = (self.sizes - size[:, None]).abs().argmin(dim=1)
+        case = [100 * size, view.full_money.log(), view.hour.log()]
+        far = (torch.stack(case, dim=1)[:, None] - self.cases).abs().sum(dim=2)
+        strong = view.tier[:, [0]] == STRONG
+        nearest = far.masked_fill(strong != self.strong, torch.inf).argmin(dim=1)
         director = Adaptive({name: v[nearest] for name, v in self.table.items()})
         director.belief = belief
         item, worker, message = director.choose(view)
@@ -747,10 +782,11 @@ def train(net, critic, runs: Runs, rng, s: Settings = Settings(), after=None):
         del seen, orders, hidden, groups, x, h
         if after is not None:
             count = torch.stack(ends).sum()
-            total = torch.cat(runs.finished or [torch.zeros(1)]).mean()
-            runs.finished.clear()
-            numbers = dict(objective=total, projects=count, unexplained=left)
+            numbers = dict(projects=count, unexplained=left)
             numbers |= dict(change=change, entropy=spread)
+            if runs.finished:
+                numbers["objective"] = torch.cat(runs.finished).mean()
+            runs.finished.clear()
             after(update, {k: float(v) for k, v in numbers.items()})
 
 

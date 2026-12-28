@@ -1,6 +1,8 @@
 """Checks the policy network of the SWE simulation and its training."""
 
+import math
 from functools import lru_cache, partial
+from itertools import product
 
 import pytest
 import torch
@@ -9,19 +11,25 @@ from test_swe_dag import cheap, seeded
 from cheap_teams import swe_ppo
 from cheap_teams.swe_dag import (
     COMPACT,
+    DELIVER,
     FRESH,
     INTEGRATE,
     ITEM,
+    SIMPLE,
+    STRONG,
     K,
     M,
     World,
     draw,
+    keep,
     points,
+    strong_team,
     what,
     who,
 )
 from cheap_teams.swe_directors import Adaptive, settings
 from cheap_teams.swe_ppo import (
+    SIZES,
     Learned,
     Order,
     Runs,
@@ -32,8 +40,10 @@ from cheap_teams.swe_ppo import (
     link,
     look,
     random_teams,
+    secrets,
     train,
 )
+from cheap_teams.swe_scenes import scene
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -49,6 +59,23 @@ def states(runs=64, steps=60):
     return world, director.belief
 
 
+def play_cases(cases, change=lambda project: project):
+    """A world with one run for each case: a team, a limit and the value of an hour."""
+    names, limits, hours = zip(*cases, strict=True)
+    project, small = draw(seeded(), len(cases), 20)
+    project = project._replace(money=torch.tensor(limits), hour=torch.tensor(hours))
+    project = change(project)
+    _, strong = strong_team(seeded(1), project, 20)
+    team = [
+        torch.stack([b[i] if "strong" in n else a[i] for i, n in enumerate(names)])
+        for a, b in zip(small, strong, strict=True)
+    ]
+    size = torch.tensor([int(n.removeprefix("strong ")) for n in names])
+    team = type(small)(*team)
+    team.price[torch.arange(20) >= size[:, None]] = torch.inf
+    return World(project, team, seeded(2))
+
+
 def new_net(seed=0):
     torch.manual_seed(seed)
     net, critic = swe_ppo.make(seeded(seed), width=32, layers=2)
@@ -56,6 +83,52 @@ def new_net(seed=0):
     for part in (net.of_project, net.of_module, net.of_candidate[2]):
         torch.nn.init.normal_(part.weight, std=0.5)
     return net, critic
+
+
+def test_the_training_covers_all_limits_hours_and_teams():
+    world = random_teams(seeded(), 8000)
+    project, team = world.project, world.team
+    parts = torch.tensor([0.0, 0.25, 0.5, 0.75, 1.0])
+    for values, low, high in ((project.money, 6, 200), (project.hour, 0.7, 20)):
+        even = math.log(low) + parts * math.log(high / low)
+        assert torch.allclose(values.log().quantile(parts), even, atol=0.1)
+    here = team.price.isfinite()
+    alone = team.tier[:, 0] == STRONG
+    assert alone.float().mean().item() == pytest.approx(1 / 8, abs=0.015)
+    assert (here[alone].sum(dim=1) == 1).all() and here[:, 0].all()
+    assert set(here[~alone].sum(dim=1).tolist()) == set(SIZES)
+    assert (team.tier[~alone] < STRONG).all()
+    # The values of the strong model, for the same projects.
+    first = type(team)(*(values[alone, 0] for values in team))
+    assert torch.equal(first.price, project.strong_price[alone])
+    assert torch.equal(first.skill, project.strong[alone])
+    assert (first.rating == 0).all() and (first.find[:, SIMPLE] >= 0.4).all()
+    assert (first.speed >= 6 - 1e-4).all() and (first.speed <= 11 + 1e-4).all()
+
+
+@pytest.mark.parametrize("kind", ["usual", "channel /10"])
+def test_the_inputs_are_of_normal_size_at_the_ends_of_the_training_range(kind):
+    cases = [*product(("1", "20", "strong 1"), (6.0, 200.0), (0.7, 20.0))] * 4
+    world, rng = play_cases(cases, scene(f"10/{kind}")[1]), seeded()
+    belief = swe_ppo.Belief(world.view())
+    for step in range(1000):
+        view = world.view()
+        belief.update(view)
+        if step % 50 == 0:
+            x = look(view, belief)
+            for part in (*x[:5], *secrets(world)):
+                assert part.isfinite().all()
+                assert part.abs().max() <= 10, part.abs().flatten(0, -2).amax(dim=0)
+        # Random orders, but nobody delivers while another order is possible.
+        likes = view.items.float()
+        likes[:, ITEM[DELIVER, 0, 0]] = 1e-9
+        item = torch.multinomial(likes, 1, generator=rng)[:, 0]
+        can = who(view, item)
+        worker = torch.multinomial(can + 1e-9, 1, generator=rng)[:, 0]
+        message = torch.multinomial(what(view, item, worker) * 1.0, 1, generator=rng)
+        world.step(item, worker, message[:, 0], belief.trust())
+    # The play reached what is special about a long project.
+    assert world.now.max() > 10 * 60 and world.context.max() > 120_000
 
 
 def test_all_orders_of_a_state_have_a_total_chance_of_1_and_are_allowed():
@@ -83,11 +156,14 @@ def test_all_orders_of_a_state_have_a_total_chance_of_1_and_are_allowed():
     assert torch.allclose(total, torch.ones(6), atol=1e-4)
 
 
-@pytest.mark.parametrize("workers", [1, 10, 20])
-def test_the_network_plays_whole_projects_with_allowed_orders(workers):
+@pytest.mark.parametrize(
+    ("workers", "any_worker"), [(1, False), (10, False), (20, False), (10, True)]
+)
+def test_the_network_plays_whole_projects_with_allowed_orders(workers, any_worker):
     project, team = draw(seeded(), 60, workers)
     project = cheap(project)
-    world, director = World(project, team, seeded(1)), Learned(new_net()[0])
+    world = World(project, team, seeded(1))
+    director = Learned(new_net()[0], any_worker=any_worker)
     rows = torch.arange(60)
     for _ in range(6000):
         view = world.view()
@@ -101,6 +177,23 @@ def test_the_network_plays_whole_projects_with_allowed_orders(workers):
         if world.done.all():
             return
     raise AssertionError("a project does not end")
+
+
+def test_any_free_worker_can_get_the_job():
+    # With heat 0, the network selects the same job in all copies of a state.
+    world, _ = states(runs=16)
+    copies = 1000
+    view = keep(world.view(), torch.arange(16).repeat_interleave(copies))
+    item, worker, _, _ = Learned(new_net()[0], heat=0, any_worker=True)(view)
+    can = who(view, item)[::copies]
+    assert (can.sum(dim=1) > 1).any()
+    item, worker = item.view(16, copies), worker.view(16, copies)
+    assert (item == item[:, :1]).all()
+    share = torch.stack([(worker == n).float().mean(dim=1) for n in range(20)], dim=1)
+    needs = can.any(dim=1)
+    even = can / can.sum(dim=1, keepdim=True)
+    assert torch.allclose(share[needs], even[needs], atol=0.07)
+    assert (share[needs][~can[needs]] == 0).all()
 
 
 def test_the_places_of_workers_modules_and_candidates_do_not_matter():
@@ -268,6 +361,18 @@ def test_groups_of_similar_teams_do_not_change_the_training(monkeypatch):
     assert (judge - judge_groups).norm() < 1e-4 * judge.norm()
 
 
+def test_no_objective_is_reported_if_no_project_ended():
+    for deliver, objectives, projects in ((-1e3, [], 0), (1e3, [0.0], 16)):
+        rng, (net, critic) = seeded(), new_net()
+        net.of_project.bias.data[2] = deliver
+        found = []
+        s = Settings(updates=1, steps=2, batch=16, epochs=1)
+        runs = Runs(partial(random_teams, rng), 8)
+        train(net, critic, runs, rng, s, lambda _, numbers: found.append(numbers))
+        assert found[0]["projects"] == projects
+        assert [v for k, v in found[0].items() if k == "objective"] == objectives
+
+
 def test_the_training_can_stop_before_the_end_of_its_plan():
     rng, (net, critic) = seeded(), new_net()
     seen = []
@@ -277,12 +382,42 @@ def test_the_training_can_stop_before_the_end_of_its_plan():
     assert seen == [0, 1, 2]
 
 
+def test_the_teacher_gives_the_order_of_the_director_for_the_nearest_case():
+    keys = list(product(("3", "10", "strong 1"), (8.0, 50.0), (1.0, 15.0)))
+    table = settings("adaptive", len(keys), "cpu")
+    tuned = {
+        key: {name: v[i].item() for name, v in table.items()}
+        for i, key in enumerate(keys)
+    }
+    # Team, limit and hour of a project, and the ones of the setting. The scales are
+    # logarithmic: 21 is nearer to 50 than to 8, and 5 is nearer to 15 than to 1.
+    pairs = [(key, key) for key in keys]
+    pairs += [
+        (("1", 8.0, 1.0), ("3", 8.0, 1.0)),
+        (("5", 19.0, 3.5), ("3", 8.0, 1.0)),
+        (("20", 21.0, 5.0), ("10", 50.0, 15.0)),
+        (("strong 1", 21.0, 0.7), ("strong 1", 50.0, 1.0)),
+        (("strong 1", 6.0, 20.0), ("strong 1", 8.0, 15.0)),
+    ]
+    cases, expected = zip(*pairs * 4, strict=True)
+    index = torch.tensor([keys.index(key) for key in expected])
+    world, teacher = play_cases(cases), Teacher(tuned, "cpu")
+    director = Adaptive({name: v[index] for name, v in table.items()})
+    for _ in range(100):
+        view = world.view()
+        order = director(view)
+        given = teacher(view, director.belief)
+        assert all(torch.equal(a, b) for a, b in zip(order[:3], given, strict=True))
+        world.step(*order)
+
+
 def test_the_network_can_learn_one_order_for_each_state():
     world, belief = states(runs=256)
     view = world.view()
     x = look(view, belief)
     tuned = {key: v[0].item() for key, v in settings("adaptive", 1, "cpu").items()}
-    label = describe(view, *Teacher({5: tuned}, "cpu")(view, belief))
+    teacher = Teacher({(t, 50, 5): tuned for t in ("5", "strong 1")}, "cpu")
+    label = describe(view, *teacher(view, belief))
     net = new_net()[0]
     optimizer = torch.optim.Adam(net.parameters(), lr=3e-3)
     losses = []
