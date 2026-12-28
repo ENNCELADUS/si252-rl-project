@@ -47,7 +47,7 @@ from cheap_teams.swe_dag import (
     what,
     who,
 )
-from cheap_teams.swe_rules import compact_threshold
+from cheap_teams.swe_rules import compact_gain
 
 LEVELS = {
     f"{name} {which}": MESSAGE[level, which]
@@ -559,8 +559,9 @@ class Adaptive(Director):
 
         # T2: compact before the next job of a worker with a long context. Also if it
         # can pay for the job only after a compact.
-        limit = compact_threshold(FRESH, 0.4, setting("jobs", 1), 0.36 / 12_000)
-        long = _gather(view.context, worker) > limit
+        length, left = _gather(view.context, worker), setting("jobs", 1)
+        # In drafts at the list price: a mean job, and a compact with the new ramp-up.
+        long = compact_gain(length, FRESH, 0.34, left, 0.36 / 12_000, 0.06 / 12_000) > 0
         long &= _gather(who(view, torch.full_like(item, ITEM[COMPACT, 0, 0])), worker)
         rows = torch.arange(runs, device=device)
         long |= compacts[rows, worker, t.module[item], t.job[item].clamp(max=FIX)]

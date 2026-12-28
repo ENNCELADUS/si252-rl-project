@@ -1,8 +1,33 @@
 # SWE theory: many cheap models build one software project
 
-Four results about a project that many cheap models build together. The [design](design.md) describes the world. L1 to L6, for one program, are in the [OI theory](../oi/theory.md).
+The formal problem, and four results about a project that many cheap models build together. The [design](design.md) describes the world. L1 to L6, for one program, are in the [OI theory](../oi/theory.md).
 
 Each result uses a simple case of the world, and says which. In all of them, the results of tests are independent if we know the programs, and all testers have the same `t` and `φ` if nothing else is said. All prices are in points. The [formulas](../../src/cheap_teams/swe_rules.py) are in code, and the [tests](../../tests/test_swe_theory.py) compare each one with a small simulation.
+
+**Numbers of the examples.** They use the middle of the [ranges of the design](design.md#3-the-world), and the best small model as the cheap worker. An hour is 5 points and a dollar is 0.1 points. A draft takes 7.7 minutes (the middle on a log scale) and costs $0.12, so 0.012 points. A project has 13 modules, so a module is worth `100/13 = 7.7` points. A draft of a medium module is right with chance 0.5: the odds of Fable are 4, and the small model has 4 times lower odds.
+
+### The formal problem
+
+The director solves a partly observed semi-Markov decision process `(S, A, P, τ, r, O)` without a discount.
+
+- **State `s ∈ S`.** The hidden part has the states of all candidates, the difficulties, and the true values of the workers and of the project. The visible part has the graph, the verdicts and posts, the jobs that run, the contexts, the money left and the time. The results and the end times of the jobs that run are also in the state, but hidden.
+- **Order `a ∈ A(s)`.** It has three parts, in this sequence: the item (a job with its target, or *integrate*, *wait* or *deliver*), the worker, and the message. `A(s)` has only the orders that the rules and the money allow.
+- **Change `P(s' | s, a)`.** A job starts and is paid at once. *Wait* moves the clock to the next finished job, and its result becomes visible. *Deliver* ends the project.
+- **Time `τ(s, a)`.** It is 0 for all orders except *wait*. For *wait*, it is the time to the next finished job. It is random for the director, and for this reason the process is semi-Markov.
+- **Reward `r`.** Each order gives `−(w_H·Δhours + w_D·Δdollars)`, and *deliver* also gives `100·score`. The sum over a project is exactly the [objective](design.md#4-limits-end-and-objective).
+- **Observation `O(s)`.** This is the `View`: the visible part of the state, as listed in the [design](design.md#5-what-the-controller-sees). Verdicts are noisy, so the view does not show which candidates are right.
+
+**Belief.** The exact belief is the chance of each hidden state after all views and orders. It is enough for the best decision, but it is too large to compute. All directors use the same [filter](../../src/cheap_teams/swe_belief.py) instead. It is exact for one module if the values of the workers and of the project are known. Else it is an approximation, for three reasons:
+
+1. It treats the modules as independent. In the world, the ripple, the masking and the common values of the project and of the workers connect them.
+2. It uses the middle of the ranges for the values of the project, such as `γ`, `ψ`, `η` and `ρ`. It does not learn them.
+3. It keeps one estimate for each value of a worker, and not a distribution over all values together. It divides each verdict over the possible hidden states with their present chances, and does not correct this later.
+
+**Training.** The policy sees only the view and the filter.
+
+- **Start.** The policy learns the orders of a heuristic, in projects that both direct. This is the idea of DAgger ([Ross et al., 2011](https://arxiv.org/abs/1011.0686)): the expert labels the states that the learner visits. DAgger learns from all data so far. We use only the newest orders.
+- **Improvement.** PPO ([Schulman et al., 2017](https://arxiv.org/abs/1707.06347)) clips the ratio of the new and the old chance of an order, so a large change of this chance brings no more gain. GAE ([Schulman et al., 2016](https://arxiv.org/abs/1506.02438)) estimates the advantage of each order. Its problem also has no discount: `γ` is there only a parameter of the estimate. We set it to 1.
+- **Critic.** The critic also sees the hidden state, and only the training uses the critic. This is the asymmetric actor-critic of [Pinto et al. (2017)](https://arxiv.org/abs/1710.06542). So the policy never needs a hidden value.
 
 ### T1. When to wait for an upstream test
 
@@ -11,6 +36,12 @@ Module `u` is wrong with chance `p`. One verifier with `t > φ` tests it. **Blin
 $$p^*=\frac{\dfrac{D_0}{d\gamma c-D_1}-\varphi}{t-\varphi}.$$
 
 If `D_0 > 0`, then `p*` falls when `d`, `γ` or `c` rises. If `p* < 0`, always wait. If `p* = 0`, both are equal for `p = 0`, and the gate is better for `p > 0`. If `p* ≥ 1` or `dγc ≤ D_1`, never wait.
+
+**Example.** A hub has `d = 4` medium children, `t = 0.35` and `φ = 0.2`. A child is right with chance 0.5, so `γ = 0.35·0.5 = 0.175`. A repair is a fix and a unit test: 10.1 minutes, `c = 0.85` points. The gate waits 4.6 minutes for the test (`D_0 = 0.39`) and 5.4 more for a fix (`D_1 = 0.45`).
+
+- Without slack, `p* = 16.7`: never wait.
+- If the slack covers all but half a minute of the test, `D_0 = 0.04` and `p* = 0.61`.
+- If the slack covers the full wait, `D_0 = D_1 = 0` and `p* = −1.3`: always wait.
 
 **Proof.** Both sides pay for the test, and for the fix after a report. Let `P = p·t + (1 − p)·φ` be the chance of a report. Blind also pays `P·dγc` for the children. The gate also pays `D_0 + P·D_1` for the wait. So the gate is better exactly when `P·(dγc − D_1) > D_0`. If `dγc > D_1`, this is `P > D_0/(dγc − D_1)`. `P` rises with `p`, because `t > φ`, and solving for `p` gives `p*`. If `dγc ≤ D_1`, the left side is never above 0, so the gate is never better. A missed bug does the same damage on both sides. A larger `d`, `γ` or `c` makes `D_0/(dγc − D_1)` smaller. ∎
 
@@ -24,17 +55,26 @@ $$m^\circ=\frac{\ln(1+\mu/\lambda)}{\mu},\qquad \mu=-\ln(1-i).$$
 
 The best whole number is one of its two neighbors.
 
-**Compact.** A worker has exactly `k` jobs left, and each job adds the same number of tokens with and without a compact. Each token of context costs `e` for each job, with the loss of quality included. A compact costs `R`, with the new ramp-up. To compact now is better than never exactly when
+**Example.** A full post has the detail with chance `i = 0.9`, and `λ = 0.16`: read one post. A summary has `i = 0.55` and `λ = 0.08`: read three.
 
-$$L > L^*=L_0+\frac{R}{k\,e}.$$
+**Compact.** A worker has exactly `k` jobs left, and each job adds the same number of tokens with and without a compact. Each token of context costs `e > 0` for each job, with the loss of quality included. A compact reads the full context once. So it costs `R + c·L`: `c` is the price of reading one token, and `R > 0` is the rest, with the minutes and the new ramp-up. It sets the length to `L_0 > 0`. If `k·e > c`, to compact now is better than never exactly when
 
-With the price step at 32K, there is still one threshold, but it has no simple form.
+$$L > L^*=\frac{k\,e\,L_0+R}{k\,e-c}.$$
+
+If `k·e ≤ c`, a compact never pays. `L*` falls when `k` rises, and rises with `R` and `c`.
+
+**Example.** A worker has `k` drafts left, all in modules that it does not know. So a compact loses no knowledge, and there is no new ramp-up. A token costs `6·10⁻⁷` points for each draft, and a tenth of this in the compact. The loss of quality is `3·10⁻⁵` points for each token: `λ_L = 0.5`, and the module is medium.
+
+| Drafts left `k` | 1 | 2 | 5 |
+|---|---|---|---|
+| `L*` in tokens, for money only: `R = 0.0005` | 5,300 | 4,600 | 4,200 |
+| `L*` with the loss of quality, and with 1.5 minutes for the compact: `R = 0.13` | 8,200 | 6,100 | 4,800 |
 
 **Proof.** *Messages.* The net gain of `m` messages is at most `G − m·h`. This is below 0 for `m > G/h`, and no messages give 0. In a broadcast, `m = N − 1`.
 
 *Free messages.* Write the gain as `(1 − e^{−μm})·e^{−λm}`. Its derivative has the sign of `(μ + λ)·e^{−μm} − λ`. This falls in `m` and is 0 at one point only, `m° = ln((μ + λ)/λ)/μ`. So the gain rises before `m°` and falls after it, and the best whole number is next to `m°`.
 
-*Compact.* Let each job add `g` tokens. Without a compact, the `k` jobs pay `Σ_j e·(L + j·g)`. With it, they pay `R + Σ_j e·(L_0 + j·g)`. The difference is `k·e·(L − L_0) − R`. With a price that rises with the length in any way, the difference still rises with `L`, so there is one threshold. ∎
+*Compact.* Let each job add `g` tokens. Without a compact, the `k` jobs pay `Σ_j e·(L + j·g)`. With it, they pay `R + c·L + Σ_j e·(L_0 + j·g)`. The difference is `k·e·(L − L_0) − R − c·L = (k·e − c)·L − (k·e·L_0 + R)`. If `k·e > c`, it rises with `L` and is 0 at `L*`. If `k·e ≤ c`, it is below 0 for all `L ≥ 0`. For the direction, write `L* = L_0 + (R + c·L_0)/(k·e − c)`. ∎
 
 ### T3. Several drafts, or one draft and fixes
 
@@ -59,7 +99,7 @@ So for `b ≥ a`, `Q(b) ≥ Q(a) ≥ ρ_fam·a + (1 − ρ_fam)·Q(a)`.
 
 ### T4. When the team beats the strong model, and what collapses
 
-**Sufficient condition for a win on all three measures.** Each module is finished before its children start, and the modules are right or wrong independently of each other. Let `q_v`, `W` and `P` be the chance that a module is right, the total work in minutes, and the longest path in minutes. Let the minutes of a job not depend on the worker, and let each worker be able to do each job. A dispatcher that never leaves a free worker without a possible job then needs at most `W/N + (1 − 1/N)·P` minutes. So the team wins on score, money and time if
+**Sufficient condition for a win on all three measures.** Each module is finished before its children start, and the modules are right or wrong independently of each other. Let `q_v`, `W` and `P` be the chance that a module is right, the total work in minutes, and the longest path in minutes. Let the minutes of a job not depend on the worker, and let each worker be able to do each job. A dispatcher that never leaves a free worker without a possible job then needs at most `W/N + (1 − 1/N)·P` minutes. This is the bound for list scheduling of [Graham (1969)](https://www.math.ucsd.edu/~ronspubs/69_02_multiprocessing.pdf), from the proof of his Theorem 1. So the team wins on score, money and time if
 
 1. `q_v` of the team is at least `q_v` of the strong model for each `v`,
 2. the expected money of the team, with all its messages, is at most the money of the strong model,
@@ -71,9 +111,18 @@ $$N\ \ge\ \frac{M-D}{\sigma M-D}.$$
 
 Points 1 and 2 bring in `φ`, `η` and the price ratio `r`, through L1 and the number of jobs for each module.
 
-**Collapse of a fixed workflow.** All `N` workers test each candidate, and it is integrated only after a round without a reported bug. Let the false alarms be independent, and let each worker have `φ_i ≥ φ > 0` and `ν_i ≤ ν < 1`. In `B` rounds, a right program passes with chance at most `B·(1 − (1 − ν)φ)^N`. This goes to 0 when `N` grows, and money makes `B` smaller too.
+**Example.** Let `M = 13` and `D = 4.5`. A draft of Fable takes 8.5 minutes, so `σ = 8.5/7.7 = 1.10` if both sides need the same number of jobs for a module. If the small models need more jobs, `σ` falls:
 
-**No collapse of the best controller.** If we add workers to a team and nothing else changes, the best value does not fall, because a worker without a job costs nothing. So the collapse comes from the workflow, and not from the size of the team.
+| Jobs for a module, compared with Fable | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| `σ` | 1.10 | 0.55 | 0.37 | 0.27 |
+| Workers for point 3 | 1 | 4 | 34 | no number is enough |
+
+Money is not the limit here: a draft of Fable costs $3, so 25 times more.
+
+**Collapse of a fixed workflow.** All `N` workers test each candidate, and it is integrated only after a round without a reported bug. Let the false alarms be independent, and let each worker have `φ_i ≥ φ > 0` and `ν_i ≤ ν < 1`. In `B` rounds, a right program passes with chance at most `B·(1 − (1 − ν)φ)^N`. This goes to 0 when `N` grows, and money makes `B` smaller too. With `φ = 0.15` and `ν = 0.2`, the middle values of the tier with the fewest false alarms, a right program passes one round with chance at most 0.68, 0.28 or 0.08 for `N` = 3, 10 or 20.
+
+**No collapse of the best controller.** If we add workers to a team and nothing else changes, the best value does not fall, because a worker without a job costs nothing. So the collapse comes from the workflow, and not from the size of the team. A dispatcher that always keeps free workers busy does not have this guarantee: in an example of Graham (1969), a fourth processor makes the end later, 15 and not 12.
 
 **Proof.** *Score.* The modules are independent, so the mean score is `Σ_v w_v·Π q_u`, where `u` goes over `v` and its ancestors. This rises with each `q_u`. With point 1, the team is at least as good. Points 2 and 3 are the other two measures.
 

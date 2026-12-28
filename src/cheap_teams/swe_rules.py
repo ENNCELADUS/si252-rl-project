@@ -26,9 +26,18 @@ def best_posts(detail, overload) -> int:
     return max((low, low + 1), key=lambda m: message_gain(m, detail, overload))
 
 
-def compact_threshold(base, reset, jobs, price) -> float:
-    """T2: compact a longer context, if `jobs` more jobs each pay `price` per token."""
-    return base + reset / (jobs * price)
+def compact_threshold(base, reset, jobs, price, read) -> float:
+    """T2: compact a longer context, if `jobs` more jobs each pay `price` per token.
+
+    A compact of a context of length L costs `reset + read * L`. Infinite if it never
+    pays."""
+    saved = jobs * price - read
+    return (jobs * price * base + reset) / saved if saved > 0 else np.inf
+
+
+def compact_gain(length, base, reset, jobs, price, read):
+    """T2: points that a compact saves now. Above 0 exactly above the threshold."""
+    return jobs * price * (length - base) - reset - read * length
 
 
 def depth_chance(skill, again, find, false, programs) -> float:

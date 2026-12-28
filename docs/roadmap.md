@@ -10,7 +10,8 @@ The first design of the OI experiment had RL only as advice, and DeepSeek withou
 
 The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everything runs again. The earlier setup with its results is in Git at `5bca4db`. The [plan](swe/plan.md) has the tasks.
 
-- [ ] **World and theory.** One price list, the same money limit for both sides, no deadline, a stated value of an hour, the formal problem, and T1 to T4 with the new numbers (tasks 1 to 4).
+- [x] **World and theory.** One price list, the same money limit for both sides, no deadline, a stated value of an hour, the formal problem, and T1 to T4 with the new numbers (tasks 1 to 4).
+  - The [world](../src/cheap_teams/swe_dag.py) has all of this, and its [tests](../tests/test_swe_dag.py) pass. The [theory](swe/theory.md) has the formal problem, a new T2, and examples with the new numbers.
 - [ ] **Baselines.** A planned end, mocks and larger grids. All baselines tuned for each team in each of the 12 cases (tasks 5 and 6).
 - [ ] **Review.** One review of the changed model by Codex, before the long runs (task 7).
 - [ ] **Check of the room.** The speed of long projects, the tuning run, the grid edges, and the share of projects without a job (task 8).

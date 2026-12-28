@@ -9,6 +9,7 @@ import pytest
 from cheap_teams.swe_rules import (
     best_posts,
     breadth_gain,
+    compact_gain,
     compact_threshold,
     depth_chance,
     gate_threshold,
@@ -66,16 +67,28 @@ def test_t2_more_posts_than_the_limit_are_worse_than_none():
     assert 3 * message_gain(1, 0.5, 0.0) - price > 0
 
 
-@pytest.mark.parametrize("jobs", [1, 3, 6])
+@pytest.mark.parametrize("jobs", [1, 2, 5])
 def test_t2_compact_pays_exactly_above_the_threshold(jobs):
-    base, reset, price, growth = 4.0, 12.0, 0.5, 2.0
-    limit = compact_threshold(base, reset, jobs, price)
+    base, reset, price, read, growth = 4.0, 12.0, 0.5, 0.1, 2.0
+    limit = compact_threshold(base, reset, jobs, price, read)
 
     def paid(length):
         return sum(price * (length + j * growth) for j in range(jobs))
 
-    assert paid(limit) == pytest.approx(reset + paid(base))
-    assert paid(limit - 1) < reset + paid(base) < paid(limit + 1)
+    def saved(length):
+        return paid(length) - (reset + read * length + paid(base))
+
+    assert saved(limit) == pytest.approx(0)
+    assert saved(limit - 1) < 0 < saved(limit + 1)
+    for length in (limit - 1, limit, limit + 1):
+        gain = compact_gain(length, base, reset, jobs, price, read)
+        assert gain == pytest.approx(saved(length))
+
+
+def test_t2_compact_never_pays_if_reading_costs_more_than_it_saves():
+    assert compact_threshold(4000, 0.4, 1, 1e-6, 2e-6) == np.inf
+    assert compact_threshold(4000, 0.4, 2, 1e-6, 2e-6) == np.inf  # equal prices
+    assert compact_gain(128_000, 4000, 0.4, 1, 1e-6, 2e-6) < 0
 
 
 def play_breadth(rng, skill, find, false, drafts, family):

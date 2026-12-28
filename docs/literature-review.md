@@ -1,6 +1,6 @@
 # Literature review
 
-Search dates: December 22 to 24, 2026. For each paper we read the abstract and some sections, but not the full paper. **†** means that only the abstract was read. The notes of the first search are in [`literature-review.sqlite`](literature-review.sqlite). They were written for an earlier question, where the team sees the score. The papers are in the Zotero collection *SI252 RL Project*.
+Search dates: December 22 to 24, 2026. For each paper we read the abstract and some sections, but not the full paper. **†** means that only the abstract was read. The notes of the first search are in [`literature-review.sqlite`](literature-review.sqlite). They were written for an earlier question, where the team sees the score. The papers are in the Zotero collection *SI252 RL Project*. The last notes there, of December 28, are about the sources of the [SWE theory](swe/theory.md). These five papers are not in Zotero.
 
 ## Self-made tests when the score is hidden
 
