@@ -102,5 +102,5 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/scorer.py`: the official score of a program
 - `scripts/`: programs that make the results
 - `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
-- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_0.pt` and `swe_policy_seed_1.pt`: two policies of the earlier SWE setup, until task 1 of the [plan](docs/swe/plan.md) removes them.
+- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.

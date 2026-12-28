@@ -4,7 +4,7 @@ import math
 
 import pytest
 import torch
-from test_swe_dag import easy_world, order, seeded, set_team, wait
+from test_swe_dag import cheap, easy_world, order, seeded, set_team, wait
 
 from cheap_teams.swe_dag import (
     COMPACT,
@@ -14,7 +14,6 @@ from cheap_teams.swe_dag import (
     FRESH,
     INTEGRATE,
     JOIN,
-    NO_LIMIT,
     SIZE,
     Team,
     World,
@@ -31,6 +30,7 @@ from cheap_teams.swe_directors import DIRECTORS, NEVER, Adaptive, Fixed, reach, 
 def watch(name, runs, workers, look, **changes):
     """Plays random settings. Calls `look` before each order."""
     project, team = draw(seeded(), runs, workers)
+    project = cheap(project)
     table = settings(name, runs, "cpu")
     for key, value in changes.items():
         table[key] = torch.full((runs,), float(value))
@@ -113,21 +113,20 @@ def test_an_accepted_module_gets_no_more_tests():
     assert world.verdicts[..., 1:].sum(dim=(3, 4)).max() == 1
 
 
-def test_the_strong_model_has_no_money_limit_and_the_same_deadline():
+def test_the_strong_model_has_the_same_limits():
     project, _ = draw(seeded(), 300, 5)
-    free, team = strong_team(seeded(1), project, copies=3)
-    assert torch.equal(free.minutes, project.minutes)
-    assert torch.allclose(free.money, project.money * NO_LIMIT)
+    same, team = strong_team(seeded(1), project, copies=3)
+    assert all(torch.equal(a, b) for a, b in zip(same, project, strict=True))
     assert torch.equal(team.skill[:, 0], team.skill[:, 2])
-    assert (team.family == team.family[:, :1]).all() and (team.steep == 1).all()
-    result = play(free, team, Fixed(settings("fixed", 300, "cpu")), seeded(2))
-    assert (result.money < free.money).all()
-    assert (result.minutes <= project.minutes + 1e-3).all()
+    assert (team.family == team.family[:, :1]).all()
+    result = play(same, team, Fixed(settings("fixed", 300, "cpu")), seeded(2))
+    assert (result.money <= project.money + 1e-4).all()
 
 
 def test_the_adaptive_heuristic_is_better_than_broadcast():
     runs = 1000
     project, team = draw(seeded(), runs, 10)
+    project = cheap(project)
     gap = 0
     for name, sign in (("adaptive", 1), ("broadcast", -1)):
         director = DIRECTORS[name](settings(name, runs, "cpu"))
@@ -151,8 +150,8 @@ def same_settings(name, runs, **changes):
 def test_a_compact_comes_before_the_end_if_it_makes_a_draft_possible(name):
     world = easy_world(50)
     world.context[:] = 34_000
-    # A draft costs 7 of these now, 0.9 after a compact, and the compact 0.1.
-    world.money = 1.1 * world.team.price[:, 0]
+    # A draft costs 2.4 of these now, 0.9 after a compact, and the compact 0.21.
+    world.money = 1.15 * world.team.price[:, 0]
     director = DIRECTORS[name](same_settings(name, 50))
     jobs = []
     for _ in range(2):

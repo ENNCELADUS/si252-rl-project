@@ -10,7 +10,6 @@ import sqlite3
 import time
 from contextlib import closing
 from functools import partial
-from itertools import product
 from pathlib import Path
 
 import torch
@@ -47,7 +46,7 @@ from cheap_teams.swe_ppo import (
     train,
 )
 from cheap_teams.swe_ppo import load as load_net
-from cheap_teams.swe_scenes import LIMITS, MECHANISMS, RICHER, projects, scene
+from cheap_teams.swe_scenes import LIMITS, MECHANISMS, projects, scene
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
@@ -284,9 +283,8 @@ def play_all(team: str, looks=None, plays=PLAYS, names=None) -> dict[str, Result
     """Mean result of each director on each project for the results. `looks` gives an
     observer for a director."""
     size, _, kind = team.partition("/")
-    # Nobody knows that workers can fail, so nobody is tuned for it. The win map uses
-    # the settings of the usual world too.
-    same = kind in ("failures", "usual") or RICHER.fullmatch(kind)
+    # Nobody knows that workers can fail, so nobody is tuned for it.
+    same = kind in ("failures", "usual")
     tuned_for = size if same else team
     world, _ = scene(team)
     here = projects(seeded(FINAL), PROJECTS, team)
@@ -364,34 +362,6 @@ def compare(teams, _):
         if column == "objective" and other in ("", "fixed", "heuristic"):
             text = f"{100 * value:6.2f} ± {100 * error:.2f}"
             print(f"{team:20} {name:18} - {other_team} {other:9} {text}", flush=True)
-
-
-def win_map(*_):
-    """Against one strong model: teams with more money, and other false alarms."""
-    strong = play_all("strong 1")["heuristic"]
-    rows = []
-    for size in ("3", "10", "20"):
-        names = [heuristic(size), *(n for n in finished() if "start" not in n)]
-        for money, false in product((1, 2, 4, 8), (0.05, 0.15, 0.3)):
-            team = f"{size}/money {money} false {false}"
-            results = play_all(team, plays=1, names=names)
-            for name in ("RL", "heuristic"):
-                gaps = [getattr(results[name], c) - getattr(strong, c) for c in COLUMNS]
-                error = 1.96 * gaps[0].std().item() / PROJECTS**0.5
-                means = (gap.mean().item() for gap in gaps[:3])
-                rows.append((size, money, false, name, *means, error))
-                print(*rows[-1], flush=True)
-    columns = (
-        "team",
-        "money_factor",
-        "alarms",
-        "director",
-        "score",
-        "money",
-        "minutes",
-        "score_error",
-    )
-    store("swe_win_map", columns, rows, 4)
 
 
 JOBS = {
@@ -557,7 +527,6 @@ PARTS = {
     "room": room,
     "heat": choose_heat,
     "compare": compare,
-    "map": win_map,
     "habits": habits,
     "chart": chart,
 }

@@ -5,29 +5,33 @@ the values of the workers and of the project are known. Else it uses the middle 
 ranges, learns the workers, and treats the modules as independent.
 """
 
+import math
+
 import torch
 
 from cheap_teams.lead import more_odds
 from cheap_teams.swe_dag import (
     BIT,
     BUG,
-    CLIFF,
     COMPACT,
     COPY,
     DRAFT,
     FAILED,
     FIX,
     FRESH,
+    GAPS,
     GROWTH,
     HIDDEN,
     INTERFACE,
     JOIN,
     LOAD,
     LOGIC,
+    LONG,
     RANGES,
     RIGHT,
     SIMPLE,
     SPEED,
+    STRONG,
     SUMMARY,
     TIERS,
     UNIT,
@@ -44,11 +48,20 @@ def _middle(pair):
     return (pair[0] + pair[1]) / 2
 
 
+def _log_mean(pair):
+    """Mean of a value that is drawn on a log scale."""
+    return (pair[1] - pair[0]) / math.log(pair[1] / pair[0])
+
+
 MIDDLE = {
-    name: _middle(pair)
-    for name, pair in RANGES.items()
-    if not isinstance(pair, list) and name != "strong price"
+    name: _middle(pair) for name, pair in RANGES.items() if not isinstance(pair, list)
 }
+# The ranges of all tiers: the small ones, then the strong model.
+FIRST = {
+    name: [*TIERS[name], RANGES[f"strong {name}"]]
+    for name in ("minutes", "false", "find")
+}
+FIRST["silent"] = [RANGES["silent"]] * 3 + [RANGES["strong silent"]]
 # How many jobs the first guess about the minutes and the failures is worth: the noise
 # of one job against the width of the range.
 WEIGHT = 10.0
@@ -69,14 +82,14 @@ class Belief:
         self.view, self.known = view, known
 
         def by_tier(name, how):
-            return torch.tensor([how(p) for p in TIERS[name]], device=device)[view.tier]
+            return torch.tensor([how(p) for p in FIRST[name]], device=device)[view.tier]
 
         find = by_tier("find", _middle)[..., None].repeat(1, 1, 6)
         weight = by_tier("find", _weight)[..., None].repeat(1, 1, 6)
         # A specialist is good at 1 or 2 of the 3 kinds, so at half of them.
         special = (RANGES["special"], TIERS["find"][1])
         middle = sum(map(_middle, special)) / 2
-        specialist = (view.tier == 1)[..., None]
+        specialist = ((view.tier > 0) & (view.tier < STRONG))[..., None]
         kinds = slice(LOGIC, SPEED + 1)
         find[..., kinds] = torch.where(specialist, middle, find[..., kinds])
         whole = (special[1][0], special[0][1])
@@ -87,11 +100,16 @@ class Belief:
             find[..., state] = by_tier("false", _middle)
             weight[..., state] = by_tier("false", _weight) / 2
         strong = torch.tensor([_middle(p) for p in RANGES["strong"]], device=device)
-        skill = more_odds(strong, view.rating.exp()[..., None])
+        # The public score does not know that the gap grows with the difficulty.
+        gap = torch.tensor([math.prod(p) ** 0.5 for p in GAPS], device=device)
+        gap = torch.where((view.tier == STRONG)[..., None], 1.0, gap)
+        skill = more_odds(strong, view.rating.exp()[..., None] / gap)
         # The log odds of a skill are uncertain by about 0.5.
         self._skill_n = 4 / (skill * (1 - skill)).clamp(min=0.02)
         self._find, self._find_n = find * weight, weight
         self._skill = skill * self._skill_n
+        self._speed = by_tier("minutes", _log_mean)
+        self._silent = 1 - (1 - by_tier("silent", _middle)) * (1 - FAILED)
 
         # P(difficulty) of each module, P(state | difficulty) of each candidate.
         self.hard = torch.full((runs, M, 3), 0.15, device=device)
@@ -131,8 +149,7 @@ class Belief:
         """[run, N]: chance of no result."""
         if self.known is not None:
             return self.known.silent
-        first = 1 - (1 - MIDDLE["silent"]) * (1 - FAILED)
-        failed = self.view.failed_jobs.sum(2) + WEIGHT * first
+        failed = self.view.failed_jobs.sum(2) + WEIGHT * self._silent
         return failed / (self.view.done_jobs[..., :-1].sum(2) + WEIGHT)
 
     @property
@@ -147,10 +164,8 @@ class Belief:
         """[run, N]: minutes of a draft."""
         if self.known is not None:
             return self.known.speed
-        table = [_middle(p) for p in TIERS["minutes"]]
-        first = torch.tensor(table, device=self.device)[self.view.tier]
         minutes, length = self.view.pace.unbind(2)
-        return (minutes + WEIGHT * first) / (length + WEIGHT)
+        return (minutes + WEIGHT * self._speed) / (length + WEIGHT)
 
     def trust(self):
         """[run, N]: how much more often a worker reports a bug if there is one."""
@@ -237,7 +252,7 @@ class Belief:
         """Odds factor of the context at the start of the job that ended now."""
         growth = torch.tensor(GROWTH, device=self.device)[job]
         length = (last.context[r, worker] - growth - FRESH).clamp(min=0)
-        return (-MIDDLE["decay"] * length / CLIFF).exp()
+        return (-MIDDLE["decay"] * length / LONG).exp()
 
     def _new_version(self, last, r, worker, job, module, slot, message):
         target = r, module, slot

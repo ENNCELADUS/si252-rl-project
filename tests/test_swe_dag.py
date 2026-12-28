@@ -10,7 +10,6 @@ from cheap_teams.swe_dag import (
     BIT,
     BUG,
     CLEAN,
-    CLIFF,
     COMPACT,
     DELIVER,
     DRAFT,
@@ -18,6 +17,7 @@ from cheap_teams.swe_dag import (
     FIX,
     FRESH,
     FULL,
+    GAPS,
     INTEGRATE,
     INTERFACE,
     ITEM,
@@ -34,6 +34,7 @@ from cheap_teams.swe_dag import (
     K,
     M,
     World,
+    compact_price,
     draw,
     play,
     what,
@@ -46,6 +47,11 @@ NO_POST = MESSAGE[None, None]
 
 def seeded(seed=0):
     return torch.Generator().manual_seed(seed)
+
+
+def cheap(project):
+    """At most $8 for each project, so that a test does not play thousands of jobs."""
+    return project._replace(money=project.money.clamp(max=8))
 
 
 def pick(rng, allowed, weight=1.0):
@@ -86,7 +92,7 @@ def easy_world(runs, workers=1, seed=0, project=(), **team_changes):
     """Large limits, and nothing disturbs a job if `project` does not say so."""
     values, team = draw(seeded(seed), runs, workers)
     zero, one = torch.zeros(runs), torch.ones(runs)
-    calm = dict(money=values.money * 1e4, minutes=values.minutes * 1e4)
+    calm = dict(money=zero + 1e3, minutes=values.minutes * 1e4)
     calm |= dict(decay=zero, family=zero, copy=zero, overload=zero)
     calm |= dict(merge=one, read=one, mock=one)
     values = values._replace(**(calm | dict(project)))
@@ -144,18 +150,59 @@ def test_a_small_team_is_the_start_of_a_large_one():
         assert torch.equal(a, b[:, :5])
     for a, b in zip(small_project, project, strict=True):
         assert torch.equal(a, b)
-    counts = [(large.tier[0] == t).sum().item() for t in range(4)]
-    assert counts == [9, 7, 3, 1]
 
 
-def test_cheap_workers_are_much_cheaper_and_weaker_than_the_strong_model():
-    project, team = draw(seeded(), 500, 20)
-    ratio = project.strong_price[:, None] / team.price
-    assert ratio.min() >= 10 - 1e-3
-    assert ratio.mean() == pytest.approx(56, abs=4)
+def test_teams_have_the_tiers_of_the_design():
+    counts = {1: (1, 0, 0), 3: (2, 1, 0), 5: (2, 2, 1), 10: (3, 4, 3), 20: (5, 7, 8)}
+    for size, expected in counts.items():
+        tier = draw(seeded(), 4, size)[1].tier
+        for row in tier:
+            assert tuple((row == t).sum().item() for t in range(3)) == expected
+
+
+def test_prices_are_in_dollars():
+    project, team = draw(seeded(), 4000, 20)
+    assert 2.5 <= project.strong_price.min() and project.strong_price.max() <= 3.5
+    ranges = [(0.06, 0.24), (0.04, 0.09), (0.015, 0.033)]
+    for tier, (low, high) in enumerate(ranges):
+        price = team.price[team.tier == tier]
+        assert low <= price.min() and price.max() <= high
+
+
+def test_the_gap_to_fable_grows_with_the_difficulty():
+    project, team = draw(seeded(), 2000, 20)
+    best = team.tier == 0
     odds = project.strong / (1 - project.strong)
-    weaker = odds[:, None] / (team.skill / (1 - team.skill))
-    assert weaker.mean() == pytest.approx(12, abs=1.5)
+    ratio = odds[:, None] / (team.skill / (1 - team.skill))
+    for z, (low, high) in enumerate(GAPS):
+        gap = ratio[..., z]
+        assert low * 0.999 <= gap[best].min() and gap[best].max() <= high * 1.001
+        # The other tiers are weaker than the best small model.
+        assert gap[~best].log().mean() > gap[best].log().mean() + 0.4
+
+
+def test_a_specialist_is_good_at_one_or_two_kinds():
+    find = draw(seeded(), 2000, 20)[1]
+    special = find.find[..., LOGIC : LOGIC + 3]
+    strong = (special >= 0.5).sum(dim=2)
+    assert set(strong[find.tier > 0].tolist()) == {1, 2}
+
+
+def test_a_compact_pays_for_its_context():
+    def price(tokens):
+        return compact_price(torch.tensor(3.0), torch.tensor(tokens)).item()
+
+    assert price(12_000.0) == pytest.approx(0.3)
+    assert price(60_000.0) == pytest.approx(1.02)
+    world = easy_world(50)
+    world.context[:] = 60_000
+    before = world.money.clone()
+    world.money[:] = 0.33 * world.team.price[:, 0]  # it costs 0.34 of a draft
+    assert not world.items()[:, ITEM[COMPACT, 0, 0]].any()
+    world.money = before.clone()
+    order(world, COMPACT, 0, 0)
+    paid = compact_price(world.team.price[:, 0], torch.tensor(60_000.0))
+    assert torch.allclose(before - world.money, paid, rtol=1e-2)
 
 
 # Task 3: the clock, the coupling and the limits.
@@ -164,6 +211,7 @@ def test_cheap_workers_are_much_cheaper_and_weaker_than_the_strong_model():
 @pytest.mark.parametrize("workers", [1, 5, 20])
 def test_random_orders_never_pass_the_limits(workers):
     project, team = draw(seeded(), 200, workers)
+    project = cheap(project)
     world, policy = World(project, team, seeded(1)), random_policy(seeded(2))
     for _ in range(5000):
         if world.done.all():
@@ -186,7 +234,7 @@ def test_the_same_seed_gives_the_same_result():
     results = []
     for _ in range(2):
         project, team = draw(seeded(5), 100, 5)
-        results.append(play(project, team, random_policy(seeded(6)), seeded(7)))
+        results.append(play(cheap(project), team, random_policy(seeded(6)), seeded(7)))
     assert all(torch.equal(a, b) for a, b in zip(*results, strict=True))
 
 
@@ -353,17 +401,13 @@ def test_one_module_and_one_worker_give_the_numbers_of_l1():
 # Task 4: contexts, messages, families and mocks.
 
 
-def test_the_price_of_a_context_has_a_step():
+def test_each_token_of_a_context_has_the_same_price():
     world = easy_world(50)
     world.known[:] = True
-    world.context[:] = CLIFF
-    low = world.cost()[:, 0, 0]
-    world.context[:] = CLIFF + 1
-    high = world.cost()[:, 0, 0]
-    price = world.team.price[:, 0]
-    part = CLIFF / 12_000 * 0.6
-    assert torch.allclose(low, price * (0.4 + part))
-    assert torch.allclose(high, price * (0.4 + 3.3 * part), rtol=1e-3)
+    for tokens in (12_000, 36_000, 120_000):
+        world.context[:] = tokens
+        expected = world.team.price[:, 0] * (0.4 + 0.6 * tokens / 12_000)
+        assert torch.allclose(world.cost()[:, 0, 0], expected)
 
 
 def test_a_worker_pays_the_ramp_up_once_and_neighbors_share_it():

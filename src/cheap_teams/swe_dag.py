@@ -40,26 +40,35 @@ RAMP_UP = 0.25  # more minutes in an unknown module, compared with a draft
 # Tokens of a context: at the start, for each job, for the ramp-up and for one post.
 FRESH, GROWTH, RAMP_TOKENS = 4_000, (12_000, 8_000, 8_000, 8_000, 8_000), 6_000
 POST = (20, 300, 1_500)
-CLIFF, STEEP, MOST = 32_000, 3.3, 128_000  # the price step, and the longest context
+LONG, MOST = 32_000, 128_000  # the unit of the loss of quality, the longest context
 COPY = (0.0, 0.25, 1.0)  # copying and overload of a level, compared with full posts
 LOAD = (0.0, 0.5, 1.0)
 
-# For tiers 1 to 4: how many times cheaper and weaker (in odds) than the strong model,
-# median minutes of a draft, false alarms, chance to find a bug that is not special.
+STRONG = 3  # the tier of Fable. 0, 1 and 2 are the best small, middle and nano models.
+# For the small tiers: how many times cheaper than Fable, how many times weaker (in
+# odds) than the best small model, median minutes of a draft, false alarms, chance to
+# find a bug that is not special. The first three are on a log scale.
 TIERS = {
-    "price": [(60, 100), (30, 60), (15, 30), (10, 10)],
-    "odds": [(12, 25), (6, 12), (3, 6), (2, 3)],
-    "minutes": [(1, 2), (2, 3), (2, 4), (4, 6)],
-    "false": [(0.2, 0.4), (0.05, 0.25), (0.1, 0.3), (0.05, 0.2)],
-    "find": [(0.05, 0.4), (0.05, 0.4), (0.2, 0.5), (0.4, 0.7)],
+    "price": [(15, 37), (40, 60), (110, 165)],
+    "odds": [(1, 1), (1.5, 2), (2, 3)],
+    "minutes": [(3, 20)] * 3,
+    "false": [(0.1, 0.3), (0.05, 0.25), (0.2, 0.4)],
+    "find": [(0.2, 0.5), (0.05, 0.4), (0.05, 0.4)],
 }
+# How many times weaker (in odds) than Fable the best small model is, in easy, medium
+# and hard modules. Log scale, for each worker.
+GAPS = [(1.5, 2), (3, 5), (10, 50)]
 # The tiers of the workers. A team of n workers has the first n, so teams are nested.
-_POOL = [2, 1, 3, 0, 1, 0, 0, 0, 1, 2] + [0, 1] * 4 + [0, 2]
-NO_LIMIT = 1e4  # times the budget: more than the strong model can use
+_POOL = [0, 0, 1, 1, 2, 0, 1, 1, 2, 2, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2]
 FAILED = 0.02  # chance that a call fails, for each job
 RANGES = {
     "strong": [(0.95, 0.99), (0.7, 0.9), (0.3, 0.6)],  # skill: easy, medium, hard
-    "strong price": (0.10, 0.15),
+    "strong price": (2.5, 3.5),  # dollars for a draft
+    "strong minutes": (6, 11),  # log scale
+    "strong false": (0.0, 0.4),
+    "strong find": (0.4, 0.9),
+    "strong silent": (0.0, 0.1),
+    "limit": (6, 200),  # dollars, log scale
     "simple": (0.4, 0.9),  # chance to find a simple bug
     "special": (0.5, 0.9),  # the same for a kind that a specialist is good at
     "silent": (0.0, 0.4),  # no result
@@ -114,7 +123,6 @@ class Team(NamedTuple):
     tier: torch.Tensor  # [N]
     family: torch.Tensor  # [N]
     price: torch.Tensor  # [N]: dollars for a draft with an empty context
-    steep: torch.Tensor  # [N]: price factor of a token above CLIFF
     rating: torch.Tensor  # [N]: public guess of the log odds against the strong model
     # Hidden from here on.
     skill: torch.Tensor  # [N, 3]
@@ -139,7 +147,6 @@ class View(NamedTuple):
     tier: torch.Tensor
     family: torch.Tensor
     price: torch.Tensor
-    steep: torch.Tensor
     rating: torch.Tensor
     money: torch.Tensor  # what is left
     minutes: torch.Tensor
@@ -282,13 +289,10 @@ def _draw_project(rng, runs):
     hard = (random(M) * 3).long()
     other = (hard + 1 + (random(M) < 0.5) * 1) % 3
     strong_price = one("strong price")
-    # The limits: one draft, two unit tests and one fix for each module, by a worker
-    # in the middle of tier 3. Five of them work at the same time.
+    # The deadline: one draft, two unit tests and one fix for each module.
     count, depth = real.sum(dim=1), layer.amax(dim=1) + 1
-    cheaper, draft = (sum(TIERS[name][2]) / 2 for name in ("price", "minutes"))
-    price, minutes = (
-        table[DRAFT] + 2 * table[UNIT] + table[FIX] for table in (SIZE, LENGTH)
-    )
+    draft = sum(TIERS["minutes"][0]) / 2
+    minutes = LENGTH[DRAFT] + 2 * LENGTH[UNIT] + LENGTH[FIX]
     return Project(
         real=real,
         parents=parents,
@@ -296,7 +300,7 @@ def _draw_project(rng, runs):
         layer=layer,
         value=value / value.sum(dim=1, keepdim=True),
         guess=torch.where(random(M) < 0.7, hard, other),
-        money=count * price * strong_price / cheaper * one("tight"),
+        money=_log_between(rng, RANGES["limit"], runs),
         minutes=(count / 5 + depth) * minutes * draft * one("tight"),
         hard=hard,
         kinds=kinds / kinds.sum(dim=1, keepdim=True),
@@ -326,11 +330,13 @@ def _draw_team(rng, project):
         return table.gather(0, tier[None])[0]
 
     false, weaker = by_tier("false"), by_tier("odds", _log_between)
+    gaps = [_log_between(rng, pair, runs, workers) for pair in GAPS]
+    weaker_here = weaker[..., None] * torch.stack(gaps, dim=-1)
     find = torch.stack([by_tier("find") for _ in range(6)], dim=-1)
     find[..., SIMPLE] = one("simple")
     # A specialist is good at one or two of the three special kinds.
     many = 1 + (random(1) < 0.5) * 1
-    good = _top(random(3), (tier == 1)[..., None].expand(runs, workers, 3), many)
+    good = _top(random(3), (tier > 0)[..., None].expand(runs, workers, 3), many)
     three = find[..., LOGIC : SPEED + 1]
     find[..., LOGIC : SPEED + 1] = torch.where(good, one("special", 3), three)
     find = torch.maximum(find, false[..., None])
@@ -340,47 +346,49 @@ def _draw_team(rng, project):
         tier=tier,
         family=(random() * 4).long(),
         price=project.strong_price[:, None] / by_tier("price", _log_between),
-        steep=torch.full((runs, workers), STEEP, device=device),
         rating=0.3 * noise - weaker.log(),
-        skill=more_odds(project.strong[:, None], 1 / weaker[..., None]),
+        skill=more_odds(project.strong[:, None], 1 / weaker_here),
         find=find,
         silent=1 - (1 - one("silent")) * (1 - FAILED),
-        speed=by_tier("minutes"),
+        speed=by_tier("minutes", _log_between),
         spread=one("spread"),
     )
 
 
 def strong_team(rng: torch.Generator, project: Project, copies: int = 1):
-    """The same projects without a money limit, and `copies` of one strong model."""
+    """The same projects, and `copies` of one strong model."""
     runs = len(project.money)
 
-    def same(low_high, *shape):
-        values = _between(rng, low_high, runs, 1, *shape)
+    def same(name, *shape, how=_between):
+        values = how(rng, RANGES[name], runs, 1, *shape)
         return values.expand(-1, copies, *shape).clone()
 
-    false = same((0.0, 0.4))
-    find = torch.maximum(same((0.4, 0.9), 6), false[..., None])
+    false = same("strong false")
+    find = torch.maximum(same("strong find", 6), false[..., None])
     find[..., RIGHT] = find[..., HIDDEN] = false
-    tier = torch.full((runs, copies), 3, device=rng.device)
+    tier = torch.full((runs, copies), STRONG, device=rng.device)
     team = Team(
         tier=tier,
         family=torch.zeros_like(tier),
         price=project.strong_price[:, None].expand(-1, copies),
-        steep=torch.ones((runs, copies), device=rng.device),
         rating=torch.zeros((runs, copies), device=rng.device),
         skill=project.strong[:, None].expand(-1, copies, -1),
         find=find,
-        silent=1 - (1 - same((0.0, 0.1))) * (1 - FAILED),
-        speed=same((0.5, 2.0)) * sum(TIERS["minutes"][2]) / 2,
-        spread=same(RANGES["spread"]),
+        silent=1 - (1 - same("strong silent")) * (1 - FAILED),
+        speed=same("strong minutes", how=_log_between),
+        spread=same("spread"),
     )
-    return project._replace(money=project.money * NO_LIMIT), team
+    return project, team
 
 
-def _factor(tokens, steep):
+def _factor(tokens):
     """Price of a job with this context, compared with a draft at its list price."""
-    paid = torch.where(tokens > CLIFF, tokens * steep, tokens)
-    return 0.4 + 0.6 * paid / 12_000
+    return 0.4 + 0.6 * tokens / 12_000
+
+
+def compact_price(price, context) -> torch.Tensor:
+    """A compact reads the full context once."""
+    return price * SIZE[COMPACT] * _factor(context)
 
 
 def who(view: View, item) -> torch.Tensor:
@@ -389,7 +397,8 @@ def who(view: View, item) -> torch.Tensor:
     job = t.job[item]
     size = t.size[job.clamp(max=COMPACT)][:, None]
     compact = (job == COMPACT)[:, None]
-    price = torch.where(compact, view.price, view.cost[rows, :, t.module[item]]) * size
+    price = view.cost[rows, :, t.module[item]] * size
+    price = torch.where(compact, compact_price(view.price, view.context), price)
     fits = torch.where(compact, view.context > FRESH, view.context < MOST)
     money = view.money[:, None] + 1e-9
     return (view.job < 0) & fits & (price <= money) & (job <= COMPACT)[:, None]
@@ -413,7 +422,7 @@ def what(view: View, item, worker) -> torch.Tensor:
     length = view.length[rows, worker, t.module[item]][:, None] + tokens
     size = t.size[t.job[item].clamp(max=COMPACT)][:, None]
     price = view.price[rows, worker][:, None] * size
-    price = price * _factor(length, view.steep[rows, worker][:, None])
+    price = price * _factor(length)
     can = (count > 0) & (price <= view.money[:, None] + 1e-9)
     return can | (t.level < 0)
 
@@ -481,8 +490,7 @@ class World:
 
     def cost(self):
         """[run, N, M]: dollars for a draft now, without messages."""
-        factor = _factor(self.length(), self.team.steep[..., None])
-        return self.team.price[..., None] * factor
+        return self.team.price[..., None] * _factor(self.length())
 
     def items(self, cost=None, rich=False):
         """[run, item]: what the rules and the money allow. `rich` leaves out the money
@@ -506,7 +514,7 @@ class World:
         only = is_live.any(dim=2) & ((exists | self.writing).sum(dim=2) == 1)
         fix = cost.amin(dim=1)[..., None] * t.size[FIX]
         useful = ~only[..., None] | (low * t.size + fix <= money)
-        compact = self.team.price * t.size[COMPACT] <= money[..., 0]
+        compact = compact_price(self.team.price, self.context) <= money[..., 0]
         compact &= free & (self.context > FRESH)
         blocks = [
             real & (~exists & ~self.writing).any(dim=2) & pay[..., DRAFT],
@@ -597,7 +605,7 @@ class World:
         # Money, context and time.
         known = (self.known[at] & self.near[r, module]).any(dim=1)
         length = self.context[at] + RAMP_TOKENS * ~known + tokens
-        price = team.price[at] * t.size[job] * _factor(length, team.steep[at])
+        price = team.price[at] * t.size[job] * _factor(length)
         self.money[r] -= price
         self.context[at] = length + t.growth[job]
         self.known[r, worker, module] = True
@@ -613,7 +621,7 @@ class World:
 
         # What the context and the messages do to the odds.
         level = level.clamp(min=0)
-        odds = (-project.decay[r] * (length - FRESH) / CLIFF).exp()
+        odds = (-project.decay[r] * (length - FRESH) / LONG).exp()
         heavy = (-project.overload[r] * t.load[level] * count).exp()
         missed = project.loss[r, (level - SUMMARY).clamp(min=0)] ** useful
         detail = 1 + (project.gain[r] - 1) * (1 - missed) * heavy
@@ -684,7 +692,7 @@ class World:
 
     def _compact(self, r, worker):
         t, at = tables(self.device), (r, worker)
-        self.money[r] -= self.team.price[at] * t.size[COMPACT]
+        self.money[r] -= compact_price(self.team.price[at], self.context[at])
         self.context[at] = FRESH
         self.known[at] = False
         self.job[at], self.outcome[at] = COMPACT, CLEAN

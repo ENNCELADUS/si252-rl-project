@@ -338,7 +338,6 @@ def small_world(runs, seed=[100]):  # noqa: B006
     same = torch.ones_like(team.price)
     team = team._replace(
         price=same * 0.01,
-        steep=same,
         skill=torch.full_like(team.skill, SKILL),
         find=find,
         silent=same * 0,

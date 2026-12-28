@@ -15,12 +15,12 @@ from cheap_teams.swe_belief import MIDDLE, Belief
 from cheap_teams.swe_dag import (
     BUG,
     CLEAN,
-    CLIFF,
     COMPACT,
     DRAFT,
     FIX,
     FRESH,
     JOIN,
+    LONG,
     MESSAGES,
     MOST,
     NONE,
@@ -158,8 +158,7 @@ def look(view: View, belief: Belief) -> Inputs:
         view.rating / 3,
         _one_hot(view.job, COMPACT + 1),
         (view.since / expected.clamp(min=1e-3)).clamp(max=5) * busy,
-        view.context / CLIFF,
-        view.context > CLIFF,
+        view.context / LONG,
         view.context > MOST,
         find,
         belief.trust(),
@@ -169,7 +168,7 @@ def look(view: View, belief: Belief) -> Inputs:
         view.done_jobs.float().log1p() / 2,
         view.failed_jobs.sum(dim=2).float().log1p(),
     )
-    tired = (-MIDDLE["decay"] * (view.length - FRESH) / CLIFF).exp()
+    tired = (-MIDDLE["decay"] * (view.length - FRESH) / LONG).exp()
     chance = more_odds(belief.skill[:, :, None], tired[..., None])
     ramp_up = view.length > view.context[..., None]
     share = (view.cost / view.money[:, None, None].clamp(min=1e-9)).clamp(max=2)

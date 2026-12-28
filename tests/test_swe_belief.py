@@ -2,8 +2,10 @@
 
 import math
 
+import pytest
 import torch
 from test_swe_dag import (
+    cheap,
     easy_world,
     order,
     random_policy,
@@ -18,7 +20,6 @@ from cheap_teams.swe_belief import MIDDLE, Belief
 from cheap_teams.swe_dag import (
     BUG,
     CLEAN,
-    CLIFF,
     DELIVER,
     DRAFT,
     FRESH,
@@ -26,13 +27,36 @@ from cheap_teams.swe_dag import (
     INTEGRATE,
     INTERFACE,
     ITEM,
+    LONG,
     MESSAGE,
     RIGHT,
     SIMPLE,
     UNIT,
     World,
     draw,
+    strong_team,
 )
+
+
+def test_the_first_guess_of_the_skill_is_right_on_average():
+    project, team = draw(seeded(), 4000, 20)
+    _, strong = strong_team(seeded(1), project)
+    for members in (team, strong):
+        belief = Belief(World(project, members, seeded(2)).view())
+        for tier in members.tier.unique():
+            here = members.tier == tier
+            gap = belief.skill[here].mean(0) - members.skill[here].mean(0)
+            assert (gap.abs() < 0.03).all(), (tier, gap)
+
+
+def test_the_first_guesses_of_the_strong_model_are_its_own():
+    project, _ = draw(seeded(), 4000, 1)
+    project, strong = strong_team(seeded(1), project)
+    belief = Belief(World(project, strong, seeded(2)).view())
+    for name in ("speed", "silent", "false"):
+        true = strong.find[..., RIGHT] if name == "false" else getattr(strong, name)
+        guess = getattr(belief, name)
+        assert guess.mean().item() == pytest.approx(true.mean().item(), rel=0.03)
 
 
 def follow(world, belief, *item, **how):
@@ -52,7 +76,7 @@ def test_the_filter_is_bayes_if_the_workers_are_known():
     belief.update(world.view())
     hard = torch.full((300, 3), 0.15).scatter(1, project.guess[:, :1], 0.7)
     # P(difficulty, state). The first context has only the ramp-up in it.
-    tired = math.exp(-MIDDLE["decay"] * 6_000 / CLIFF)
+    tired = math.exp(-MIDDLE["decay"] * 6_000 / LONG)
     skill = more_odds(team.skill[:, 0], tired)
     joint = torch.cat(
         [skill[..., None], ((1 - skill) / 5)[..., None].repeat(1, 1, 5)], 2
@@ -65,7 +89,7 @@ def test_the_filter_is_bayes_if_the_workers_are_known():
         belief.update(world.view())
         bug = world.post_bug[:, 0, 0, worker]
         find, false = team.find[:, worker], team.find[:, worker, :1]
-        odds = (-MIDDLE["decay"] * length / CLIFF).exp()[:, None]
+        odds = (-MIDDLE["decay"] * length / LONG).exp()[:, None]
         chance = torch.maximum(more_odds(find, odds), false)
         for state in (RIGHT, INTERFACE, 5):  # no mocks, and nobody finds state 5
             chance[:, state] = false[:, 0]
@@ -78,7 +102,10 @@ def test_the_filter_is_bayes_if_the_workers_are_known():
 def play_with_belief(runs, workers, seed, steps=None):
     """Random orders, and the belief about the integrated versions at the end."""
     project, team = draw(seeded(seed), runs, workers)
-    world, policy = World(project, team, seeded(seed + 1)), random_policy(seeded(3))
+    world, policy = (
+        World(cheap(project), team, seeded(seed + 1)),
+        random_policy(seeded(3)),
+    )
     belief = Belief(world.view())
     count = 0
     while not world.done.all() and (steps is None or count < steps):
@@ -103,11 +130,11 @@ def test_the_belief_is_as_right_as_it_says():
 def test_the_trust_finds_the_better_tester():
     runs = 400
     world = easy_world(runs, workers=5)
-    # Workers 1 and 4 are specialists. All project values are known to be calm here.
-    assert (world.team.tier[:, [1, 4]] == 1).all()
+    # Workers 2 and 3 are specialists. All project values are known to be calm here.
+    assert (world.team.tier[:, [2, 3]] == 1).all()
     set_team(world, skill=0.5)
     better = torch.rand(runs, generator=seeded(9)) < 0.5
-    for worker, good in ((1, better), (4, ~better)):
+    for worker, good in ((2, better), (3, ~better)):
         world.team.find[:, worker] = torch.where(good, 0.8, 0.3)[:, None]
         world.team.find[:, worker, [RIGHT, 5]] = 0.1
     world.project.kinds[:] = torch.eye(5)[0]
@@ -118,12 +145,12 @@ def test_the_trust_finds_the_better_tester():
             follow(world, belief, DRAFT, module, 0, worker=0)
         else:
             slot = turn // 3 % 2
-            follow(world, belief, UNIT, module, slot, worker=1 if job == 1 else 4)
+            follow(world, belief, UNIT, module, slot, worker=2 if job == 1 else 3)
         wait(world)
         belief.update(world.view())
         world.context[:] = FRESH
     trust = belief.trust()
-    assert ((trust[:, 1] > trust[:, 4]) == better).float().mean() > 0.6
+    assert ((trust[:, 2] > trust[:, 3]) == better).float().mean() > 0.6
 
 
 def test_a_worker_that_never_answers_looks_silent():

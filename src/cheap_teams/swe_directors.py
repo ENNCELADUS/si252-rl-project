@@ -14,7 +14,6 @@ from cheap_teams.swe_dag import (
     BIT,
     BUG,
     CLEAN,
-    CLIFF,
     COMPACT,
     DELIVER,
     DRAFT,
@@ -27,6 +26,7 @@ from cheap_teams.swe_dag import (
     JOIN,
     LATE,
     LENGTH,
+    LONG,
     MESSAGE,
     MOST,
     NONE,
@@ -35,12 +35,12 @@ from cheap_teams.swe_dag import (
     RIGHT,
     SIZE,
     SUMMARY,
-    TIERS,
     UNIT,
     WAIT,
     K,
     M,
     View,
+    compact_price,
     keep,
     tables,
     what,
@@ -167,7 +167,8 @@ def reach(view: View):
     price = view.price[..., None, None].masked_fill(
         (view.context <= FRESH)[..., None, None], torch.inf
     )
-    after = price * (SIZE[COMPACT] + size * fresh)
+    compact = compact_price(view.price, view.context)[..., None, None]
+    after = compact + price * size * fresh
     # After a test, the money must also pay for a fix.
     total = after.clone()
     total[..., [JOIN, UNIT]] += price * SIZE[FIX] * fresh
@@ -223,10 +224,8 @@ class Fixed(Director):
         # Integrated modules whose parents changed after their last verdict.
         self.dirty = torch.zeros_like(view.real)
         self.last = view
-        table = [sum(pair) / 2 for pair in TIERS["minutes"]]
-        table = torch.tensor(table, device=rows.device)[view.tier]
         here = view.price.isfinite()
-        self.pace = (table * here).sum(dim=1) / here.sum(dim=1)
+        self.pace = (self.belief.speed * here).sum(dim=1) / here.sum(dim=1)
         self.random = torch.Generator(rows.device).manual_seed(1)
 
     def choose(self, view):
@@ -378,7 +377,7 @@ class Adaptive(Director):
             return (values * here[..., 0]).sum(dim=1, keepdim=True) / size[..., 0]
 
         # Chance of a right draft of each worker in each module.
-        tired = (-MIDDLE["decay"] * (view.length - FRESH) / CLIFF).exp()
+        tired = (-MIDDLE["decay"] * (view.length - FRESH) / LONG).exp()
         skill = belief.skill  # [run, N, 3]
 
         def success(odds):  # odds [run, N, M] -> [run, N, M]
