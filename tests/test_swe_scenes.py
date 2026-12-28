@@ -5,7 +5,7 @@ import torch
 from test_swe_dag import random_policy, seeded
 
 from cheap_teams.swe_belief import Belief
-from cheap_teams.swe_dag import FRESH, M, play
+from cheap_teams.swe_dag import FRESH, ITEM, RAMP_TOKENS, M, play
 from cheap_teams.swe_directors import DIRECTORS, settings
 from cheap_teams.swe_ppo import random_teams
 from cheap_teams.swe_scenes import CHANGES, RULES, projects, scene
@@ -67,9 +67,29 @@ def test_workers_fail_only_after_30_minutes():
     assert healthy == 0 and failed > 0
 
 
+def test_three_of_ten_workers_fail_and_three_are_slow():
+    project, workers = projects(seeded(), 200, "10/failures")
+    world = RULES["failures"](project, workers, seeded(1))
+    world.now[:] = 31
+    deliver = torch.full((200,), len(ITEM) - 1)
+    world.step(deliver, deliver * 0)
+    silent, slow = world.team.silent == 1, world.team.speed > 3.9 * workers.speed
+    assert (silent.sum(1) == 3).all() and (slow.sum(1) == 3).all()
+    assert not (silent & slow).any() and len(silent.unique(dim=0)) > 50
+
+
+def test_free_memory_keeps_the_ramp_up_of_a_new_module():
+    project, workers = projects(seeded(), 50, "5/free memory")
+    world = RULES["free memory"](project, workers, seeded(1))
+    assert (world.length() == FRESH + RAMP_TOKENS).all()
+    first = torch.zeros(50, dtype=torch.long)
+    world.step(first, first)
+    assert (world.length()[:, 0, 0] == FRESH).all()
+
+
 def test_training_can_use_the_rules_of_a_scene():
     world = random_teams(seeded(), 8, world=RULES["free memory"])
-    assert world.known.all()
+    assert isinstance(world, RULES["free memory"])
 
 
 def test_projects_take_a_case():

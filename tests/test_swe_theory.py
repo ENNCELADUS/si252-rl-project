@@ -115,18 +115,31 @@ def play_depth(rng, skill, again, find, false, programs):
 def test_t3_gain_matches_the_simulation(again, family):
     skill, find, false, drafts, value = 0.4, 0.6, 0.2, 4, 5.0
     slack, minute, draft, test = 6.0, 0.1, (3.0, 0.05), (2.0, 0.02)
+    fix = 0.7 * draft[0], 0.5 * draft[1]
     rng = np.random.default_rng(2)
     wide = play_breadth(rng, skill, find, false, drafts, family)
     deep, n = play_depth(rng, skill, again, find, false, drafts)
     tests = np.minimum(n, drafts - 1)
-    late = np.maximum(n * draft[0] + tests * test[0] - slack, 0)
-    paid = minute * late + n * draft[1] + tests * test[1]
+    minutes = draft[0] + (n - 1) * fix[0] + tests * test[0]
+    late = np.maximum(minutes - slack, 0)
+    paid = minute * late + draft[1] + (n - 1) * fix[1] + tests * test[1]
     paid_wide = minute * max(5.0 - slack, 0) + drafts * (draft[1] + test[1])
     gain = value * (wide * 1.0 - deep) + paid - paid_wide
-    formula = breadth_gain(
-        skill, again, find, false, drafts, family, value, slack, minute, draft, test
-    )
+    chances = skill, again, find, false, drafts, family
+    formula = breadth_gain(*chances, value, slack, minute, draft, fix, test)
     assert abs(gain.mean() - formula) < 4 * gain.std() / np.sqrt(RUNS)
+
+
+def test_t3_a_fix_that_costs_less_than_a_draft_changes_the_choice():
+    draft, fix, test = (
+        (7.7 * m, 0.012 * p) for m, p in ((1, 1), (0.7, 0.5), (0.6, 0.4))
+    )
+
+    def gain(again):
+        chances = 0.5, 0.51, 0.35, 0.2, 2, 0.35
+        return breadth_gain(*chances, 100 / 13, 0, 5 / 60, draft, again, test)
+
+    assert gain(fix) < 0 < gain(draft)
 
 
 def test_t3_depth_is_never_worse_in_quality():

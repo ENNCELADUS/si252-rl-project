@@ -33,6 +33,7 @@ from cheap_teams.swe_dag import (
     MESSAGE,
     RIGHT,
     SIMPLE,
+    SUMMARY,
     UNIT,
     World,
     draw,
@@ -127,6 +128,24 @@ def test_the_belief_is_as_right_as_it_says():
     for g in range(10):
         gap = said[group == g].mean() - true[group == g].mean()
         assert abs(gap) < 0.07, f"group {g}: {gap:.3f}"
+
+
+def test_only_a_report_can_have_a_detail_for_a_fix():
+    belief = Belief(easy_world(1).view())
+    one = torch.ones(1)
+    for level in (SUMMARY, FULL):
+        assert belief.detail(level, 3 * one, 0 * one, 0.5 * one) == 1
+        single, triple = (belief.detail(level, 3 * one, n * one, one) for n in (1, 3))
+        assert 1.5 < single < triple
+    world = easy_world(50, workers=5)
+    with_posts(world, 3)
+    world.post_bug[:, 0, 0, 2] = False  # the newest post says that it is clean
+    belief = Belief(world.view())
+    for worker, name, reports in ((3, "newest 1", 0), (4, "newest 3", 2)):
+        follow(world, belief, FIX, 0, 0, worker=worker, message=MESSAGE[FULL, name])
+        assert (belief.reports[:, worker] == reports).all()
+        world.writing[:], world.job[:] = False, -1
+        belief.view = world.view()
 
 
 def test_the_trust_finds_the_better_tester():

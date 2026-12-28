@@ -106,10 +106,10 @@ def test_the_training_covers_all_limits_hours_and_teams():
     assert (first.speed >= 6 - 1e-4).all() and (first.speed <= 11 + 1e-4).all()
 
 
-@pytest.mark.parametrize("kind", ["usual", "channel /10"])
-def test_the_inputs_are_of_normal_size_at_the_ends_of_the_training_range(kind):
+@pytest.mark.parametrize("team", ["10", "10/channel /10"])
+def test_the_inputs_are_of_normal_size_at_the_ends_of_the_training_range(team):
     cases = [*product(("1", "20", "strong 1"), (6.0, 200.0), (0.7, 20.0))] * 4
-    world, rng = play_cases(cases, scene(f"10/{kind}")[1]), seeded()
+    world, rng = play_cases(cases, scene(team)[1]), seeded()
     belief = swe_ppo.Belief(world.view())
     for step in range(1000):
         view = world.view()
@@ -194,6 +194,27 @@ def test_any_free_worker_can_get_the_job():
     even = can / can.sum(dim=1, keepdim=True)
     assert torch.allclose(share[needs], even[needs], atol=0.07)
     assert (share[needs][~can[needs]] == 0).all()
+
+
+def test_a_random_worker_gets_the_message_that_the_network_selects_for_it():
+    world, belief = states(runs=64)
+    view, net = world.view(), new_net()[0]
+    x = look(view, belief)
+    order, _ = net.act(view, x, seeded(), heat=0, any_worker=True)
+    links, can = link(view, order.item), who(view, order.item)
+    _, mixed = net.workers(x, net.items(x)[1], order.item, links, can)
+    options = what(view, order.item, order.worker)
+    best = net.messages(mixed, order.worker, options).argmax(dim=1)
+    assert torch.equal(order.message, best)
+
+
+def test_a_compact_is_no_work_on_a_module():
+    world, belief = states(runs=64)
+    view = world.view()
+    jobs = torch.where(view.job >= 0, COMPACT, -1)
+    x = look(view._replace(job=jobs), belief)
+    assert (jobs == COMPACT).any()
+    assert (x.pair[..., -1] == 0).all() and (x.module[..., -1] == 0).all()
 
 
 def test_the_places_of_workers_modules_and_candidates_do_not_matter():

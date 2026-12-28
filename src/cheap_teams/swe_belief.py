@@ -1,8 +1,8 @@
 """What a director can know: Bayes over the hidden states, from the view only.
 
-All directors of the SWE simulation share this filter. It is exact for one module if
-the values of the workers and of the project are known. Else it uses the middle of the
-ranges, learns the workers, and treats the modules as independent.
+All directors of the SWE simulation share this filter. It is exact only for one
+candidate, if the values of the workers and of the project are known. It uses the middle
+of the ranges, learns the workers, and treats modules and candidates as independent.
 """
 
 import math
@@ -39,6 +39,7 @@ from cheap_teams.swe_dag import (
     M,
     Team,
     View,
+    chosen_posts,
     keep,
     tables,
 )
@@ -119,8 +120,10 @@ class Belief:
         self.tested = torch.zeros((runs, M, K), dtype=torch.bool, device=device)
         self.drafted = torch.zeros_like(self.tested)  # does it come from a draft?
         # The conditions at the start of the job of each worker: posts that it reads,
-        # mocks, other candidates. And how often a parent changed since then.
+        # how many of them report a bug, mocks, other candidates. And how often a parent
+        # changed since then.
         self.reads = torch.zeros_like(view.job)
+        self.reports = torch.zeros_like(view.job)
         self.mocked = torch.zeros_like(view.job, dtype=torch.bool)
         self.merged = torch.zeros_like(view.job, dtype=torch.bool)
         self.moves = torch.zeros_like(view.job)
@@ -151,7 +154,7 @@ class Belief:
         if self.known is not None:
             return self.known.silent
         failed = self.view.failed_jobs.sum(2) + WEIGHT * self._silent
-        return failed / (self.view.done_jobs[..., :-1].sum(2) + WEIGHT)
+        return failed / (self.view.done_jobs.sum(2) + WEIGHT)
 
     @property
     def skill(self):
@@ -189,15 +192,16 @@ class Belief:
         right = torch.where(self.view.same, new, self.old[..., RIGHT])
         return right * (self.view.live >= 0)
 
-    def detail(self, level, posts, wrong):
+    def detail(self, level, posts, reports, wrong):
         """Expected odds factor of a fix that reads `posts` posts of this level about
-        a program that is wrong with chance `wrong`."""
+        a program that is wrong with chance `wrong`. Only the `reports` of a bug among
+        them can have a detail."""
         level = torch.as_tensor(level, device=self.device)
         loss = torch.tensor([_middle(p) for p in RANGES["loss"]], device=self.device)
         useful = (1 - loss[(level - SUMMARY).clamp(min=0)]) * wrong
         load = torch.tensor(LOAD, device=self.device)[level.clamp(min=0)]
         heavy = (-MIDDLE["overload"] * load * posts).exp()
-        rich = 1 + (MIDDLE["gain"] - 1) * (1 - (1 - useful) ** posts) * heavy
+        rich = 1 + (MIDDLE["gain"] - 1) * (1 - (1 - useful) ** reports) * heavy
         factor = torch.where(level == BIT, MIDDLE["bit"], rich)
         return torch.where(posts > 0, factor, 1.0)
 
@@ -220,10 +224,11 @@ class Belief:
     def _job_started(self, last, r, worker):
         view, at = self.view, (r, worker)
         module, slot = view.module[at], view.slot[at]
-        most = torch.tensor([1, 3, 1, 3, 10**6, 0], device=self.device)
-        most = most[tables(self.device).which[view.message[at]]]
-        count = (last.post_time[r, module, slot] >= 0).sum(dim=1)
-        self.reads[at] = torch.minimum(count, most)
+        which = tables(self.device).which[view.message[at]]
+        time = last.post_time[r, module, slot]
+        chosen = chosen_posts(time, self.trust()[r], which)
+        self.reads[at] = chosen.sum(dim=1)
+        self.reports[at] = (chosen & last.post_bug[r, module, slot]).sum(dim=1)
         self.mocked[at] = last.mocks[r, module]
         self.merged[at] = last.exists[r, module].sum(dim=1) > 1
         self.moves[at] = 0
@@ -262,7 +267,8 @@ class Belief:
         old = self.state[target]
         self.old[r, module] = torch.where(was_live[:, None], old, self.old[r, module])
         odds = self._tired(last, r, worker, job)
-        gain = self.detail(message, self.reads[r, worker], 1 - old[:, RIGHT])
+        posts, reports = self.reads[r, worker], self.reports[r, worker]
+        gain = self.detail(message, posts, reports, 1 - old[:, RIGHT])
         gain = gain * torch.where(self.merged[r, worker], MIDDLE["merge"], 1.0)
         odds = torch.where(job == FIX, odds * gain, odds)
         skill = more_odds(self.skill[r, worker], odds[:, None])

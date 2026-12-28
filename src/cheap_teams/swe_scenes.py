@@ -36,15 +36,11 @@ class NoMessages(World):
 
 
 class FreeMemory(World):
-    """Each worker knows all modules, and its context never gets long."""
-
-    def __init__(self, *args):
-        super().__init__(*args)
-        self.known[:] = True
+    """The context of a worker never gets long."""
 
     def step(self, *order):
         super().step(*order)
-        self.context[:], self.known[:] = FRESH, True
+        self.context[:] = FRESH
 
 
 class Failures(World):
@@ -53,7 +49,9 @@ class Failures(World):
 
     def __init__(self, project, team, rng):
         super().__init__(project, team, rng)
-        self.healthy, self.fate = team, self._random(self.runs, self.workers)
+        self.healthy = team
+        place = self._random(self.runs, self.workers).argsort(dim=1)
+        self.fate = (place + 0.5) / self.workers
 
     def step(self, *order):
         late = (self.now > 30)[:, None]
@@ -67,8 +65,6 @@ class Failures(World):
 
 # What changes in the hidden values of the project, or in the rules.
 CHANGES = {
-    # Nothing. The control for the policies that train more in another world.
-    "usual": lambda p: {},
     "posts lose more": lambda p: dict(loss=p.loss + 0.5 * (1 - p.loss)),
     "overload x3": lambda p: dict(overload=3 * p.overload),
     "copying x3": lambda p: dict(copy=(3 * p.copy).clamp(max=0.9)),
@@ -81,8 +77,6 @@ RULES = {
     "free memory": FreeMemory,
     "failures": Failures,
 }
-LIMITS = ("posts lose more", "overload x3", "copying x3", "channel /10")
-MECHANISMS = ("usual", "no ripple", "one draft", "no messages", "free memory")
 
 
 def scene(name: str) -> tuple[type[World], object]:

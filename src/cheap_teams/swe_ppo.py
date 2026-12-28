@@ -90,7 +90,8 @@ def look(view: View, belief: Belief) -> Inputs:
     behind = view.value + (below * view.value[:, None]).sum(dim=2)
     tests = (view.job == UNIT) | (view.job == JOIN)
     busy = view.job >= 0
-    at_module = _one_hot(view.module, M) * busy[..., None]  # [run, N, M]
+    # [run, N, M]. A compact has no module.
+    at_module = _one_hot(view.module, M) * (busy & (view.job < COMPACT))[..., None]
     place = _one_hot(view.module * K + view.slot, M * K) * tests[..., None]
     testing = place.sum(dim=1).view(-1, M, K)
     slots = torch.arange(K, device=view.live.device)
@@ -344,8 +345,11 @@ class Net(nn.Module):
         return total, entropy
 
     @torch.no_grad()
-    def act(self, view: View, x: Inputs, rng, heat=1.0) -> tuple[Order, torch.Tensor]:
-        """Draws an order. `heat` 0 takes the most likely one at each step."""
+    def act(
+        self, view: View, x: Inputs, rng, heat=1.0, any_worker=False
+    ) -> tuple[Order, torch.Tensor]:
+        """Draws an order. `heat` 0 takes the most likely one at each step. With
+        `any_worker`, a random worker that can do the job gets it."""
 
         def select(logs):
             if heat == 0:
@@ -360,6 +364,9 @@ class Net(nn.Module):
         links, can = link(view, item), who(view, item)
         logs, mixed = self.workers(x, tokens, item, links, can)
         worker, second = select(logs)
+        if any_worker:
+            luck = torch.rand(can.shape, generator=rng, device=can.device)
+            worker = (luck + can).argmax(dim=1)
         options = what(view, item, worker)
         message, third = select(self.messages(mixed, worker, options))
         order = Order(item, worker, message, can, options, links)
@@ -435,12 +442,8 @@ class Learned(Director):
         if self.limit is not None:
             x = x._replace(items=self.limit(view, x.items))
         with _fast(view.money.device):
-            order, _ = self.net.act(view, x, self.rng, self.heat)
-        worker = order.worker
-        if self.any_worker:
-            luck = torch.rand(order.who.shape, generator=self.rng, device=worker.device)
-            worker = (luck + order.who).argmax(dim=1)
-        return order.item, worker, order.message
+            order, _ = self.net.act(view, x, self.rng, self.heat, self.any_worker)
+        return order.item, order.worker, order.message
 
 
 def _fast(device):

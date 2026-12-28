@@ -34,11 +34,13 @@ from cheap_teams.swe_dag import (
     K,
     M,
     World,
+    chosen_posts,
     compact_price,
     draw,
     keep,
     play,
     points,
+    tables,
     what,
     who,
 )
@@ -166,10 +168,10 @@ def test_teams_have_the_tiers_of_the_design():
 def test_prices_are_in_dollars():
     project, team = draw(seeded(), 4000, 20)
     assert 2.5 <= project.strong_price.min() and project.strong_price.max() <= 3.5
-    ranges = [(0.06, 0.24), (0.04, 0.09), (0.015, 0.033)]
-    for tier, (low, high) in enumerate(ranges):
+    for tier, (low, high) in enumerate([(0.08, 0.2), (0.05, 0.075), (0.018, 0.027)]):
         price = team.price[team.tier == tier]
-        assert low <= price.min() and price.max() <= high
+        assert low * 0.999 <= price.min() < low * 1.02
+        assert high * 0.98 < price.max() <= high * 1.001
 
 
 def test_the_gap_to_fable_grows_with_the_difficulty():
@@ -379,6 +381,20 @@ def test_a_new_parent_breaks_the_right_share_of_children():
     assert abs(hurt[child].float().mean() - ripple.mean()) < 0.01
 
 
+def test_a_new_parent_breaks_all_candidates_of_a_child_or_none():
+    world = easy_world(5_000)
+    child, real = world.project.parents[:, :, 0], world.project.real[..., None]
+    world.state[:, :, :2] = torch.where(real, RIGHT, EMPTY)
+    world.live[:, 1:] = torch.where(child, 0, -1)[:, 1:]
+    world.same[:] = world.live >= 0
+    world.live_state[:, 1:] = torch.where(child, RIGHT, EMPTY)[:, 1:]
+    order(world, INTEGRATE, 0, 0)
+    hurt = (world.state[:, :, :2] == INTERFACE)[child]
+    assert 0.1 < hurt.float().mean() < 0.6
+    assert torch.equal(hurt[:, 0], hurt[:, 1])
+    assert torch.equal(hurt[:, 0], (world.live_state == INTERFACE)[child])
+
+
 def test_a_parent_that_changes_during_a_draft_can_break_it():
     world = easy_world(20_000, workers=2)
     set_team(world, skill=1.0)
@@ -546,6 +562,26 @@ def test_compact_empties_the_context_and_the_memory():
     assert torch.allclose(world.cost(), fresh)
 
 
+def test_a_compact_takes_random_minutes_and_can_fail():
+    world = easy_world(20_000)
+    order(world, DRAFT, 0, 0)
+    wait(world)
+    begin, before = world.now.clone(), world.context.clone()
+    fails = torch.rand(world.runs, generator=seeded(3)) < 0.5
+    world.team = world.team._replace(silent=fails[:, None].float())
+    order(world, COMPACT, 0, 0)
+    assert torch.equal(world.view().context, before)  # nobody sees the result yet
+    wait(world)
+    drafts = (world.now - begin) / world.team.speed[:, 0]
+    assert torch.allclose(drafts[fails], torch.tensor(0.2 * LATE), atol=1e-3)
+    logs = (drafts[~fails] / 0.2).log() / world.team.spread[~fails, 0]
+    assert logs.median().abs() < 0.03 and 0.8 < logs.std() < 1.05
+    assert (world.context[~fails] == FRESH).all() and not world.known[~fails].any()
+    assert torch.equal(world.context[fails], before[fails])
+    assert world.known[fails, 0, 0].all()
+    assert torch.equal(world.failed_jobs[:, 0, COMPACT] == 1, fails)
+
+
 def test_a_full_context_only_permits_a_compact():
     world = easy_world(50, workers=3)
     world.state[:, 0, 0] = SIMPLE
@@ -623,6 +659,21 @@ def test_the_most_trusted_worker_is_read_and_a_muted_one_is_not():
         )
         wait(world)
         assert close(world.state[:, 0, 0] == RIGHT, more_odds(0.3, factor))
+
+
+def test_the_newest_post_decides_if_the_trust_is_equal():
+    time = torch.tensor([[3.0, 700.0, 20.0, -1.0]])
+    trust = torch.tensor([[0.4, 0.4, 0.4, 0.9]])
+    for name, expected in (
+        ("trusted 1", [1]),
+        ("newest 1", [1]),
+        ("trusted 3", [0, 1, 2]),
+    ):
+        which = tables("cpu").which[[MESSAGE[FULL, name]]]
+        assert chosen_posts(time, trust, which)[0].nonzero()[:, 0].tolist() == expected
+    trust[0, 2] = 0.41
+    which = tables("cpu").which[[MESSAGE[FULL, "trusted 1"]]]
+    assert chosen_posts(time, trust, which)[0].nonzero()[:, 0].tolist() == [2]
 
 
 @pytest.mark.parametrize("level, share", [(BIT, 0), (SUMMARY, 0.25), (FULL, 1)])

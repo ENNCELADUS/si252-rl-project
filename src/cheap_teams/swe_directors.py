@@ -28,6 +28,7 @@ from cheap_teams.swe_dag import (
     LENGTH,
     LONG,
     MESSAGE,
+    MESSAGES,
     MOST,
     NONE,
     PREPARE,
@@ -40,6 +41,7 @@ from cheap_teams.swe_dag import (
     K,
     M,
     View,
+    World,
     compact_price,
     keep,
     points,
@@ -54,9 +56,6 @@ LEVELS = {
     for name, level in (("bit", BIT), ("summary", SUMMARY), ("full", FULL))
     for which in ("newest 1", "newest 3", "trusted 1", "trusted 3", "all")
 }
-_READ = [LEVELS[f"{a} {b}"] for a in ("bit", "summary", "full") for b in ("newest 1",)]
-_READ += [LEVELS[f"{a} {b} 3"] for a in ("summary", "full") for b in ("newest",)]
-_READ += [LEVELS[f"{a} trusted {n}"] for a in ("summary", "full") for n in (1, 3)]
 NEVER = 1e4
 # All directors plan their end: start no job after these hours, or after this share of
 # the limit, and then wait for the jobs that run, or do not.
@@ -71,7 +70,7 @@ GRID = {
         "testers": (1, 2, 3, 5),  # tests of a version in one round
         "clean": (1, 2),  # rounds
         "majority": (0, 1),  # reject by a majority, or by one report
-        "message": _READ,
+        "message": tuple(range(len(MESSAGES))),  # the first one is no message
         "read_tests": (0, 1),  # do testers read too?
         "gate": (0, 1),
         "drafts": (1, 2),
@@ -311,7 +310,7 @@ class Fixed(Director):
         ready = view.exists & ~view.writing
         vetoed = ~majority & (bug > 0)
         decided = ready & (testing == 0) & ((heard >= want) | vetoed)
-        bad = decided & torch.where(majority, 2 * bug >= heard, bug > 0)
+        bad = decided & torch.where(majority, 2 * bug > heard, bug > 0)
         good = decided & ~bad
         spent = bad & (view.version > setting("rounds"))
         count = (view.exists | view.writing).sum(dim=2)
@@ -362,10 +361,13 @@ class Fixed(Director):
         score = torch.where(t.job == INTEGRATE, 1000.0, 500.0 - rank)
         score = score.expand(runs, -1).masked_fill(~wishes, -1.0)
         best, item = score.max(dim=1)
-        # At the end, a candidate that nobody accepted is better than none.
-        unused = view.items & (t.job == INTEGRATE) & (view.live < 0)[:, t.module]
-        salvage = torch.where(unused, -bug[:, t.module, t.slot].float(), -torch.inf)
-        left, spare = salvage.max(dim=1)
+        # At the end, take each candidate with a better rating than the integrated one,
+        # also if nobody accepted it. An older integrated version had a report.
+        now = rating.gather(2, view.live.clamp(min=0)[..., None])[..., 0]
+        now = torch.where(view.same, now, -1.0).masked_fill(view.live < 0, -torch.inf)
+        swap = view.items & (t.job == INTEGRATE)
+        swap = swap & (rating[:, t.module, t.slot] > now[:, t.module])
+        left, spare = rating[:, t.module, t.slot].masked_fill(~swap, -torch.inf).max(1)
         end = torch.where(left > -torch.inf, spare, ITEM[DELIVER, 0, 0])
         item = torch.where(best > 0, item, self.rest(view, over, end))
         # A free worker with a long context compacts before it gets more work.
@@ -469,13 +471,17 @@ class Adaptive(Director):
 
         # The best message for a fix, by T2: the detail against the overload.
         posts = (view.post_time >= 0).sum(dim=3)
+        order = belief.trust()[:, None, None] + 1e-5 * view.post_time / World.guard
+        order = order.masked_fill(view.post_time < 0, -torch.inf)
+        first = order.topk(min(3, workers), dim=3).indices
+        heard = (view.post_bug & (view.post_time >= 0)).gather(3, first)
         options, factors = [MESSAGE[BIT, "newest 1"]], []
         factors.append(torch.where(posts > 0, MIDDLE["bit"], 1.0))
         for level, name in ((SUMMARY, "summary"), (FULL, "full")):
             for most in (1, 3):
                 options.append(LEVELS[f"{name} trusted {most}"])
-                m = posts.clamp(max=most)
-                factors.append(belief.detail(level, m, 1 - right))
+                m, reports = posts.clamp(max=most), heard[..., :most].sum(dim=3)
+                factors.append(belief.detail(level, m, reports, 1 - right))
         detail, best_message = torch.stack(factors).max(dim=0)
         others = view.exists.sum(dim=2, keepdim=True) > 1
         detail = detail * torch.where(others, MIDDLE["merge"], 1.0)
@@ -546,6 +552,13 @@ class Adaptive(Director):
         first = draft + setting("bonus", 3) * (1 - draft) * draft.amax(1, keepdim=True)
         ahead = 1 - (1 - top) * (1 - usually) ** writing
         again = setting("retry", 3) * draft * (1 - ahead[:, None])
+        # Drafts of one family can be right or wrong together (T3).
+        drafts = ((view.job == DRAFT) & (view.module == at) for at in range(M))
+        drafts = torch.stack([*drafts], dim=2)
+        kin = view.family[:, :, None] == view.family[:, None]
+        kin = (kin.float() @ drafts.float()) > 0
+        kin |= (same & view.exists[:, None]).any(dim=3)
+        again = again * (1 - family * kin)
         draft_gain = worth[:, None] * torch.where(none, first, again)
         draft_gain = draft_gain * ends[..., None]
         # T1: a child waits while its parents can still change, if the expected loss is
@@ -577,7 +590,9 @@ class Adaptive(Director):
         def index(gain, job):
             """[run, N, ...]: points for the price, or 0 if it does not pay."""
             least, hurry = price(job), urgent[:, None]
-            cost = least + setting("scarce", 3) * paid[..., job] / money
+            # A job that nobody can do has an infinite price, also without `scarce`.
+            share = paid[..., job].nan_to_num(posinf=0) / money
+            cost = least + setting("scarce", 3) * share
             if gain.dim() == 4:
                 cost, least, hurry = cost[..., None], least[..., None], hurry[..., None]
             # A smaller gain is only an error of the rounding.

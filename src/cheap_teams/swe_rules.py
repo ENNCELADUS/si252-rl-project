@@ -46,12 +46,12 @@ def depth_chance(skill, again, find, false, programs) -> float:
 
 
 def breadth_gain(
-    skill, again, find, false, drafts, family, value, slack, minute, draft, test
+    skill, again, find, false, drafts, family, value, slack, minute, draft, fix, test
 ) -> float:
     """T3: points of `drafts` parallel drafts minus those of one draft and its fixes.
 
-    `draft` and `test` are (minutes, price) of one job. `minute` is the price of a
-    minute after the slack of the critical path."""
+    `draft`, `fix` and `test` are (minutes, price) of one job. `minute` is the price of
+    a minute after the slack of the critical path."""
     wide = family * skill + (1 - family) * depth_chance(
         skill, skill, find, false, drafts
     )
@@ -65,9 +65,11 @@ def breadth_gain(
     ends = -np.diff([*reached, 0.0])
     n = np.arange(1, drafts + 1)
     tests = np.minimum(n, drafts - 1)  # nobody tests the last program
-    late = np.maximum(n * draft[0] + tests * test[0] - slack, 0)
+    # The first program of depth is a draft, and the next ones are fixes.
+    minutes = draft[0] + (n - 1) * fix[0] + tests * test[0]
+    late = np.maximum(minutes - slack, 0)
     late_wide = max(draft[0] + test[0] - slack, 0)
-    paid = ends @ (minute * late + n * draft[1] + tests * test[1])
+    paid = ends @ (minute * late + draft[1] + (n - 1) * fix[1] + tests * test[1])
     paid_wide = minute * late_wide + drafts * (draft[1] + test[1])
     return float(value * (wide - deep) + paid - paid_wide)
 

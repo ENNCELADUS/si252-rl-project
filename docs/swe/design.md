@@ -89,8 +89,20 @@ It replaces an earlier setup completely: another price list, a deadline, and no 
 | **2. Middle**, like MiMo V2.6 Flash | $0.06 ($0.05–0.075) | 1.5–2 times lower than tier 1 | 3–20 | 0.05–0.25 |
 | **3. Nano**, like Hy4 Flash | $0.022 ($0.018–0.027) | 2–3 times lower than tier 1 | 3–20 | 0.2–0.4 |
 
-- **Source.** Prices and minutes come from public runs of these models on the same tasks: [Vibe Code Bench](https://vals.ai/benchmarks/vibe-code), [Terminal-Bench 4.0](https://vals.ai/benchmarks/terminal-bench-4) and SWE-bench Multimodal. Fable used $0.24–0.54 for each minute. DeepSeek needed 0.4 to 2.5 times the minutes of Fable. The factor for hard modules is an estimate from one benchmark.
-- One draft, two tests and one fix for each module cost Fable about $94.
+- **Source.** Three public benchmarks give the score, the cost and the minutes of a whole task (read on 2026-12-28):
+
+  | Model | [Vibe Code Bench](https://vals.ai/benchmarks/vibe-code) 1.1.1 | [Terminal-Bench 4.0](https://vals.ai/benchmarks/terminal-bench-4) | [SWE-bench Multimodal](https://vals.ai/benchmarks/swebench-multimodal) |
+  |---|---|---|---|
+  | Claude Fable 5.2 | 83.52%, $22.13, 40m37s | 65.15%, $14.56, 55m07s | 62.29%, $1.84, 7m40s |
+  | DeepSeek V4.1 Flash | 74.64%, $0.58, 16m14s (version 1017) | 31.82%, $0.54, 41m10s (version 1017) | 46.46%, $0.23, 19m24s |
+  | MiMo V2.6 Flash | 56.57%, $0.56, 50m13s | 24.24%, $0.21, 2h25m | Not listed |
+  | Hy4 Flash | 61.58%, $0.12, 16m48s | 15.15%, $0.10, 32m27s | Not listed |
+
+  - **Prices.** The ranges are near the measured cost ratios of the first two benchmarks, but not equal. Fable costs 38, 27 and 8 times more than DeepSeek (here 15–37.5 times, for a Fable draft of $3), 40 and 69 times more than MiMo (here 40–60), and 184 and 146 times more than Hy4 (here 111–167).
+  - **Minutes.** Fable used $0.24–0.54 for each minute. The small models needed 0.4 to 2.6 times its minutes.
+  - **Odds.** For whole tasks, the odds of DeepSeek are 1.7, 4.0 and 1.9 times lower than those of Fable. MiMo has a lower score than Hy4 on Vibe Code Bench, and a higher one on Terminal-Bench.
+  - **Assumptions.** No benchmark here gives scores for easy, medium and hard tasks. So the growth of the gap with the difficulty, and the 10–50 for hard modules, are assumptions. The split of a whole task into jobs, with a price, minutes and odds for each, is also an assumption.
+- **Cost of a full project.** Let Fable make one draft, a unit test, an integration test and a fix for each of 13 modules. At the list price, this is `13·$3·(1 + 0.4 + 0.5 + 0.5) = $94`. With the [price factor](#values) of the contexts, it is `13·$3·(1·0.9 + 0.4·1.5 + 0.5·1.9 + 0.5·2.3) = $140`: each module starts with 4K tokens and the ramp-up of 6K, so the four jobs have contexts of 10K, 22K, 30K and 38K, without messages. The 12 compacts between the modules read 46K each and add `12·$3·0.1·2.7 = $10`.
 - **Teams.** Tiers 1 / 2 / 3 are 1/0/0, 2/1/0, 2/2/1, 3/4/3 and 5/7/8 for `N` = 1, 3, 5, 10 and 20. Each team is a part of the next one, so growth only adds workers, as in T4.
 - **Time.** The minutes of a job are log-normal. A job without a result uses three times its median minutes.
 
@@ -143,7 +155,7 @@ All ranges go into one table in the code. **They are committed before any baseli
 | Spread of job minutes (log-sd) | 0.5–0.8 | 0.60 for Gemma and 0.74 for Qwen, 49 jobs of the OI experiment |
 | Failed call | 0.02 for each job | 19 of 818 calls ended with an error |
 | Find `t`: special kind, other kinds, Fable | 0.5–0.9, 0.05–0.5, 0.4–0.9 | Not known. The early runs have too few true bugs. |
-| Skill `a(z)` of Fable: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | Near its results on the benchmarks above |
+| Skill `a(z)` of Fable: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | Assumption. Its scores on the [benchmarks](#workers) are 0.62–0.84, without a split by difficulty. |
 | `γ`, `ψ` | 0.1–0.6, 0.3–0.9 | Not known |
 | `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](../literature-review.md)) |
 | `η`, `η_F` | 0.2–0.7, 0–0.2 | Not known |

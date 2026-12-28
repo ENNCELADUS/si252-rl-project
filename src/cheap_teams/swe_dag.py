@@ -45,11 +45,11 @@ COPY = (0.0, 0.25, 1.0)  # copying and overload of a level, compared with full p
 LOAD = (0.0, 0.5, 1.0)
 
 STRONG = 3  # the tier of Fable. 0, 1 and 2 are the best small, middle and nano models.
-# For the small tiers: how many times cheaper than Fable, how many times weaker (in
-# odds) than the best small model, median minutes of a draft, false alarms, chance to
-# find a bug that is not special. The first three are on a log scale.
+# For the small tiers: dollars for a draft, how many times weaker (in odds) than the
+# best small model, median minutes of a draft, false alarms, chance to find a bug that
+# is not special. The first three are on a log scale.
 TIERS = {
-    "price": [(15, 37), (40, 60), (110, 165)],
+    "price": [(0.08, 0.2), (0.05, 0.075), (0.018, 0.027)],
     "odds": [(1, 1), (1.5, 2), (2, 3)],
     "minutes": [(3, 20)] * 3,
     "false": [(0.1, 0.3), (0.05, 0.25), (0.2, 0.4)],
@@ -348,7 +348,7 @@ def _draw_team(rng, project):
     return Team(
         tier=tier,
         family=(random() * 4).long(),
-        price=project.strong_price[:, None] / by_tier("price", _log_between),
+        price=by_tier("price", _log_between),
         rating=0.3 * noise - weaker.log(),
         skill=more_odds(project.strong[:, None], 1 / weaker_here),
         find=find,
@@ -428,6 +428,15 @@ def what(view: View, item, worker) -> torch.Tensor:
     price = price * _factor(length)
     can = (count > 0) & (price <= view.money[:, None] + 1e-9)
     return can | (t.level < 0)
+
+
+def chosen_posts(time, trust, which):
+    """[n, N]: the posts that a message has. `time` is below 0 without a post."""
+    trusted = ((which == 2) | (which == 3))[:, None]
+    # Trust can be negative, so shift it. The newest post decides a tie.
+    trust = trust - trust.amin(dim=1, keepdim=True) + 1e-5 * time / World.guard
+    most = torch.tensor([1, 3, 1, 3, 10**6, 0], device=time.device)[which]
+    return _top(torch.where(trusted, trust, time), time >= 0, most[:, None])
 
 
 class World:
@@ -586,19 +595,14 @@ class World:
         """The posts that the worker gets: their level, number, real bugs, tokens."""
         t = tables(self.device)
         time, level = self.post_time[r, module, slot], t.level[message]
-        has, which = time >= 0, t.which[message]
-        rank = torch.where((which == 2) | (which == 3), 1, 0)[:, None]
-        # Trust can be negative, so shift it. The newest post decides a tie.
-        order = torch.where(rank == 1, trust - trust.amin(dim=1, keepdim=True), time)
-        most = torch.tensor([1, 3, 1, 3, 10**6, 0], device=self.device)[which]
-        chosen = _top(order, has & (level >= 0)[:, None], most[:, None])
+        chosen = chosen_posts(time, trust, t.which[message])
         count = chosen.sum(dim=1)
         useful = (chosen & self.post_true[r, module, slot]).sum(dim=1)
         return level, count, useful, count * t.post[level]
 
     def _begin(self, r, job, module, slot, worker, message, trust):
         t, team, project = tables(self.device), self.team, self.project
-        n, at = len(r), (r, worker)
+        at = r, worker
         writes = (job == DRAFT) | (job == FIX)
         free = (self.state[r, module] == EMPTY) & ~self.writing[r, module]
         slot = torch.where(job == DRAFT, free.long().argmax(dim=1), slot)
@@ -613,10 +617,7 @@ class World:
         self.context[at] = length + t.growth[job]
         self.known[r, worker, module] = True
         median = team.speed[at] * t.length[job]
-        noise = torch.randn(n, generator=self.rng, device=self.device)
-        minutes = median * (team.spread[at] * noise).exp().clamp(max=LATE)
-        silent = self._random(n) < team.silent[at]
-        minutes = torch.where(silent, median * LATE, minutes)
+        minutes, silent = self._minutes(at, median)
         minutes = minutes + RAMP_UP * team.speed[at] * ~known
         sent = torch.maximum(self.channel[r], self.now[r]) + tokens / project.rate[r]
         begin = torch.where(tokens > 0, sent, self.now[r])
@@ -650,6 +651,13 @@ class World:
         version = self.version[r, module, slot]
         self.at[at] = torch.stack([module, slot, version], dim=1)
         self.start[at], self.end[at] = self.now[r], begin + minutes
+
+    def _minutes(self, at, median):
+        """How long a job takes, and if it ends without a result."""
+        noise = torch.randn(len(median), generator=self.rng, device=self.device)
+        minutes = median * (self.team.spread[at] * noise).exp().clamp(max=LATE)
+        silent = self._random(len(median)) < self.team.silent[at]
+        return torch.where(silent, median * LATE, minutes), silent
 
     def _test(self, r, job, module, slot, worker, odds, level, count, heavy):
         """The verdict about the version at the start of the job, and if a report is
@@ -696,11 +704,10 @@ class World:
     def _compact(self, r, worker):
         t, at = tables(self.device), (r, worker)
         self.money[r] -= compact_price(self.team.price[at], self.context[at])
-        self.context[at] = FRESH
-        self.known[at] = False
-        self.job[at], self.outcome[at] = COMPACT, CLEAN
-        self.start[at] = self.now[r]
-        self.end[at] = self.now[r] + self.team.speed[at] * t.length[COMPACT]
+        minutes, silent = self._minutes(at, self.team.speed[at] * t.length[COMPACT])
+        self.job[at], self.message[at] = COMPACT, 0
+        self.outcome[at] = torch.where(silent, NONE, CLEAN)
+        self.start[at], self.end[at] = self.now[r], self.now[r] + minutes
 
     def _integrate(self, r, module, slot):
         self.live[r, module], self.same[r, module] = slot, True
@@ -708,13 +715,10 @@ class World:
         self.locked[r, module] = True
         # The children that already have work can break, also a version in work.
         child = self.project.parents[r, :, module]
-        chance = self.project.ripple[r, None]
-        hit = child[..., None] & (self._random(len(r), M, K) < chance[..., None])
-        alone = child & (self._random(len(r), M) < chance)
-        live = self.live[r].clamp(min=0)[..., None]
-        live_hit = torch.where(self.same[r], hit.gather(2, live)[..., 0], alone)
-        live_hit &= self.live_state[r] == RIGHT
-        self.live_state[r] = self.live_state[r].masked_fill(live_hit, INTERFACE)
+        hit = child & (self._random(len(r), M) < self.project.ripple[r, None])
+        live = self.live_state[r]
+        self.live_state[r] = live.masked_fill(hit & (live == RIGHT), INTERFACE)
+        hit = hit[..., None]
         state = self.state[r]
         self.state[r] = state.masked_fill(hit & (state == RIGHT), INTERFACE)
         self.broken[r] |= hit & self.writing[r]
@@ -739,6 +743,9 @@ class World:
         took = torch.stack([self.now[r] - self.start[at], self._length(job)], dim=1)
         self.pace[at] += took * ~failed[:, None]
         self.job[at], self.end[at] = -1, torch.inf
+        w = ((job == COMPACT) & ~failed).nonzero()[:, 0]
+        self.context[r[w], worker[w]] = FRESH
+        self.known[r[w], worker[w]] = False
 
         w = writes.nonzero()[:, 0]
         self.writing[r[w], module[w], slot[w]] = False

@@ -10,18 +10,19 @@ Each result uses a simple case of the world, and says which. In all of them, the
 
 The director solves a partly observed semi-Markov decision process `(S, A, P, τ, r, O)` without a discount.
 
-- **State `s ∈ S`.** The hidden part has the states of all candidates, the difficulties, and the true values of the workers and of the project. The visible part has the graph, the verdicts and posts, the jobs that run, the contexts, the money left and the time. The results and the end times of the jobs that run are also in the state, but hidden.
+- **State `s ∈ S`.** The hidden part has the states of all candidates, the difficulties, the true values of the workers and of the project, and the luck that the drafts of one family share in a module. It also has the results and the end times of the jobs that run, and if a parent that changed during a job broke its new version. The visible part has the graph, the verdicts and posts, the mocks, the candidates that are out of date, the jobs that run, the contexts, the minutes until the channel is free, the money left and the time. The lock of the integration is also visible, because it removes orders from `A(s)`.
 - **Order `a ∈ A(s)`.** It has three parts, in this sequence: the item (a job with its target, or *integrate*, *wait* or *deliver*), the worker, and the message. `A(s)` has only the orders that the rules and the money allow.
-- **Change `P(s' | s, a)`.** A job starts and is paid at once. *Wait* moves the clock to the next finished job, and its result becomes visible. *Deliver* ends the project.
-- **Time `τ(s, a)`.** It is 0 for all orders except *wait*. For *wait*, it is the time to the next finished job. It is random for the director, and for this reason the process is semi-Markov.
-- **Reward `r`.** Each order gives `−(w_H·Δhours + w_D·Δdollars)`, and *deliver* also gives `100·score`. The sum over a project is exactly the [objective](design.md#4-limits-end-and-objective).
+- **Change `P(s' | s, a)`.** A job starts and is paid at once. *Wait* moves the clock to the next finished job, and its result becomes visible. *Deliver* ends the project. The [guard](design.md#4-limits-end-and-objective) after 24 hours also ends it, and the jobs that still run are lost.
+- **Time `τ(s, a)`.** It is 0 for all orders except *wait*. For *wait*, it is the time to the next finished job, or to the guard. It is random for the director, and for this reason the process is semi-Markov.
+- **Reward `r`.** Each order gives `−(w_H·Δhours + w_D·Δdollars)`, and the end of the project, by *deliver* or by the guard, also gives `100·score`. The sum over a project is exactly the [objective](design.md#4-limits-end-and-objective).
 - **Observation `O(s)`.** This is the `View`: the visible part of the state, as listed in the [design](design.md#5-what-the-controller-sees). Verdicts are noisy, so the view does not show which candidates are right.
 
-**Belief.** The exact belief is the chance of each hidden state after all views and orders. It is enough for the best decision, but it is too large to compute. All directors use the same [filter](../../src/cheap_teams/swe_belief.py) instead. It is exact for one module if the values of the workers and of the project are known. Else it is an approximation, for three reasons:
+**Belief.** The exact belief is the chance of each hidden state after all views and orders. It is enough for the best decision, but it is too large to compute. All directors use the same [filter](../../src/cheap_teams/swe_belief.py) instead. It is exact only for one candidate, if the values of the workers and of the project are known, and if the difficulty and the shares of the bugs have the chances that the filter assumes. Else it is an approximation, for four reasons:
 
 1. It treats the modules as independent. In the world, the ripple, the masking and the common values of the project and of the workers connect them.
-2. It uses the middle of the ranges for the values of the project, such as `γ`, `ψ`, `η` and `ρ`. It does not learn them.
-3. It keeps one estimate for each value of a worker, and not a distribution over all values together. It divides each verdict over the possible hidden states with their present chances, and does not correct this later.
+2. It treats the candidates of one module as independent if the difficulty is known. But drafts of one family can share their luck: with `a = 0.5` and `ρ_fam = 0.6`, two of them are both right with chance `0.6·0.5 + 0.4·0.5² = 0.4`, and the filter says 0.25.
+3. It uses the middle of the ranges for the values of the project, such as `γ`, `ψ`, `η` and `ρ`. It does not learn them.
+4. It keeps one estimate for each value of a worker, and not a distribution over all values together. It divides each verdict over the possible hidden states with their present chances, and does not correct this later.
 
 **Training.** The policy sees only the view and the filter.
 
@@ -80,11 +81,13 @@ If `k·e ≤ c`, a compact never pays. `L*` falls when `k` rises, and rises with
 
 **Breadth:** `k` drafts at the same time, each right with chance `a`. With chance `ρ_fam` they are all right or all wrong together. Test each one once, and take one without a reported bug, or else any. **Depth:** the loop of [L1](../oi/theory.md#l1-value-of-the-simple-loop) with at most `k` programs, where a fix is right with chance `b`. Let `Q(b)` be the chance of L1 that depth ends right. Then breadth ends right with chance `ρ_fam·a + (1 − ρ_fam)·Q(a)`.
 
-So for `b ≥ a` and `t ≥ φ`, depth is never worse in quality. Breadth can win only with time or money. Let `n` be the number of programs of depth, `T_n` its minutes, `T_b` the minutes of breadth, `s` the slack of the critical path, `λ` the price of a minute and `V` the value of the module. Breadth is better exactly when
+So for `b ≥ a` and `t ≥ φ`, depth is never worse in quality. Breadth can win only with time or money. Let `n` be the number of programs of depth, so one draft and `n − 1` fixes, `T_n` its minutes with the tests, `T_b` the minutes of breadth, `s` the slack of the critical path, `λ` the price of a minute and `V` the value of the module. Breadth is better exactly when
 
 $$\lambda\big(\mathbb E(T_n-s)^+-(T_b-s)^+\big) > V\big[Q(b)-\rho_{fam}a-(1-\rho_{fam})Q(a)\big]+C_b-\mathbb E\,C_n,$$
 
 where `C_b` and `C_n` are the money of both sides. The ratio `t/φ` is not enough to decide: with ratio 3, `a = 0.4`, `ρ_fam = 0` and `k = 4`, breadth ends right with chance 0.46, 0.56 or 0.70 for `t` = 0.3, 0.6 or 0.9.
+
+**In the adaptive heuristic.** It compares the next draft with the next fix by the gain for its price in money and time. A draft counts less, by the factor `1 − ρ_fam`, if a program of the same family exists already or is in work.
 
 **Proof.** *Quality.* Let `d(x) = xφ + (1 − x)t` be the chance of a report about a program that is right with chance `x`.
 
@@ -111,7 +114,9 @@ $$N\ \ge\ \frac{M-D}{\sigma M-D}.$$
 
 Points 1 and 2 bring in `φ`, `η` and the price ratio `r`, through L1 and the number of jobs for each module.
 
-**Example.** Let `M = 13` and `D = 4.5`. A draft of Fable takes 8.5 minutes, so `σ = 8.5/7.7 = 1.10` if both sides need the same number of jobs for a module. If the small models need more jobs, `σ` falls:
+These conditions do not cover the simulation. There, the workers have different speeds, the modules share the hidden values of the workers and of the project, the channel can delay a job, and a director can wait by choice.
+
+**Example.** All numbers are middle values, and not bounds: 7.7 minutes is the middle on a log scale, and the others are plain middles. Let `M = 13` and `D = 4.5`. A draft of Fable takes 8.5 minutes, so `σ = 8.5/7.7 = 1.10` if both sides need the same number of jobs for a module. If the small models need more jobs, `σ` falls:
 
 | Jobs for a module, compared with Fable | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
@@ -120,7 +125,14 @@ Points 1 and 2 bring in `φ`, `η` and the price ratio `r`, through L1 and the n
 
 Money is not the limit here: a draft of Fable costs $3, so 25 times more.
 
-**Collapse of a fixed workflow.** All `N` workers test each candidate, and it is integrated only after a round without a reported bug. Let the false alarms be independent, and let each worker have `φ_i ≥ φ > 0` and `ν_i ≤ ν < 1`. In `B` rounds, a right program passes with chance at most `B·(1 − (1 − ν)φ)^N`. This goes to 0 when `N` grows, and money makes `B` smaller too. With `φ = 0.15` and `ν = 0.2`, the middle values of the tier with the fewest false alarms, a right program passes one round with chance at most 0.68, 0.28 or 0.08 for `N` = 3, 10 or 20.
+**Collapse of a fixed workflow.** All `N` workers test each candidate, and it is integrated only after a round without a reported bug. Let the false alarms be independent, and let each worker have `φ_i ≥ φ > 0` and `ν_i ≤ ν < 1`. In `B` rounds, a right program passes with chance at most `B·(1 − (1 − ν)φ)^N`. This goes to 0 when `N` grows, and money makes `B` smaller too.
+
+| Chance to pass one round, for `N` = | 3 | 10 | 20 |
+|---|---|---|---|
+| Middle values of the tier with the fewest false alarms: each worker has `φ = 0.15` and `ν = 0.2` | 0.68 | 0.28 | 0.08 |
+| Bound for each small team: `φ = 0.05` and `ν = 1 − 0.6·0.98 = 0.412`, with the failed calls | 0.91 | 0.74 | 0.55 |
+
+The bound is about this strict rule. Our broadcast baseline integrates its best candidate at its planned end, also without a clean round, so its score can be higher.
 
 **No collapse of the best controller.** If we add workers to a team and nothing else changes, the best value does not fall, because a worker without a job costs nothing. So the collapse comes from the workflow, and not from the size of the team. A dispatcher that always keeps free workers busy does not have this guarantee: in an example of Graham (1969), a fourth processor makes the end later, 15 and not 12.
 

@@ -7,14 +7,18 @@ import torch
 from test_swe_dag import cheap, easy_world, order, seeded, set_team, wait
 
 from cheap_teams.swe_dag import (
+    BUG,
+    CLEAN,
     COMPACT,
     DELIVER,
     DRAFT,
     FIX,
     FRESH,
     INTEGRATE,
+    ITEM,
     JOIN,
     PREPARE,
+    SIMPLE,
     SIZE,
     Team,
     World,
@@ -214,6 +218,54 @@ def test_the_planned_end_keeps_the_best_program(name, finish):
     # The other job is lost, or it ends and counts too.
     assert ((world.now > begin) == bool(finish)).all()
     assert (world.live[:, 1] == finish - 1).all()
+
+
+@pytest.mark.parametrize("testers", [1, 2])
+def test_the_fixed_workflow_ends_with_the_better_candidate(testers):
+    world = easy_world(50, workers=3)
+    world.state[:, 0, :2] = SIMPLE
+    world.version[:, 0, :2] = 1
+    world.live[:, 0], world.same[:, 0], world.live_state[:, 0] = 0, True, SIMPLE
+    world.verdicts[:, 0, 0, 1, BUG] = world.verdicts[:, 0, 1, 2, CLEAN] = 1
+    how = dict(testers=testers, drafts=2, rounds=0, hours=0)
+    director = Fixed(same_settings("fixed", 50, **how))
+    for _ in range(2):
+        world.step(*director(world.view()))
+    assert (world.live[:, 0] == 1).all() and world.done.all()
+
+
+def test_one_report_of_two_is_no_majority():
+    world = easy_world(50, workers=5)
+    world.state[:, 0, 0], world.author[:, 0, 0], world.version[:, 0, 0] = SIMPLE, 0, 1
+    world.verdicts[:, 0, 0, 1, BUG] = world.verdicts[:, 0, 0, 2, CLEAN] = 1
+    for majority, job in ((1, INTEGRATE), (0, FIX)):
+        how = dict(testers=2, majority=majority, drop=0)
+        item, *_ = Fixed(same_settings("fixed", 50, **how))(world.view())
+        t = tables("cpu")
+        assert (t.job[item][t.module[item] == 0] == job).all()
+
+
+@pytest.mark.parametrize("name", ["greedy", "adaptive"])
+def test_money_without_a_price_still_starts_jobs(name):
+    """A job that nobody can do has an infinite price, and 0 times it is no number."""
+    project, team = draw(seeded(), 50, 5)
+    team.price[:, 3:] = torch.inf  # empty places, as in the training
+    world = World(project, team, seeded(1))
+    order, *_ = DIRECTORS[name](same_settings(name, 50, scarce=0))(world.view())
+    assert (tables("cpu").job[order] == DRAFT).all()
+
+
+def test_a_second_draft_goes_to_another_family():
+    world = easy_world(50, workers=2)
+    team = type(world.team)(*(values[:, :1].expand_as(values) for values in world.team))
+    world.team = team._replace(family=torch.tensor([[0, 1]]).expand(50, 2))
+    world.state[:, 0, 0], world.author[:, 0, 0] = SIMPLE, 0
+    view = world.view()
+    only = torch.zeros_like(view.open)
+    only[:, ITEM[DRAFT, 0, 0]] = True
+    director = Adaptive(same_settings("adaptive", 50, retry=1, bonus=0))
+    item, worker, *_ = director(view._replace(open=view.open & only))
+    assert (item == ITEM[DRAFT, 0, 0]).all() and (worker == 1).all()
 
 
 @pytest.mark.parametrize("mocks", [0, 1, 2])
