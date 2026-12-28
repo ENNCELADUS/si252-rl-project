@@ -13,7 +13,8 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 - [x] **World and theory.** One price list, the same money limit for both sides, no deadline, a stated value of an hour, the formal problem, and T1 to T4 with the new numbers (tasks 1 to 4).
   - The [world](../src/cheap_teams/swe_dag.py) has all of this, and its [tests](../tests/test_swe_dag.py) pass. The [theory](swe/theory.md) has the formal problem, a new T2, and examples with the new numbers.
 - [ ] **Baselines.** A planned end, mocks and larger grids. All baselines tuned for each team in each of the 12 cases (tasks 5 and 6).
-- [ ] **Review.** One review of the changed model by Codex, before the long runs (task 7).
+- [x] **Review.** One review of the changed model by Codex, before the long runs (task 7).
+  - It made 23 findings, and 20 of them led to a change, in `aab98d8`. The worst one: a price of 0 for the money switched the heuristics off in 24 of 64 trials. Three rules stay: the random draws of a project depend on its batch, 3 of 10,000 projects have no hub, and a job can pass 128K tokens once.
 - [ ] **Check of the room.** The speed of long projects, the tuning run, the grid edges, and the share of projects without a job (task 8).
 - [ ] **Policy and PPO.** One policy for all teams, limits and values of time, with 2 seeds (tasks 9 and 10).
 - [ ] **Full run.** All outputs with the mechanism and stress checks, and the results. Settles H13 to H17 (tasks 11 and 12).
