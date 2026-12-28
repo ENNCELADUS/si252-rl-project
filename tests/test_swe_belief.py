@@ -22,11 +22,13 @@ from cheap_teams.swe_dag import (
     CLEAN,
     DELIVER,
     DRAFT,
+    FIX,
     FRESH,
     FULL,
     INTEGRATE,
     INTERFACE,
     ITEM,
+    LOGIC,
     LONG,
     MESSAGE,
     RIGHT,
@@ -245,6 +247,51 @@ def test_a_verdict_is_about_the_version_before_the_parent_changed():
     said, right = belief.right()[:, 1, 0], world.state[:, 1, 0] == RIGHT
     for group in (clean, ~clean):
         assert abs(said[group].mean() - right[group].float().mean()) < 0.03
+
+
+def test_a_unit_test_without_mocks_says_nothing_about_interface_bugs():
+    for mocks in (False, True):
+        world, belief = middle_world(20, 2)
+        belief.known = None
+        world.team.find[..., RIGHT] = world.team.find[..., 5] = 0.0
+        world.state[:, 0, 0], world.author[:, 0, 0] = RIGHT, 0
+        world.mocks[:, 0] = mocks
+        world.version[:, 0, 0] = 1
+        belief.update(world.view())
+        belief.given[:, 0, 0] = 1 / 6
+        first = belief.find[:, 1].clone()
+        for _ in range(50):
+            follow(world, belief, UNIT, 0, 0, worker=1)
+            world.outcome[:, 1] = CLEAN
+            wait(world)
+            belief.update(world.view())
+            world.context[:] = FRESH
+            belief.given[:, 0, 0] = 1 / 6  # each program is a new one
+        now = belief.find[:, 1]
+        assert (now[:, LOGIC] < 0.85 * first[:, LOGIC]).all()
+        if mocks:
+            assert (now[:, INTERFACE] < 0.85 * first[:, INTERFACE]).all()
+        else:
+            assert torch.allclose(now[:, INTERFACE], first[:, INTERFACE])
+
+
+def test_a_fix_does_not_change_the_skill_of_a_writer():
+    world = easy_world(50, workers=3)
+    set_team(world, skill=0.5)
+    belief = Belief(world.view())
+    skills = [belief.skill[:, 0]]
+    for job in (DRAFT, FIX):
+        if job == FIX:  # somebody reported a bug
+            world.verdicts[:, 0, 0, 2, BUG] = 1
+            belief.update(world.view())
+        for what_next, worker in ((job, 0), (UNIT, 1)):
+            follow(world, belief, what_next, 0, 0, worker=worker)
+            wait(world)
+            belief.update(world.view())
+        skills.append(belief.skill[:, 0])
+    first, draft, fix = skills
+    assert (first != draft).any(dim=1).all()
+    assert torch.equal(draft, fix)
 
 
 def test_the_filter_knows_how_many_posts_were_read():

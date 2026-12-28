@@ -117,6 +117,7 @@ class Belief:
         self.given = torch.zeros((runs, M, K, 3, 6), device=device)
         self.old = torch.zeros((runs, M, 6), device=device)  # replaced, but integrated
         self.tested = torch.zeros((runs, M, K), dtype=torch.bool, device=device)
+        self.drafted = torch.zeros_like(self.tested)  # does it come from a draft?
         # The conditions at the start of the job of each worker: posts that it reads,
         # mocks, other candidates. And how often a parent changed since then.
         self.reads = torch.zeros_like(view.job)
@@ -272,7 +273,7 @@ class Belief:
         given[..., RIGHT] = skill * (1 - broken)
         given[..., INTERFACE] += skill * broken
         self.given[target] = given
-        self.tested[target] = False
+        self.tested[target], self.drafted[target] = False, job == DRAFT
 
     def chance(self, r, worker, job, author, mocks, odds, copied):
         """[case, 6]: chance of a report in each state, without wrong ancestors."""
@@ -324,20 +325,25 @@ class Belief:
         hard = self.hard[r, module] * each[..., 0]
         self.given[target] = given / each.clamp(min=1e-12)
         self.hard[r, module] = hard / hard.sum(dim=1, keepdim=True).clamp(min=1e-12)
-        self._learn(r, worker, module, slot, bug, plain, chance, before)
+        shows = torch.ones_like(state)
+        shows[:, INTERFACE] = ~((job == UNIT) & ~mocks)
+        self._learn(r, worker, module, slot, bug, plain, chance, before, shows)
 
-    def _learn(self, r, worker, module, slot, bug, plain, chance, before):
-        """Soft counts for the tester and for the author."""
+    def _learn(self, r, worker, module, slot, bug, plain, chance, before, shows):
+        """Soft counts for the tester and for the author. `shows` [case, 6] is 0 for a
+        state that this test cannot find."""
         target, state = (r, module, slot), self.state[r, module, slot]
         # A report can be the fault of an ancestor, and then it says nothing.
         own = torch.where(bug[:, None], plain / chance.clamp(min=1e-9), 1.0)
+        own = own * shows
         self._find_n[r, worker] += state * own
         self._find[r, worker] += state * own * bug[:, None]
         author = self.view.author[target]
         first = ~self.tested[target]
         now = state[:, RIGHT]
         change = torch.where(first, now, now - before)
-        share = self.hard[r, module]
+        # The skill is the chance of a right draft, so a fix does not show it.
+        share = self.hard[r, module] * self.drafted[target][:, None]
         self._skill_n[r, author] += share * first[:, None]
         skill = self._skill[r, author] + share * change[:, None]
         self._skill[r, author] = skill.clamp(min=0.01)
