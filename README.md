@@ -2,7 +2,7 @@
 
 Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*).
 
-The **SWE theory** is the main part of the project. It asks when many cheap models can build one software project better than one strong model. It is a simulation.
+The **SWE theory** is the main part of the project. It asks when many small models can build one software project better than one strong model with the same money limit. It is a simulation, and it reports score, dollars and hours separately.
 
 The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
 
@@ -16,10 +16,8 @@ Read them in this order.
 |---|---|
 | [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
 | [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
-| [SWE design](docs/swe/design.md) | How do up to 20 cheap models build one software project in simulation? |
-| [SWE plan](docs/swe/plan.md) | How do we build the simulation, step by step? |
-| [SWE plan for PPO](docs/swe/plan-ppo.md) | How do we build and train the policy? |
-| [SWE results](docs/swe/results.md) | What did the simulation of the project show? |
+| [SWE design](docs/swe/design.md) | How do up to 20 small models build one software project in simulation? |
+| [SWE plan](docs/swe/plan.md) | How do we change the simulation to the present design, and run everything again? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
 | [OI results](docs/oi/results.md) | What did the simulation show? |
@@ -51,14 +49,7 @@ uv run --locked python -m pytest -q -rs
 
 ## Simulation
 
-**SWE theory.** These commands draw the figures, and make the final comparison again with the trained policies:
-
-```sh
-uv run --locked python scripts/plot_swe.py
-uv run --locked --group gpu python scripts/simulate_swe.py compare
-```
-
-`python scripts/simulate_swe.py --help` shows all parts: tuning, the check of the room, the training and the other tables. One training with 600 updates needs about 1.5 to 3 hours on an RTX 4060.
+**SWE theory.** The code still has an earlier setup. The [plan](docs/swe/plan.md) replaces it, and runs everything again. There are no results of the present [design](docs/swe/design.md) yet. `python scripts/simulate_swe.py --help` shows all parts.
 
 **OI experiment.** This trains the RL rule and makes the results and figures again. You can also name single parts, for example `worlds figures`:
 
@@ -111,5 +102,5 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/scorer.py`: the official score of a program
 - `scripts/`: programs that make the results
 - `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
-- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_0.pt` and `swe_policy_seed_1.pt`: the two trained policies of the SWE theory.
+- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_0.pt` and `swe_policy_seed_1.pt`: two policies of the earlier SWE setup, until task 1 of the [plan](docs/swe/plan.md) removes them.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.

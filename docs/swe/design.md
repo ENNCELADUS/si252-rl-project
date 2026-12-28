@@ -1,6 +1,6 @@
 # SWE design: many cheap models build one software project
 
-Written on 2026-12-28, for approval. This is the only setup of the SWE simulation. It is a simulation and does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
+Approved on 2026-12-28. This is the only setup of the SWE simulation. It is a simulation and does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
 
 It replaces an earlier setup completely: another price list, a deadline, and no money limit for the strong model. That setup and its results are in Git at `5bca4db`. None of its results is used here. [Section 11](#11-what-is-removed) lists what goes away.
 
@@ -148,6 +148,20 @@ All ranges go into one table in the code. **They are committed before any baseli
 | `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](../literature-review.md)) |
 | `η`, `η_F` | 0.2–0.7, 0–0.2 | Not known |
 | `λ_m`, `λ_L` | 0.02–0.3, 0–1 | Not known. Reading uses up room for reasoning ([review](../literature-review.md)). |
+| Price of a job, compared with a draft | integration test 0.5, unit test 0.4, fix 0.5, prepare 0.5, compact 0.1 | Call limits of the OI experiment |
+| Minutes, compared with a draft | 0.7, 0.6, 0.7, 0.7, 0.2 | Not known |
+| Time limit of a job | 3 times its median minutes | The longest real job took 3.7 times the median |
+| Chance to find a simple bug: small models | 0.4–0.9 | OI experiment |
+| Context: start, growth by a draft, by another job | 4K, 12K, 8K tokens, and the messages | Real prompts: median 10K to 13K, 90% below 24K |
+| Price factor of a job with a context of `L` tokens, also for compact | `0.4 + 0.6·L/12K` | A draft with 12K tokens costs the list price |
+| Ramp-up | 6K tokens, and 0.25 times the minutes of a draft | Not known |
+| Odds factor of a fix: bit, best detail `g` | 1–1.5, 2–6 | OI experiment: up to 7.5 for full posts |
+| Copying `ρ_0` and overload `λ_m` of a summary | One quarter, and one half, of those of a full post | Not known |
+| Channel | 1K–4K tokens for each minute | Not known |
+| Odds factors: a fix that sees other candidates, a test that reads posts, a unit test with mocks | 1–1.5, 1–2, 1–2 | Not known |
+| Public skill score | The true log odds against Fable without the factor of the difficulty, with noise of sd 0.3 | Not known |
+
+Only a report of a real bug of this module can have a useful detail for a fix. A false alarm has none.
 
 ## 4. Limits, end and objective
 
@@ -224,7 +238,7 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 | **Informed heuristic** | The same, but it knows the true values of the workers. It is not a fair opponent. |
 | **One Fable** | The best of the fixed, greedy and adaptive director for one Fable, and the RL policy that directs one Fable |
 
-- **All baselines get a planned end:** two new settings, the hours and the share of the money after which they start no new job, integrate and deliver. Without it, they stop badly: at 10 points for each hour, the tuned heuristic with ten small models had 6.5 net points, and a plain stop after half an hour has 9.6.
+- **All baselines get a planned end:** two new settings, the hours and the share of the money after which they start no new job, integrate and deliver. A third one says if they wait for the jobs that still run. A fourth one says how many workers share the price of time. Without it, they stop badly: at 10 points for each hour, the tuned heuristic with ten small models had 6.5 net points, and a plain stop after half an hour has 9.6.
 - **No setting at the edge of its grid.** If a tuned value is at an edge that can still move, the grid grows and the tuning runs again.
 
 **Four sets of projects** with different seeds: training, tuning, 1,000 projects for the check of the room, and 1,000 projects for the results. Nothing is decided on the last set. All directors play the same projects.
@@ -285,7 +299,7 @@ They are a part of the full run, and not optional. They use `N` = 10 and two cas
 |---|---|
 | **Communication** | The channel is 10 times slower. Posts lose more details. |
 | **Mechanism** | No messages. Contexts never get long. |
-| **Stress** | Workers become slow or go offline. No director knows that this can occur. |
+| **Stress** | After 30 minutes, 3 of 10 workers give no results any more, and 3 of 10 need 4 times the minutes. No director knows that this can occur. |
 
 The baselines are tuned again for each change, except for the stress check. The policy is not trained again. So a check shows how the trained policy holds, and the difference between the two sides, but not the best policy for the changed world. More checks (no ripple, one draft, more copying, more overload) run only if time is left.
 
@@ -295,8 +309,8 @@ The files stay: `swe_dag.py` (world), `swe_rules.py` (T1 to T4), `swe_belief.py`
 
 **Corrections in the code**
 
-- The belief filter learns the rate of B2 reports only from tests that can find B2, and keeps the skill for fixes and for drafts apart.
-- A compact pays for the context that it reads.
+- The belief filter learns the rate of B2 reports only from tests that can find B2, and the skill of a writer only from drafts.
+- A compact pays for the context that it reads, with the price factor of the other jobs.
 - A compact does not count as a job on module 0.
 - The higher token price above 32K tokens goes away. It was the price of Qwen, which is not in the new list.
 
@@ -312,20 +326,23 @@ The files stay: `swe_dag.py` (world), `swe_rules.py` (T1 to T4), `swe_belief.py`
 
 ## 11. What is removed
 
-The first commit of the implementation removes these parts of the earlier setup. Git keeps them.
+These parts of the earlier setup go away. Git keeps them. The documents and the figures are already removed. The code, the policies and the tables follow with task 1 of the [plan](plan.md).
 
 - **Code:** the four old tiers and their prices, the deadline and its settings, the strong model without a limit, the scenes with more money and other false alarms, and the old win map. No switch selects an old setup.
 - **Results:** `docs/swe/results.md`, all `docs/figures/swe-*.png`, the two trained policies, and all tables `swe_…` in `results/results.sqlite`. The tables of the OI experiment stay. New files with the same names come only from the new run.
-- **Documents:** `docs/swe/plan.md` and `plan-ppo.md` are replaced by one new plan. The README, the [research question](../research-question.md) and the [roadmap](../roadmap.md) lose the old answers, and the check boxes of the SWE part open again.
+- **Documents:** the two old plans, and the old answers in the README, the [research question](../research-question.md) and the [roadmap](../roadmap.md).
 
 ## 12. Order of the work
 
-1. **World:** remove the old setup, then prices, tiers, limits, end, objective and corrections, with tests. Measure the length and the speed of projects.
+The [plan](plan.md) has the tasks.
+
+1. **World:** remove the old setup, then prices, tiers, limits, end, objective and corrections, with tests.
 2. **Theory:** the formal problem, T2 and the examples.
-3. **Baselines:** commit the ranges, tune all directors for all cases, and check the room, the grid edges and the share of projects without a job.
-4. **Training:** two seeds on the WSL computer.
-5. **Full run:** all outputs of section 9, with the mechanism and stress checks.
-6. **Documents** and one Codex review of the changed model.
+3. **Baselines:** the planned end, mocks, larger grids, and the tuning for each case.
+4. **One Codex review** of the changed model. It comes before the long runs, because a fault that is found later would need a second full run.
+5. **Tuning run:** measure the length and the speed of projects, commit the ranges, tune, and check the room, the grid edges and the share of projects without a job.
+6. **Training:** two seeds on the WSL computer.
+7. **Full run:** all outputs of section 9, with the mechanism and stress checks, and the documents.
 
 The report is due on January 10, 2027. **If the work is late,** cut in this order: `N` = 5, the time chart, the second seed. Do not cut the tuning for each case, the two diagnoses that take workers and choices away, or the mechanism and stress checks.
 
