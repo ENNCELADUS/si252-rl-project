@@ -1,6 +1,6 @@
 # SWE design: many cheap models build one software project
 
-Approved on 2026-12-26. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
+Sections 1 to 12 are the first round, approved on 2026-12-26. [Section 13](#13-second-round) changes the world for the second round. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
 
 ## 1. Purpose
 
@@ -282,3 +282,124 @@ The report is due on January 10, 2027. **If the work is late,** cut in this orde
 - The exact update rules of the belief filter
 - The parameter grids of the baselines, if each baseline gets about the same number of trials
 - The colors and the layout of the figures
+
+## 13. Second round
+
+Written on 2026-12-28, for approval. What this section does not name stays as in the first round.
+
+### Why
+
+In the first round, the strong model had no money limit, one project cost it only $0.94, and a deadline stopped it after 43 minutes. The second round uses real prices, larger costs and the same limits for both sides. **Score, money and time are three separate results.**
+
+**Goals**
+
+1. Show at which money limit and which value of time a team of small models is better than one Fable, and where it is not.
+2. One RL policy for all team sizes, money limits and values of time, compared with heuristics that are tuned for the same cases.
+3. Correct the faults that the review of the first round found.
+
+**What would make it fail:** one side gets a rule that the other side does not get, a baseline stays at the edge of its grid, or we change the world after the first PPO run.
+
+### Decisions
+
+| Topic | Decision | From |
+|---|---|---|
+| Strong model | Price and ability of Claude Fable 5.2. It has a money limit too. | User |
+| Small models | None costs more than DeepSeek V4.1 Flash. The gap to Fable grows with the difficulty. | User |
+| Size | A project costs Fable more than $50 if the limit allows it | User |
+| Deadline | None | User |
+| Time | A third dimension, beside score and money | User |
+| How time enters | Approach A below | My choice |
+| One draft of Fable | $3, not the $2 of the first proposal. All prices grow by the same factor, so no score changes. Only the dollars on the axes change. | My choice, for the $50 |
+
+### Approaches for time
+
+| Approach | For | Against |
+|---|---|---|
+| **A. A stated value of an hour (my choice).** Each project says how many points one hour costs. All directors see it. | One policy learns to be fast or careful. A sweep of the value draws the full trade between score, money and time. | The heuristics must be tuned for more cases |
+| **B. Time is only reported** | Simplest | No director has a reason to be fast, so parallel work has no value in the training |
+| **C. A swept deadline** | The limits of money and time look the same | It is the deadline again, and it kept Fable at $15 |
+
+### Prices, ability and minutes
+
+| Model | Price of a draft | Odds lower than Fable: easy / medium / hard | Minutes of a draft |
+|---|---|---|---|
+| **Fable 5.2** | $3 ($2.5–3.5) | 1 | 6–11 |
+| **1. Best small**, like DeepSeek V4.1 Flash | $0.12 ($0.08–0.30) | 1.5–2 / 3–5 / 10–50 | 3–20 |
+| **2. Middle**, like MiMo V2.6 Flash | $0.06 | 1.5–2 times lower than the best small model | 3–20 |
+| **3. Nano**, like Hy4 Flash | $0.022 | 2–3 times lower than the best small model | 3–20 |
+
+- The prices and the minutes come from public runs of these models on the same tasks: [Vibe Code Bench](https://vals.ai/benchmarks/vibe-code), [Terminal-Bench 4.0](https://vals.ai/benchmarks/terminal-bench-4) and SWE-bench Multimodal. Fable used $0.24–0.54 for each minute. DeepSeek needed 0.4 to 2.5 times the minutes of Fable. The factor for hard modules is an estimate from one benchmark.
+- One draft, two tests and one fix for each module cost Fable about $94.
+- Specialists stay: in tiers 2 and 3, a worker can be good at one or two kinds of bugs.
+- Tiers 1 / 2 / 3 for each `N`: 1/0/0, 2/1/0, 2/2/1, 3/4/3 and 5/7/8 for `N` = 1, 3, 5, 10 and 20. Each team is a part of the next one.
+
+### Limits and objective
+
+- A project ends when the director delivers, or when no job fits in the money that is left.
+- **Money limit:** the same dollars for each team and for Fable. Training draws it from $3 to $150, on a log scale. The results use $5, $15, $50 and $150.
+- **Value of an hour, `h`:** training draws it from 1 to 30 points, on a log scale. The results use 1, 5 and 25.
+- **Objective:** `100·score − 0.1·dollars − h·hours`. If a complete project is worth $1,000, then $1 is 0.1 points, and `h` = 10 means that one hour of waiting costs $100.
+- The objective only trains and tunes the directors. Each result shows score, dollars and hours separately.
+
+### Corrections
+
+| Fault of the first round | Correction |
+|---|---|
+| The win map changed the false alarms of the cheap workers only | A new win map over the money limit and `h`. Both sides keep their own `φ`. The `money … false …` scenes go away. |
+| `stop` is at the edge of its grid | Larger grids, until no tuned value is at an edge that can still move |
+| The fixed workflow cannot prepare mocks | A new switch: mocks for no module, for modules with parents, or for all |
+| Compact is too cheap, with about one for each job | It pays for the context that it reads, as each other job does |
+| "RL finds good testers" mixed the choice of the tier and of the worker | Compare workers inside one tier, for `N` = 10 and 20, for each seed |
+| The heatmap has no hubs, and counts a compact as module 0 | Split it into hubs, inner modules and leaves. A compact has no module. |
+| The two seeds copied different teachers | Both copy the same tuned heuristic |
+| The belief filter learns the B2 rate from unit tests without mocks, and mixes the skill for fixes and drafts | Correct both |
+| `results.md` and section 6 say that the training used 3 to 20 workers | It also used 1. Correct the text. |
+| No formal definition of the problem, and few sources | Add to the [theory](theory.md): the partly observed semi-Markov decision process, with states, orders, observations, random durations and the critic that sees the hidden state. Cite Graham (1969), PPO, GAE, DAgger and asymmetric actor-critic. |
+
+T4 compares minutes and prices, so it stays. Its example gets the new numbers.
+
+### What a quick test shows
+
+192 projects, the adaptive heuristic with the settings of the first round, no RL, a limit of $150 and `h` = 1. Dollars are for a $3 draft. The minutes of Fable were 3–12 for each draft.
+
+| Hours | 1 small: score, cost | 3 small | 10 small | 1 Fable | 3 Fable |
+|---|---|---|---|---|---|
+| 0.5 | 9.3, $0.4 | 11.6, $0.7 | 11.8, $1.6 | 16.1, $9 | 24.8, $32 |
+| 1 | 12.0, $0.6 | 14.4, $1.2 | 13.4, $2.8 | 24.6, $16 | 32.5, $57 |
+| 2 | 14.8, $1.2 | 17.0, $2.3 | | 32.5, $29 | 36.8, $98 |
+| 5 | 16.1, $2.6 | 20.1, $5.2 | | 41.9, $64 | |
+
+- Fable passes $50 between hour 3 and hour 5.
+- Small models win on money, and Fable wins on score and time. With the same few dollars, the small team is better. With the same hours and enough money, Fable is better. So the win map has a real boundary.
+- Ten small models are not better than three here. The first round shows the same problem for heuristics, so this is the room for RL.
+- **Risk:** ten small models give about 370 orders in one hour, and they can go on for many hours. So episodes are longer than in the first round. The first step of the work measures the length and the speed. A project stops after 2,000 orders, only to protect the simulator. We report how often this occurs.
+
+### Hypotheses
+
+| # | Assumption | Evidence that supports it | If it is false |
+|---|---|---|---|
+| **H17** | RL is better than the best tuned baseline for `N` = 10 and 20, as a mean over the 12 cases | The 95% interval of the difference in the objective is above 0, for each seed | We show in which cases it is better |
+| **H18** | With a limit of $5 and with $15, the RL team has a higher score than one Fable. In the quick test, $15 is near the point where the lines cross. | The interval of the difference in the score is above 0, for each limit | We show the limit where the lines cross, if there is one |
+| **H19** | One policy uses the value of time: with a higher `h`, it needs fewer hours | Hours fall from `h` = 1 to 5 to 25, for each `N` | The policy ignores `h`, and we train one policy for each value |
+
+Fable alone uses the best tuned heuristic for one worker. RL trains only on teams of small models. This is the same rule as in the first round, and the text of the results says it.
+
+### Outputs
+
+1. **Three dimensions:** score against dollars, one panel for each `h`, with hours at each point. The points that no other point beats on all three are marked.
+2. **Win map:** money limit against `h`, for `N` = 3, 10 and 20 against one Fable: the difference in score, dollars and hours.
+3. **Scaling:** the objective over `N`, with all baselines.
+4. **What the policy learned**, with the corrected measures, and how it changes with `h` and with the limit.
+
+The communication limits, the value of each mechanism and the stress test of the first round are not run again, unless time is left. Their old numbers are for the old world, and the results say so.
+
+### Order of the work
+
+1. World, prices, value of time and corrections, with tests. Measure the length and the speed of projects.
+2. Commit the ranges. Tune all baselines and check the room. If there is little room, the world can change once, as in section 8.
+3. Train two seeds on the WSL computer, for all sizes, limits and values of time.
+4. Results, figures, theory text and one Codex review of the changed model.
+
+**If the work is late,** cut in this order: three Fables, `N` = 5, the second seed. The report is due on January 10, 2027.
+
+**Left to the builder:** how the baselines are tuned for the 12 cases in the available time, if each baseline gets the same number of trials for the same cases, and how the network reads the limit and `h`.
