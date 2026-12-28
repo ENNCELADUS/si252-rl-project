@@ -1,30 +1,27 @@
 # SWE design: many cheap models build one software project
 
-Sections 1 to 12 are the first round, approved on 2026-12-26. [Section 13](#13-second-round) changes the world for the second round. This is a simulation. It does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
+Written on 2026-12-28, for approval. This is the only setup of the SWE simulation. It is a simulation and does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
+
+It replaces an earlier setup completely: another price list, a deadline, and no money limit for the strong model. That setup and its results are in Git at `5bca4db`. None of its results is used here. [Section 11](#11-what-is-removed) lists what goes away.
 
 ## 1. Purpose
 
-**Question.** One team of up to 20 different cheap models builds a full software project, with little money and a deadline. Can a rule learned by RL direct it better than a good fixed workflow, and better than a good adaptive one? When does the team beat one strong model?
+**Question.** A team of up to 20 small models builds a full software project. The other side is one Claude Fable 5.2, with the same money limit. For which limits and which value of time is the team better? Can one rule learned by RL direct the team better than workflows and heuristics that are tuned for each case?
 
-**Why a new world.** In the OI experiment, the RL rule is only 0.3 ± 0.3 points better than the best fixed routine ([results](../oi/results.md#controllers)). We measured why, on 400 random teams:
-
-- If we could select the best routine for each team, the gain would be only 0.7 ± 0.3 points. So the world has little to win, and PPO is not the main limit.
-- Each run has one problem and a new team. So there is no time to learn who is good.
-- The best routine uses $0.05 of the $0.50. So money almost never forces a choice.
-
-In a project, an early choice has late effects. The controller can learn who is good and use it later. A bug in one module damages others. And the budget is too small for everything.
+**Score, dollars and hours are three separate results.** No result hides one of them in another.
 
 **Goals**
 
 1. A model of a project with coupled modules, different workers, limited contexts and three kinds of messages.
 2. Four theorems, T1 to T4, with proofs and numerical checks.
-3. One RL policy for each team size and each project.
-4. A fair comparison with fixed workflows, an adaptive heuristic and one strong model.
-5. Figures: scaling, communication limits, and what the policy learned.
+3. One RL policy for all team sizes, money limits and values of time.
+4. A map that shows where the team wins against Fable, and where it does not.
+5. Evidence of how RL uses ten workers.
 
 **What would make this part fail**
 
-- RL wins only because the baselines are weak or not tuned.
+- RL wins only because the baselines are weak or not tuned for the case.
+- One side gets a rule, a limit or an end that the other side does not get.
 - We change the world after the first PPO run.
 - The policy sees something that the baselines do not see.
 - The results do not say where RL does not help.
@@ -35,22 +32,29 @@ In a project, an early choice has late effects. The controller can learn who is 
 
 | Topic | Decision | From |
 |---|---|---|
-| OI experiment | It is separate, with its own design | User |
-| World | A project as a graph of modules, with a shared small budget | User |
-| Team | Up to 20 different cheap models. No fixed lead. | User |
+| Setup | One version only. Everything runs again. | User |
+| World | A project as a graph of modules | User |
+| Team | Up to 20 small models of different kinds. No fixed lead. | User |
+| Strong model | Price and ability of Claude Fable 5.2, with the same money limit as the team | User |
+| Small models | None costs more than DeepSeek V4.1 Flash. The gap to Fable grows with the difficulty. | User |
+| Size | A project costs Fable more than $50 if the limit and the value of time allow it | User |
+| Time | A third dimension. No deadline. Each project states the value of an hour. | User |
 | Messages | Three levels: bit, summary, full. The policy selects who gets what. | User |
-| Theorems | T1 to T4, corrected as in the [theory](theory.md) | User, with corrections shown to the user |
 | Controller | A dispatcher: when a worker is free, it selects the next job | User |
-| Code of the OI experiment | `lead.py`, `arena.py`, `ppo.py` and `rule.npz` stay, because the real runner uses them. L1 to L6 stay. | My choice |
-| Library | PyTorch for the simulator and the policy, on the RTX 4060 | My choice: the policy needs attention and automatic gradients |
+| Price of a Fable draft | $3, with a lowest limit of $8 | My choice, see [section 4](#4-limits-end-and-objective) |
+| RL for Fable | The same policy also directs one Fable alone, so that both sides can have RL | My choice |
+| Library | PyTorch on the RTX 4060 | My choice |
 
 ### Approaches
 
 | Approach | For | Against |
 |---|---|---|
-| **A. Rounds.** All workers get orders at the same time, with one network head for each worker. | Simplest. Uses the present PPO. | One slow worker stops everybody. Two heads can select the same job. |
-| **B. Dispatcher (selected by the user).** The clock goes to the next finished job. The policy gives one order at a time. | Timeouts and the critical path become real. One network works for all sizes. | Needs PyTorch, and longer episodes |
-| **C. Rule tuner.** RL switches between handmade rules. | Fast training | The handmade rules limit the gain |
+| **Dispatcher (selected).** The clock goes to the next finished job. The policy gives one order at a time. | The critical path becomes real. One network works for all sizes. | Long episodes |
+| Rounds: all workers get orders at the same time | Simplest | One slow worker stops everybody |
+| Rule tuner: RL switches between handmade rules | Fast training | The handmade rules limit the gain |
+| **A stated value of an hour (selected).** All directors see it. | One policy learns to be fast or careful. A sweep draws the trade between score, dollars and hours. | The baselines must be tuned for more cases |
+| Time is only reported | Simplest | No director has a reason to be fast |
+| A swept deadline | Looks like the money limit | It stops projects that are still worth it |
 
 ## 3. The world
 
@@ -74,35 +78,30 @@ In a project, an early choice has late effects. The controller can learn who is 
 
 ### Workers
 
-- `N` is 1, 3, 5, 10 or 20. Each worker belongs to one of 4 **families**. The controller sees the family, the tier, the prices and a noisy public skill score.
-- **Hidden values** of worker `i`: skill `a_i(z)`, chance `t_{ik}` to find a bug of kind `k`, false alarms `φ_i`, no result `ν_i`, and speed. A specialist is good at one or two kinds of bugs and weak at the others. The controller does not see which.
-- **Same family.** If the verifier and the author have the same family, the verifier misses the bug with chance `ρ_fam`, in addition to its normal chance. Drafts of the same family for the same module share one random draw with the same chance. So this is also true for the strong model, when it tests its own work or the work of a copy.
-- **Four tiers.** Each cheap worker belongs to one tier. The controller sees the tier. Each worker has a small hidden change of its skill and speed around its tier, and its own hidden `t`, `φ` and `ν` in the ranges of the tier. All numbers compare with the one strong model.
+- `N` is 1, 3, 5, 10 or 20. Each small worker belongs to one of 4 **families** and one of 3 **tiers**. The controller sees the family, the tier, the prices and a noisy public skill score.
+- **Hidden values** of worker `i`: skill `a_i(z)`, chance `t_{ik}` to find a bug of kind `k`, false alarms `φ_i`, no result `ν_i`, and speed. In tiers 2 and 3, a worker is good at one or two kinds of bugs and weak at the others. The controller does not see which.
+- **Same family.** If the verifier and the author have the same family, the verifier misses the bug with chance `ρ_fam`, in addition to its normal chance. Drafts of the same family for the same module share one random draw with the same chance. This is also true for Fable, when it tests its own work.
 
-| Tier | Price | Odds to write a right program | Median minutes | `φ` | Good at |
-|---|---|---|---|---|---|
-| **1. Nano** | 60–100 times lower | 12–25 times lower | 1–2 | 0.2–0.4 | Leaves, fast tests, mocks |
-| **2. Specialist** | 30–60 times lower | 6–12 times lower | 2–3 | 0.05–0.25 | High `t` for one or two of B1, B2, B3 |
-| **3. Generalist** | 15–30 times lower | 3–6 times lower | 2–4 | 0.1–0.3 | Drafts, fixes and merges |
-| **4. Mini-Pro** | 10 times lower | 2–3 times lower | 4–6 | 0.05–0.2 | Hubs, and the last word on a hard module |
+| Model | Price of a draft | Odds of a right draft, lower than Fable: easy / medium / hard | Minutes of a draft | `φ` |
+|---|---|---|---|---|
+| **Fable 5.2** | $3 ($2.5–3.5) | 1 | 6–11 | 0–0.4 |
+| **1. Best small**, like DeepSeek V4.1 Flash | $0.12 ($0.08–0.20) | 1.5–2 / 3–5 / 10–50 | 3–20 | 0.1–0.3 |
+| **2. Middle**, like MiMo V2.6 Flash | $0.06 ($0.05–0.075) | 1.5–2 times lower than tier 1 | 3–20 | 0.05–0.25 |
+| **3. Nano**, like Hy4 Flash | $0.022 ($0.018–0.027) | 2–3 times lower than tier 1 | 3–20 | 0.2–0.4 |
 
-- **The team grows with small models.** The number of workers of tiers 1, 2, 3 and 4 is:
-
-| `N` | 1 | 3 | 5 | 10 | 20 |
-|---|---|---|---|---|---|
-| Tiers 1 / 2 / 3 / 4 | 0 / 0 / 1 / 0 | 0 / 1 / 1 / 1 | 1 / 2 / 1 / 1 | 4 / 3 / 2 / 1 | 9 / 7 / 3 / 1 |
-
-  Each team is a part of the next one, so growth only adds workers, as in T4. For `N` = 20, the mean worker has about 12 times lower odds and a 56 times lower price than the strong model.
-- **Time.** The minutes of a job are log-normal. A job without a result uses its full time limit.
+- **Source.** Prices and minutes come from public runs of these models on the same tasks: [Vibe Code Bench](https://vals.ai/benchmarks/vibe-code), [Terminal-Bench 4.0](https://vals.ai/benchmarks/terminal-bench-4) and SWE-bench Multimodal. Fable used $0.24–0.54 for each minute. DeepSeek needed 0.4 to 2.5 times the minutes of Fable. The factor for hard modules is an estimate from one benchmark.
+- One draft, two tests and one fix for each module cost Fable about $94.
+- **Teams.** Tiers 1 / 2 / 3 are 1/0/0, 2/1/0, 2/2/1, 3/4/3 and 5/7/8 for `N` = 1, 3, 5, 10 and 20. Each team is a part of the next one, so growth only adds workers, as in T4.
+- **Time.** The minutes of a job are log-normal. A job without a result uses three times its median minutes.
 
 ### Context
 
 Each worker has a context of length `L_i`.
 
-- Each job makes it longer. Each call pays for the full context. Above 32K tokens, the price of a token is 3.3 times higher, as for Qwen now.
+- Each job makes it longer. Each call pays for the full context. The price of a token does not depend on the length.
 - If the worker knows the module or a direct neighbor from an earlier job, it does not pay the **ramp-up**, in tokens and minutes.
 - The odds of a good result fall by the factor `exp(−λ_L·(L_i − L_0)/32K)`.
-- **Compact** costs one short job. It sets the length to `L_0`, and the worker forgets all modules. At 128K tokens, compact is the only job that is possible.
+- **Compact** is one short job. It reads the full context once, pays for it as each other job does, and writes a short summary. It sets the length to `L_0`, and the worker forgets all modules. At 128K tokens, compact is the only job that is possible.
 
 ### Messages
 
@@ -132,15 +131,7 @@ A finished verification leaves one post. A newer post of the same worker about t
 | **Compact** | See *Context* |
 | **Integrate** | The controller selects a candidate that is not integrated now. It takes no time and no worker. A module can change its integrated candidate only once until it gets a new candidate or a new verdict. |
 | **Wait** | The clock goes to the next finished job. It is possible only if a job runs. |
-| **Deliver** | The project ends. The integrated candidates count. |
-
-### Budget and objective
-
-- One budget of money and one deadline for the full project. They depend only on the project, and not on the team. So all team sizes get the same limits.
-- **Money:** 0.4 to 1.0 times the price of one draft, two tests and one fix for each module, by a tier 3 worker in the middle of its ranges. **Deadline:** 0.4 to 1.0 times the minutes of the same jobs, with 5 workers: one fifth of the total work, plus the longest path. So in most projects, not everything is possible.
-- At the deadline or without money, the project ends as with *deliver*. A job starts only if its highest price fits in the money that is left.
-- **Objective:** the score, minus `0.05·` share of the money used, minus `0.05·` share of the time used, as in the OI experiment. It compares directors of the same team.
-- **The strong model** has the same deadline, but no money limit. With the money of the cheap team, it could do almost nothing. We compare it on score, money and minutes, with the [win rule](../research-question.md) of the OI experiment, and not on the objective.
+| **Deliver** | The stop order. It is always possible, and the project ends at once. The integrated candidates count. Jobs that still run are lost, and stay paid. |
 
 ### Values
 
@@ -148,34 +139,61 @@ All ranges go into one table in the code. **They are committed before any baseli
 
 | Value | Range | Reason |
 |---|---|---|
-| No result `ν` | 0–0.4 | 7 of 19 early reports had no verdict. After the fixes of the runner, there were fewer. |
-| Spread of job minutes (log-sd) | 0.5–0.8 | 0.60 for Gemma and 0.74 for Qwen, 49 jobs |
-| Median minutes of a job | 1–6, by tier | 1.9 for Gemma and 2.9 for Qwen, at most 10.8 |
+| No result `ν`: small models, Fable | 0–0.4, 0–0.1 | 7 of 19 early reports of the OI workers had no verdict. After the fixes of the runner, there were fewer. |
+| Spread of job minutes (log-sd) | 0.5–0.8 | 0.60 for Gemma and 0.74 for Qwen, 49 jobs of the OI experiment |
 | Failed call | 0.02 for each job | 19 of 818 calls ended with an error |
-| Price of a job of the strong model | $0.10–0.15 | One solution of GPT costs $0.04–0.25 in the OI experiment. The tiers then cost $0.001–0.015, and the real jobs cost $0.0035 (Qwen) and $0.011 (Gemma). |
-| False alarms `φ` | 0.05–0.4, by tier | As in the OI experiment |
-| Find `t`: special kind, other kinds | 0.5–0.9, 0.05–0.4 | Not known. The early runs have too few true bugs. |
-| Skill `a(z)` of the strong model: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | With the factors of the tiers, the cheap workers are near the ranges of the OI experiment |
+| Find `t`: special kind, other kinds, Fable | 0.5–0.9, 0.05–0.5, 0.4–0.9 | Not known. The early runs have too few true bugs. |
+| Skill `a(z)` of Fable: easy, medium, hard | 0.95–0.99, 0.7–0.9, 0.3–0.6 | Near its results on the benchmarks above |
 | `γ`, `ψ` | 0.1–0.6, 0.3–0.9 | Not known |
 | `ρ_fam`, `ρ_0` | 0.1–0.6, 0.02–0.3 | Models often fail on the same problems ([review](../literature-review.md)) |
 | `η`, `η_F` | 0.2–0.7, 0–0.2 | Not known |
 | `λ_m`, `λ_L` | 0.02–0.3, 0–1 | Not known. Reading uses up room for reasoning ([review](../literature-review.md)). |
-| Strong model: other values | `t` 0.4–0.9 for all kinds, `φ` 0–0.4, `ν` 0–0.1, 0.5–2 times the minutes of a tier 3 worker, no price step at 32K | `φ` as in the OI experiment, the others are not known |
 
-## 4. What the controller sees
+## 4. Limits, end and objective
+
+- **Money limit `B`.** The same dollars for each team and for Fable. A job starts only if its highest price fits in the money that is left. Training draws `B` from $6 to $200 on a log scale. The results use **$8, $20, $50 and $150**.
+- **Value of an hour `w_H`.** Training draws it from 0.7 to 20 points on a log scale. The results use **1, 5 and 15**.
+- **Objective:** `100·score − w_H·hours − w_D·dollars`, with `w_D` = 0.1. If a complete project is worth $1,000, a dollar is 0.1 points, and `w_H` = 5 means that an hour of waiting costs $50. The objective only trains and tunes the directors.
+
+**A project ends only when the director gives the order *deliver*.** Without money for a job, only integrate, wait and deliver are possible, so the end comes soon.
+
+- **There is no limit on the number of orders.** Such a limit would cut ten workers after a few hours and never touch Fable: at $20 and `w_H` = 1, ten small models give about 1,500 orders and Fable 37.
+- A guard protects the simulator against a policy that never delivers. It is in hours, and the same for all teams: 24 hours. We report how many projects reach it. If it is more than 1% for any director, we double it for all and run again.
+- The training does not cut projects either. PPO collects 96 orders at a time, the critic estimates the rest, and the project goes on in the next part.
+
+### Why these values
+
+A scratch copy of the simulator got the numbers of this document, except the new prices of compact and of long contexts. The adaptive heuristic had a small search of its settings for each case, and 1,024 other projects gave the numbers. *Net* is the objective. These numbers only select the setup, and are not results.
+
+**Value of an hour.** Best net points if the project must end after a given time. The money is not a limit here.
+
+| Delivery after | 0.1 h | 0.2 h | 0.35 h | 0.5 h | 0.75 h | 1 h |
+|---|---|---|---|---|---|---|
+| Score: 3 small | 3.3 | 7.1 | 10.0 | 11.0 | 14.0 | 14.4 |
+| Score: 10 small | | | | 14.7 | | 17.1 |
+| Score: one Fable | 1.5 | 5.8 | 10.0 | 13.8 | 19.6 | 20.5 |
+
+- **25 points for each hour collapses.** The tuned heuristic did nothing in 96% of the projects with 3 small models, and in 34% with Fable. The best result was about 2 points for 3 small models and 5 to 6 for Fable, so there is almost nothing to learn.
+- **15 points does not have to collapse.** A stop after half an hour leaves 7 points for 10 small models, and Fable reaches 9. But the present heuristic, which has no plan for its end, still did nothing in 31% (3 small models) and 17% (Fable). So all baselines get a planned end ([section 7](#7-baselines)).
+- **Check before the training:** if the best baseline does nothing in more than 10% of the projects at 15 points, the highest value becomes 10.
+
+**Price of a draft and lowest limit.** The absolute price is important, because the limits and `w_D` are fixed in dollars. We keep $3, because Fable then passes $50: it spends $73 in 7 hours at `B` = $150 and `w_H` = 1. At 5 points it spends about $28, and stops because more time does not pay. At 10 points for each hour, a limit of $5 buys only one draft of Fable, and it scores 10. **$8 buys 2 to 3 drafts** and gives 14 to 15, and $10 gives 18 to 19. So the lowest limit is $8.
+
+**Both sides have a region.** At `w_H` = 1, ten small models have 24 ± 3 points with $8, and Fable 13 ± 2. At $20, it is 29 ± 4 against 22 ± 2. These two cases have 192 projects each, and at most 12 hours. At 10 points for each hour and $8, the two sides are near each other: 9.6 net points for ten small models with a planned stop, and 9.2 for Fable. With $25, Fable has 13.
+
+## 5. What the controller sees
 
 The policy and all baselines get the same state:
 
-- Money, time and channel left, and the jobs that run now with their start times
+- **The money left, the money limit `B`, the hours since the start, `w_H` and `w_D`**
+- The channel, and the jobs that run now with their start times
 - For each module: value, guess of the difficulty, graph, candidates, their authors, verdicts and out-of-date marks
-- For each worker: family, prices, public score, context length, known modules, and its history: jobs, minutes, failures, verdicts
-- **A shared belief filter.** For each candidate, it keeps the chances of the hidden states. For each worker, it keeps estimates of `a`, `t`, `φ` and `ν`. It treats modules as independent, so it is an approximation. The policy and the adaptive heuristic both use it.
+- For each worker: family, tier, prices, public score, context length, known modules, and its history: jobs, minutes, failures, verdicts
+- **A shared belief filter.** For each candidate, it keeps the chances of the hidden states. For each worker, it keeps estimates of `a`, `t`, `φ` and `ν`. It starts from the ranges of section 3, with one skill for each difficulty. It treats modules as independent, so it is an approximation.
 
-Nobody sees the hidden states, the true values of a worker or the score. The values of the project (`γ`, `ψ`, `η`, `ρ`, `λ` and the factors `g`) are drawn for each project. Nobody sees them either, but all directors know the ranges. The heuristic uses the middle of the ranges in its thresholds, times a factor that we tune.
+Nobody sees the hidden states, the true values of a worker or the score. The values of the project (`γ`, `ψ`, `η`, `ρ`, `λ` and the factors `g`) are drawn for each project. Nobody sees them either, but all directors know the ranges.
 
-## 5. Theorems
-
-The [theory](theory.md) has the statements and the proofs. Task 1 of the [plan](plan.md) puts the formulas and the numerical checks in code.
+**The [theory](theory.md) gets the formal problem:** a partly observed semi-Markov decision process with states, orders, observations, random durations, rewards, and the critic that sees the hidden state in the training only. It cites Graham (1969) for T4, and PPO, GAE, DAgger and asymmetric actor-critic for the training. T1 to T4 stay. T2 gets the new price of compact, and all examples get the new numbers.
 
 | Theorem | Question |
 |---|---|
@@ -186,220 +204,129 @@ The [theory](theory.md) has the statements and the proofs. Task 1 of the [plan](
 
 ## 6. The policy
 
-- **Input.** One token for each module, one for each candidate, one for each worker and one for the project. The numbers are normalized.
-- **Network.** A few attention layers between the tokens, with the edges of the graph as a bias. No token has a fixed place, so one network works for all `N` and `M`.
-- **Output, in sequence.** First the target and the job, or integrate, wait or deliver. Then the worker for this job. Then the message level, and which posts. The chance of an order is the product of the three. So there is no list of all combinations.
-- **Mask.** Orders that the rules or the budget do not allow. With the rules for *wait* and *integrate*, no project can go on without an end. Also a test of the only, integrated version of a module, if the money cannot pay for this test and a fix at the lowest prices of the team. The baselines get the same mask.
-- **Start.** The network first learns to copy the adaptive heuristic. Then only the critic learns, with a fixed policy, until it predicts the returns well. Then PPO improves both. So the first updates do not destroy the copied policy. We also train once without this start, to see what it gives.
-- **Training.** PPO on full projects, with `N` from 3 to 20 mixed. There are no short projects. Each step pays its price at once: `−0.05·Δmoney/budget − 0.05·Δtime/deadline`. The score comes at the end. Without discount, the sum is exactly the objective. The advantages use GAE, because a project can have 150 to 400 steps. The entropy bonus is the sum of the entropies of the three choices, each for the choices before it. We use 2 seeds, and report both.
-- **Hardware.** The RTX 4060 of the WSL computer, with 8 GB. The tests also run on a processor without a card.
+- **Input.** One token for each module, with its candidates, one for each worker and one for the project, which holds `B`, the money left, the hours and `w_H`.
+- **Network.** A few attention layers between the tokens, with the edges of the graph as a bias. No token has a fixed place, so one network works for all sizes.
+- **Output, in sequence.** First the target and the job, or integrate, wait or deliver. Then the worker. Then the message level, and which posts.
+- **Mask.** Orders that the rules or the money do not allow. The baselines get the same mask.
+- **Start.** The network first copies the best tuned heuristic. Both seeds copy the same one. Then only the critic learns, then PPO improves both. This start is necessary: to deliver at once gives 0 points, and random orders give less, so a policy without a start can learn to do nothing. During the training, we report the share of projects without a job for each `w_H`.
+- **Training.** PPO with GAE and without discount. Each step pays `−w_H·Δhours − w_D·Δdollars` at once, and the score comes at the end, so the sum is exactly the objective. The teams are `N` = 1 to 20 small models, and one Fable. The limits and `w_H` are drawn for each project. We use 2 seeds and report both.
 
 ## 7. Baselines
 
-Each baseline has parameters. We tune them for each `N` on the tuning projects.
+**Each baseline is tuned for each team in each of the 12 cases (`B`, `w_H`), with the prices, ranges and the objective of this document.** Each one gets the same number of trials on the same tuning projects. No old setting is used, also not as a start.
 
 | Baseline | What it does |
 |---|---|
 | **Broadcast** | All free workers test, and everybody reads all full posts |
-| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, reject by one report or by a majority, message level and number, with or without a gate, 1 or 2 drafts, clean rounds, 0 to 3 fixes, a test again after a parent changed, compact at a fixed length. The order of the modules is fixed at the start: by the graph, or by value for the expected price. It can leave out a fixed share of the modules with the lowest value for their price. Workers get jobs at random, by public score, or by score for writing and by price for tests. |
+| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, reject by one report or by a majority, message level and number, with or without a gate, 1 or 2 drafts, clean rounds, 0 to 3 fixes, a test again after a parent changed, compact at a fixed length, **mocks for no module, for modules with parents or for all**. The order of the modules is fixed at the start. It can leave out a fixed share of the modules. Workers get jobs at random, by public score, or by score for writing and by price for tests. |
 | **Greedy** | The job with the highest expected gain for each dollar, from the belief filter |
-| **Adaptive heuristic** | The belief filter, the critical path, the thresholds of T1 to T3, and it leaves modules with a low value for their price. This is the main opponent. |
-| **Informed heuristic** | The same, but it knows the true values of the workers. The difference shows what learning about workers can give. It is not a fair opponent. |
-| **Strong model** | One strong model with the best workflow for one model |
-| **Mixed team** (optional) | `N − 1` cheap workers and the strong model, with the same small budget. It pays for only two or three jobs of the strong model. Does RL keep them for the hubs? |
-| **Three strong models** | The same in parallel, to separate the effect of parallel work |
+| **Adaptive heuristic** | The belief filter, the critical path and the thresholds of T1 to T3. This is the main opponent. |
+| **Informed heuristic** | The same, but it knows the true values of the workers. It is not a fair opponent. |
+| **One Fable** | The best of the fixed, greedy and adaptive director for one Fable, and the RL policy that directs one Fable |
 
-**Four sets of projects** with different seeds: training, tuning, 1,000 projects for the check of the room, and 1,000 projects for the results. Nothing is decided on the last set. All policies play the same projects.
+- **All baselines get a planned end:** two new settings, the hours and the share of the money after which they start no new job, integrate and deliver. Without it, they stop badly: at 10 points for each hour, the tuned heuristic with ten small models had 6.5 net points, and a plain stop after half an hour has 9.6.
+- **No setting at the edge of its grid.** If a tuned value is at an edge that can still move, the grid grows and the tuning runs again.
+
+**Four sets of projects** with different seeds: training, tuning, 1,000 projects for the check of the room, and 1,000 projects for the results. Nothing is decided on the last set. All directors play the same projects.
+
+### Why ten small models were not better than three
+
+In a first test with 192 projects, ten small models had 13.4 points after one hour and three had 14.4. **The cause was the setting of the heuristic, not the world.** 1,024 projects, one hour:
+
+| Team and setting of the heuristic | Score |
+|---|---|
+| 3 small, tuned for this case, or with the old setting for 3 workers | 13.9 ± 0.9, 14.4 ± 0.9 |
+| 10 small, the old setting for 10 workers, tuned for another budget | 13.9 ± 0.8 |
+| The same 10, with the old setting for 3 workers | 17.5 ± 1.0 |
+| The same 10, tuned for this case | 17.1 ± 1.1 |
+| The same 10, tuned, and the true values of the workers are known | 18.6 ± 1.1 |
+| 10 copies of the best small model, tuned | 17.4 ± 1.0 |
+
+- On the same projects, tuned teams of 10 are 3.2 ± 0.8 points better than teams of 3. Wrong first beliefs about the workers do not remove this gain (4.1 ± 0.9).
+- **The world also has a limit:** 3.3 times more workers give only a quarter more score. Better workers do not change this (0.4 ± 0.9 for ten copies of the best one). The hard modules and the graph limit all small teams.
+- So the room for RL with ten workers is in two places: to use them at all if time is expensive (the heuristic keeps only 1.5 of 10 busy at 10 points for each hour), and to know who is good (1.5 ± 0.9 points after one hour).
 
 ## 8. Assumptions to test
 
+A **case** is one pair (`B`, `w_H`). There are 12.
+
 | # | Assumption | Evidence that supports it | If it is false |
 |---|---|---|---|
-| **H13** | RL is better than the best fixed workflow for `N` = 10 and 20. | The 95% interval of the difference in the objective is above 0, for each seed | We report the difference, and which mechanism gives no room |
-| **H14** | RL is better than the best heuristic: the better one of greedy and adaptive on the tuning projects. | The same | The strong result is then the heuristic from T1 to T3, and we say so |
-| **H15** | The gain of RL over the best fixed workflow grows with `N`. | The gain for `N` = 20 minus the gain for `N` = 3 has an interval above 0 | We show the curve |
-| **H16** | Broadcast becomes worse when workers are added, and RL does not. | The two curves over `N` | We show where T4 and the simulation differ |
+| **H13** | RL is better than the best fixed workflow for `N` = 10 and 20, as a mean over the cases | The 95% interval of the difference in the objective is above 0, for each seed | We show in which cases it is better |
+| **H14** | RL is better than the best heuristic: the better one of greedy and adaptive on the tuning projects, for each case | The same | The strong result is then the heuristic from T1 to T3, and we say so |
+| **H15** | RL uses a large team: `N` = 10 is better than `N` = 3 | The same, and the policy loses points if we take away 7 of its 10 workers | We show which limit stops it |
+| **H16** | With $8 and `w_H` = 1, the RL team of 10 has a higher score than one Fable, for the better director of Fable | The interval of the difference in the score is above 0, for each seed | We show where the lines cross, if they do |
+| **H17** | One policy uses the value of time: it needs fewer hours if `w_H` is higher | Hours fall from 1 to 5 to 15, for each `N` | We train one policy for each value |
 
-**Check before the long training.** Compare the best fixed workflow, the adaptive heuristic and the informed heuristic. This shows how much room there is. The informed heuristic is not an upper limit, because it can still plan badly.
-
-**If there is little room** (the adaptive and the informed heuristic are both less than 2 points better than the best fixed workflow at `N` = 10), we can change the world **once**, before the first PPO run. The results then show the numbers of both worlds, and what changed. After the first PPO run, the world does not change.
+**Check before the long training.** Compare the best fixed workflow, the heuristics and the informed heuristic. If the adaptive and the informed heuristic are both less than 2 points better than the best fixed workflow at `N` = 10, as a mean over the cases, we can change the world **once**. After the first PPO run, the world does not change.
 
 ## 9. Outputs
 
-1. **Scaling:** score, money, minutes and objective for `N` = 1, 3, 5, 10 and 20, with all baselines. Also the gain of RL over the best fixed workflow and over the better one of the greedy and the adaptive director.
-2. **Communication limits:** the same gains when `η`, `λ_m`, `ρ_0` or the bandwidth becomes worse, one at a time. The baselines are tuned again at each point. The policy is not trained again.
-3. **What the policy learned:** who works on what, how fast it finds the good verifiers, the message level by state, when it waits for an upstream test, when it compacts, and which modules it leaves out. A heatmap shows which tier gets which job, on hubs, inner modules and leaves. We compare the waits, the number of posts and the compacts with T1 and T2.
-4. **Value of each mechanism:** take one away from the world, and measure the gain of RL again: memory, compact, several drafts, message levels, ripple. For each world, we tune the baselines again, and train the policy a little more from its present state.
-5. **Win map against the strong model:** the team gets 1, 2, 4 or 8 times the money, and all workers have the same `φ`, for `N` = 3, 10 and 20. We compare it with the condition of T4. Nothing is tuned or trained again. A lower price ratio needs no map: it only divides the money that the team pays.
-6. **One project as a time chart:** RL and the best fixed workflow on the same project.
-7. **Stress test:** workers become slow or go offline during the project. The policies do not know that this can occur.
+1. **Three dimensions.** Score against dollars, one panel for each `w_H`, with the hours at each point. The points that no other point beats on all three are marked.
+2. **Win map.** `B` against `w_H`, for `N` = 3, 10 and 20 against one Fable: the difference in score, dollars and hours, and the objective. Both sides keep their own false alarms.
+3. **Scaling.** The objective over `N`, with all baselines.
+4. **How RL uses ten workers,** in the two check cases:
+   - Jobs that run at the same time, the share of busy minutes, and the effective number of workers: 1 divided by the sum of the squared shares of the work
+   - Which tier gets which job, on hubs, inner modules and leaves. A compact has no module.
+   - **Take workers away:** the same policy on the same projects, with only the first 3 of its 10 workers. The difference is the value of the other 7.
+   - **Take the choice away:** the policy selects the job, and a random free worker does it. The difference is the value of the choice.
+   - Does it find the good testers? We compare workers inside one tier, for the first and the last third of the project, for `N` = 10 and 20 and for each seed.
+5. **Mechanism and stress checks,** see below
+6. **One project as a time chart:** RL and the best fixed workflow
 
-## 10. Code and documents
+### Mechanism and stress checks
 
-| File | Content |
+They are a part of the full run, and not optional. They use `N` = 10 and two cases:
+
+- **($8, `w_H` = 1):** the money is short, and time is cheap.
+- **($50, `w_H` = 5):** the money is enough, and time decides.
+
+| Check | Change |
 |---|---|
-| `src/cheap_teams/swe_dag.py` | The world, the ranges, the simulator for many projects at once |
-| `src/cheap_teams/swe_rules.py` | The formulas of T1 to T4 |
-| `src/cheap_teams/swe_belief.py` | The belief filter |
-| `src/cheap_teams/swe_directors.py` | The baselines |
-| `src/cheap_teams/swe_ppo.py` | The network and PPO |
-| `src/cheap_teams/swe_scenes.py` | Other versions of the world, for outputs 2, 4 and 7 |
-| `scripts/simulate_swe.py` | Tuning, training, and the tables `swe_…` in `results/results.sqlite`. Each part can run alone. |
-| `scripts/plot_swe.py` | The figures, from these tables |
-| `docs/swe/theory.md`, `docs/swe/results.md` | The model with the proofs, and the results |
-| `tests/test_swe_*.py`, one for each file above | See below |
+| **Communication** | The channel is 10 times slower. Posts lose more details. |
+| **Mechanism** | No messages. Contexts never get long. |
+| **Stress** | Workers become slow or go offline. No director knows that this can occur. |
 
-When these exist, update the [research question](../research-question.md), the [roadmap](../roadmap.md) and the README. The results of the OI experiment stay, as the reason for this design.
+The baselines are tuned again for each change, except for the stress check. The policy is not trained again. So a check shows how the trained policy holds, and the difference between the two sides, but not the best policy for the changed world. More checks (no ripple, one draft, more copying, more overload) run only if time is left.
+
+## 10. Code and tests
+
+The files stay: `swe_dag.py` (world), `swe_rules.py` (T1 to T4), `swe_belief.py`, `swe_directors.py`, `swe_ppo.py`, `swe_scenes.py` (the changed worlds of the checks), `scripts/simulate_swe.py`, `scripts/plot_swe.py`, and one test file for each.
+
+**Corrections in the code**
+
+- The belief filter learns the rate of B2 reports only from tests that can find B2, and keeps the skill for fixes and for drafts apart.
+- A compact pays for the context that it reads.
+- A compact does not count as a job on module 0.
+- The higher token price above 32K tokens goes away. It was the price of Qwen, which is not in the new list.
 
 **Tests**
 
 - T1 to T4: each formula against a simulation, on both sides of each threshold.
-- Simulator: money and time never pass the limits, no job uses a hidden value in what the controller sees, a wrong ancestor gives 0 for its descendants, the ripple breaks the right share of children, and the same seed gives the same project.
-- The simulator gives the numbers of L1 for one module and one worker.
-- Policy: the mask holds, the chances of all orders add up to 1, a different order of workers or modules gives the same chances, and PPO comes near to the exact best plan on a very small project (2 modules, 2 workers).
-- All tests of the OI experiment pass.
+- The money never passes the limit, for the small teams and for Fable. *Deliver* is always possible, also as the first order. A long project of 20 workers is not cut by a number of orders.
+- All directors see `B`, the money left, the hours, `w_H` and `w_D`. No hidden value is in what they see.
+- The sum of the rewards is `100·score − w_H·hours − w_D·dollars`.
+- A wrong ancestor gives 0 for its descendants, the ripple breaks the right share of children, and the same seed gives the same project.
+- The mask holds, the chances of all orders add up to 1, a different order of workers or modules gives the same chances, and PPO comes near to the exact best plan on a very small project.
+- All tests of the OI experiment pass, and its files do not change.
 
-## 11. Order of the work
+## 11. What is removed
 
-Each step leaves something that works.
+The first commit of the implementation removes these parts of the earlier setup. Git keeps them.
 
-1. The world with one message level and no context, the fixed workflows, and its tests
-2. T1 to T4 with proofs and tests
-3. Contexts, message levels, families, candidates and failures
-4. Commit the ranges. Then all baselines, tuning, and the check of the room.
-5. The policy and PPO: first on a small project, then on all sizes
-6. The outputs, the figures and the results
-7. One review by Codex of the theory and the code, as the [project rules](../../AGENTS.md) say
+- **Code:** the four old tiers and their prices, the deadline and its settings, the strong model without a limit, the scenes with more money and other false alarms, and the old win map. No switch selects an old setup.
+- **Results:** `docs/swe/results.md`, all `docs/figures/swe-*.png`, the two trained policies, and all tables `swe_…` in `results/results.sqlite`. The tables of the OI experiment stay. New files with the same names come only from the new run.
+- **Documents:** `docs/swe/plan.md` and `plan-ppo.md` are replaced by one new plan. The README, the [research question](../research-question.md) and the [roadmap](../roadmap.md) lose the old answers, and the check boxes of the SWE part open again.
 
-Steps 1 to 4 come first, with this [plan](plan.md). Step 5 starts only after the check of the room.
+## 12. Order of the work
 
-The report is due on January 10, 2027. **If the work is late,** cut in this order: the mixed team, the stress test, the win map, three strong models, and output 4. Do not cut the adaptive heuristic, the scaling curves or the seeds.
+1. **World:** remove the old setup, then prices, tiers, limits, end, objective and corrections, with tests. Measure the length and the speed of projects.
+2. **Theory:** the formal problem, T2 and the examples.
+3. **Baselines:** commit the ranges, tune all directors for all cases, and check the room, the grid edges and the share of projects without a job.
+4. **Training:** two seeds on the WSL computer.
+5. **Full run:** all outputs of section 9, with the mechanism and stress checks.
+6. **Documents** and one Codex review of the changed model.
 
-## 12. Left to the builder
+The report is due on January 10, 2027. **If the work is late,** cut in this order: `N` = 5, the time chart, the second seed. Do not cut the tuning for each case, the two diagnoses that take workers and choices away, or the mechanism and stress checks.
 
-- The exact form of the random graphs, the network size and the settings of PPO
-- How the simulator stores many projects of different sizes at once
-- The exact update rules of the belief filter
-- The parameter grids of the baselines, if each baseline gets about the same number of trials
-- The colors and the layout of the figures
-
-## 13. Second round
-
-Written on 2026-12-28, for approval. What this section does not name stays as in the first round.
-
-### Why
-
-In the first round, the strong model had no money limit, one project cost it only $0.94, and a deadline stopped it after 43 minutes. The second round uses real prices, larger costs and the same limits for both sides. **Score, money and time are three separate results.**
-
-**Goals**
-
-1. Show at which money limit and which value of time a team of small models is better than one Fable, and where it is not.
-2. One RL policy for all team sizes, money limits and values of time, compared with heuristics that are tuned for the same cases.
-3. Correct the faults that the review of the first round found.
-
-**What would make it fail:** one side gets a rule that the other side does not get, a baseline stays at the edge of its grid, or we change the world after the first PPO run.
-
-### Decisions
-
-| Topic | Decision | From |
-|---|---|---|
-| Strong model | Price and ability of Claude Fable 5.2. It has a money limit too. | User |
-| Small models | None costs more than DeepSeek V4.1 Flash. The gap to Fable grows with the difficulty. | User |
-| Size | A project costs Fable more than $50 if the limit allows it | User |
-| Deadline | None | User |
-| Time | A third dimension, beside score and money | User |
-| How time enters | Approach A below | My choice |
-| One draft of Fable | $3, not the $2 of the first proposal. All prices grow by the same factor, so no score changes. Only the dollars on the axes change. | My choice, for the $50 |
-
-### Approaches for time
-
-| Approach | For | Against |
-|---|---|---|
-| **A. A stated value of an hour (my choice).** Each project says how many points one hour costs. All directors see it. | One policy learns to be fast or careful. A sweep of the value draws the full trade between score, money and time. | The heuristics must be tuned for more cases |
-| **B. Time is only reported** | Simplest | No director has a reason to be fast, so parallel work has no value in the training |
-| **C. A swept deadline** | The limits of money and time look the same | It is the deadline again, and it kept Fable at $15 |
-
-### Prices, ability and minutes
-
-| Model | Price of a draft | Odds lower than Fable: easy / medium / hard | Minutes of a draft |
-|---|---|---|---|
-| **Fable 5.2** | $3 ($2.5–3.5) | 1 | 6–11 |
-| **1. Best small**, like DeepSeek V4.1 Flash | $0.12 ($0.08–0.30) | 1.5–2 / 3–5 / 10–50 | 3–20 |
-| **2. Middle**, like MiMo V2.6 Flash | $0.06 | 1.5–2 times lower than the best small model | 3–20 |
-| **3. Nano**, like Hy4 Flash | $0.022 | 2–3 times lower than the best small model | 3–20 |
-
-- The prices and the minutes come from public runs of these models on the same tasks: [Vibe Code Bench](https://vals.ai/benchmarks/vibe-code), [Terminal-Bench 4.0](https://vals.ai/benchmarks/terminal-bench-4) and SWE-bench Multimodal. Fable used $0.24–0.54 for each minute. DeepSeek needed 0.4 to 2.5 times the minutes of Fable. The factor for hard modules is an estimate from one benchmark.
-- One draft, two tests and one fix for each module cost Fable about $94.
-- Specialists stay: in tiers 2 and 3, a worker can be good at one or two kinds of bugs.
-- Tiers 1 / 2 / 3 for each `N`: 1/0/0, 2/1/0, 2/2/1, 3/4/3 and 5/7/8 for `N` = 1, 3, 5, 10 and 20. Each team is a part of the next one.
-
-### Limits and objective
-
-- A project ends when the director delivers, or when no job fits in the money that is left.
-- **Money limit:** the same dollars for each team and for Fable. Training draws it from $3 to $150, on a log scale. The results use $5, $15, $50 and $150.
-- **Value of an hour, `h`:** training draws it from 1 to 30 points, on a log scale. The results use 1, 5 and 25.
-- **Objective:** `100·score − 0.1·dollars − h·hours`. If a complete project is worth $1,000, then $1 is 0.1 points, and `h` = 10 means that one hour of waiting costs $100.
-- The objective only trains and tunes the directors. Each result shows score, dollars and hours separately.
-
-### Corrections
-
-| Fault of the first round | Correction |
-|---|---|
-| The win map changed the false alarms of the cheap workers only | A new win map over the money limit and `h`. Both sides keep their own `φ`. The `money … false …` scenes go away. |
-| `stop` is at the edge of its grid | Larger grids, until no tuned value is at an edge that can still move |
-| The fixed workflow cannot prepare mocks | A new switch: mocks for no module, for modules with parents, or for all |
-| Compact is too cheap, with about one for each job | It pays for the context that it reads, as each other job does |
-| "RL finds good testers" mixed the choice of the tier and of the worker | Compare workers inside one tier, for `N` = 10 and 20, for each seed |
-| The heatmap has no hubs, and counts a compact as module 0 | Split it into hubs, inner modules and leaves. A compact has no module. |
-| The two seeds copied different teachers | Both copy the same tuned heuristic |
-| The belief filter learns the B2 rate from unit tests without mocks, and mixes the skill for fixes and drafts | Correct both |
-| `results.md` and section 6 say that the training used 3 to 20 workers | It also used 1. Correct the text. |
-| No formal definition of the problem, and few sources | Add to the [theory](theory.md): the partly observed semi-Markov decision process, with states, orders, observations, random durations and the critic that sees the hidden state. Cite Graham (1969), PPO, GAE, DAgger and asymmetric actor-critic. |
-
-T4 compares minutes and prices, so it stays. Its example gets the new numbers.
-
-### What a quick test shows
-
-192 projects, the adaptive heuristic with the settings of the first round, no RL, a limit of $150 and `h` = 1. Dollars are for a $3 draft. The minutes of Fable were 3–12 for each draft.
-
-| Hours | 1 small: score, cost | 3 small | 10 small | 1 Fable | 3 Fable |
-|---|---|---|---|---|---|
-| 0.5 | 9.3, $0.4 | 11.6, $0.7 | 11.8, $1.6 | 16.1, $9 | 24.8, $32 |
-| 1 | 12.0, $0.6 | 14.4, $1.2 | 13.4, $2.8 | 24.6, $16 | 32.5, $57 |
-| 2 | 14.8, $1.2 | 17.0, $2.3 | | 32.5, $29 | 36.8, $98 |
-| 5 | 16.1, $2.6 | 20.1, $5.2 | | 41.9, $64 | |
-
-- Fable passes $50 between hour 3 and hour 5.
-- Small models win on money, and Fable wins on score and time. With the same few dollars, the small team is better. With the same hours and enough money, Fable is better. So the win map has a real boundary.
-- Ten small models are not better than three here. The first round shows the same problem for heuristics, so this is the room for RL.
-- **Risk:** ten small models give about 370 orders in one hour, and they can go on for many hours. So episodes are longer than in the first round. The first step of the work measures the length and the speed. A project stops after 2,000 orders, only to protect the simulator. We report how often this occurs.
-
-### Hypotheses
-
-| # | Assumption | Evidence that supports it | If it is false |
-|---|---|---|---|
-| **H17** | RL is better than the best tuned baseline for `N` = 10 and 20, as a mean over the 12 cases | The 95% interval of the difference in the objective is above 0, for each seed | We show in which cases it is better |
-| **H18** | With a limit of $5 and with $15, the RL team has a higher score than one Fable. In the quick test, $15 is near the point where the lines cross. | The interval of the difference in the score is above 0, for each limit | We show the limit where the lines cross, if there is one |
-| **H19** | One policy uses the value of time: with a higher `h`, it needs fewer hours | Hours fall from `h` = 1 to 5 to 25, for each `N` | The policy ignores `h`, and we train one policy for each value |
-
-Fable alone uses the best tuned heuristic for one worker. RL trains only on teams of small models. This is the same rule as in the first round, and the text of the results says it.
-
-### Outputs
-
-1. **Three dimensions:** score against dollars, one panel for each `h`, with hours at each point. The points that no other point beats on all three are marked.
-2. **Win map:** money limit against `h`, for `N` = 3, 10 and 20 against one Fable: the difference in score, dollars and hours.
-3. **Scaling:** the objective over `N`, with all baselines.
-4. **What the policy learned**, with the corrected measures, and how it changes with `h` and with the limit.
-
-The communication limits, the value of each mechanism and the stress test of the first round are not run again, unless time is left. Their old numbers are for the old world, and the results say so.
-
-### Order of the work
-
-1. World, prices, value of time and corrections, with tests. Measure the length and the speed of projects.
-2. Commit the ranges. Tune all baselines and check the room. If there is little room, the world can change once, as in section 8.
-3. Train two seeds on the WSL computer, for all sizes, limits and values of time.
-4. Results, figures, theory text and one Codex review of the changed model.
-
-**If the work is late,** cut in this order: three Fables, `N` = 5, the second seed. The report is due on January 10, 2027.
-
-**Left to the builder:** how the baselines are tuned for the 12 cases in the available time, if each baseline gets the same number of trials for the same cases, and how the network reads the limit and `h`.
+**Left to the builder:** the network size and the settings of PPO, how the tuning uses one batch for many cases, how the network scales `B` and `w_H`, and the layout of the figures.
