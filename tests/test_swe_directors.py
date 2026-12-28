@@ -14,6 +14,7 @@ from cheap_teams.swe_dag import (
     FRESH,
     INTEGRATE,
     JOIN,
+    PREPARE,
     SIZE,
     Team,
     World,
@@ -24,7 +25,16 @@ from cheap_teams.swe_dag import (
     what,
     who,
 )
-from cheap_teams.swe_directors import DIRECTORS, NEVER, Adaptive, Fixed, reach, settings
+from cheap_teams.swe_directors import (
+    DIRECTORS,
+    GRID,
+    NEVER,
+    Adaptive,
+    Fixed,
+    at_edge,
+    reach,
+    settings,
+)
 
 
 def watch(name, runs, workers, look, **changes):
@@ -138,12 +148,13 @@ def same_settings(name, runs, **changes):
     """One sensible setting for all runs."""
     values = dict(testers=1, clean=1, majority=0, message=0, read_tests=0, gate=0)
     values |= dict(drafts=1, rounds=1, recheck=0, compact_at=64_000, by_value=0, drop=0)
-    values |= dict(writers=20, choose=1)
+    values |= dict(writers=20, choose=1, mocks=0)
     if name in ("greedy", "adaptive"):
         values = dict(
             tries=1, bonus=0.5, hold=0, gate=NEVER, path=0, scarce=0.3, stop=0
         )
-        values |= dict(patience=0, jobs=2, retry=0.2)
+        values |= dict(patience=0, jobs=2, retry=0.2, parallel=5)
+    values |= dict(hours=24, spend=1, finish=1)
     values |= changes
     return {key: torch.full((runs,), float(v)) for key, v in values.items()}
 
@@ -162,6 +173,93 @@ def test_a_compact_comes_before_the_end_if_it_makes_a_draft_possible(name):
         world.step(*order)
         wait(world)
     assert (jobs[0] == COMPACT).all() and (jobs[1] == DRAFT).all()
+
+
+@pytest.mark.parametrize("name", DIRECTORS)
+@pytest.mark.parametrize("end", [dict(hours=0.5, spend=1), dict(hours=24, spend=0.5)])
+def test_the_planned_end_stops_new_jobs(name, end):
+    counts = torch.zeros(2)
+
+    def look(world, view, order, on):
+        late = view.now >= 60 * end["hours"]
+        late |= view.full_money - view.money >= end["spend"] * view.full_money
+        job = on & (tables("cpu").job[order[0]] <= COMPACT)
+        counts[0] += (job & ~late).sum()
+        counts[1] += (job & late).sum()
+
+    watch(name, 100, 5, look, **end)  # it fails if a project does not end
+    assert counts[0] > 100 and counts[1] == 0
+
+
+@pytest.mark.parametrize("finish", [0, 1])
+@pytest.mark.parametrize("name", DIRECTORS)
+def test_the_planned_end_keeps_the_best_program(name, finish):
+    world = easy_world(50, workers=3)
+    set_team(world, skill=1.0)
+    director = DIRECTORS[name](same_settings(name, 50, hours=0, finish=finish))
+    # Module 0 has no parents. Its program exists, and another job runs.
+    director(world.view())  # it sees each order
+    order(world, DRAFT, 0, 0)
+    director(world.view())
+    wait(world)
+    director(world.view())
+    order(world, DRAFT, 1, 0, worker=1)
+    begin = world.now.clone()
+    jobs = []
+    while not world.done.all():
+        given = director(world.view())
+        jobs.append(tables("cpu").job[given[0]])
+        world.step(*given)
+    assert (world.live[:, 0] == 0).all() and not (torch.stack(jobs) <= COMPACT).any()
+    # The other job is lost, or it ends and counts too.
+    assert ((world.now > begin) == bool(finish)).all()
+    assert (world.live[:, 1] == finish - 1).all()
+
+
+@pytest.mark.parametrize("mocks", [0, 1, 2])
+def test_the_fixed_workflow_prepares_mocks_once(mocks):
+    world = easy_world(60, workers=5)
+    world.team = world.team._replace(silent=torch.full((60, 5), 0.3))  # some fail
+    director = Fixed(same_settings("fixed", 60, mocks=mocks, drop=0.2))
+    count, rows = torch.zeros(60, 16), torch.arange(60)
+    while not world.done.all():
+        given = director(world.view())
+        prepares = ~world.done & (tables("cpu").job[given[0]] == PREPARE)
+        count[rows, tables("cpu").module[given[0]]] += prepares
+        world.step(*given)
+    expected = director.chosen & (mocks > 0)
+    if mocks == 1:
+        expected &= world.project.parents.any(dim=2)
+    assert torch.equal(count, expected.float())
+    assert world.failed_jobs[..., PREPARE].any() == (mocks > 0)
+
+
+def test_the_price_of_time_is_shared_by_the_set_number_of_workers():
+    """If time is expensive, only a director that shares its price starts a job."""
+    project, team = draw(seeded(), 200, 10)
+    project = project._replace(hour=torch.full((200,), 20.0))
+    started = []
+    for parallel in (1, 10):
+        director = Adaptive(same_settings("adaptive", 200, parallel=parallel, stop=1))
+        item, *_ = director(World(project, team, seeded(1)).view())
+        started.append((tables("cpu").job[item] == DRAFT).sum())
+    assert started[1] > started[0] + 20
+
+
+def test_an_edge_that_can_move_is_found():
+    middle = {key: values[len(values) // 2] for key, values in GRID["adaptive"].items()}
+    assert at_edge("adaptive", middle) == []
+    for change, found in (
+        (dict(stop=30.0), ["stop"]),
+        (dict(stop=0.0), []),  # 0 cannot go lower
+        (dict(hours=24.0), []),  # the guard
+        (dict(hours=0.25), ["hours"]),
+        (dict(parallel=20.0, spend=1.0), []),
+        (dict(patience=0.9700000286102295), ["patience"]),  # as a tensor gives it
+    ):
+        assert at_edge("adaptive", {**middle, **change}) == found
+    assert at_edge("greedy", {"patience": 0.0, "path": 0.0}) == []  # no choice
+    assert at_edge("broadcast", {"testers": 99.0}) == []
 
 
 def test_a_fix_has_a_price_before_somebody_reports_a_bug():

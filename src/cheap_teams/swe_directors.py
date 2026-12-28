@@ -58,6 +58,13 @@ _READ = [LEVELS[f"{a} {b}"] for a in ("bit", "summary", "full") for b in ("newes
 _READ += [LEVELS[f"{a} {b} 3"] for a in ("summary", "full") for b in ("newest",)]
 _READ += [LEVELS[f"{a} trusted {n}"] for a in ("summary", "full") for n in (1, 3)]
 NEVER = 1e4
+# All directors plan their end: start no job after these hours, or after this share of
+# the limit, and then wait for the jobs that run, or do not.
+END = {
+    "hours": (0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 24),
+    "spend": (0.25, 0.5, 0.75, 1),
+    "finish": (0, 1),
+}
 # The values that the tuning can select from.
 GRID = {
     "fixed": {
@@ -75,6 +82,8 @@ GRID = {
         "drop": (0.0, 0.2, 0.4, 0.6),
         "writers": (1, 2, 3, 20),  # so many workers with the best score can write
         "choose": (0, 1, 2),  # random, best score, best writer and cheapest tester
+        "mocks": (0, 1, 2),  # for no module, modules with parents, all modules
+        **END,
     },
     "broadcast": {
         "testers": (99,),
@@ -91,6 +100,8 @@ GRID = {
         "drop": (0.0, 0.2, 0.4, 0.6),
         "writers": (1, 2, 3, 20),
         "choose": (0, 1, 2),
+        "mocks": (0, 1, 2),
+        **END,
     },
     "greedy": {
         "tries": (0.0,),  # plan nothing: the value of a module as it is now
@@ -99,10 +110,12 @@ GRID = {
         "gate": (NEVER,),
         "path": (0.0,),
         "scarce": (0.0, 0.03, 0.1, 0.3, 1.0),
-        "stop": (0.0, 1.0, 3.0),
+        "stop": (0.0, 0.3, 1.0, 3.0, 10.0, 30.0),
+        "parallel": (1, 2, 5, 10, 20),
         "patience": (0.0,),
         "jobs": (0.3, 0.6, 1.0, 2.0),
         "retry": (0.0, 0.2, 0.5, 0.8),
+        **END,
     },
     "adaptive": {
         "tries": (0.0, 1.0, 2.0, 3.0, 5.0),  # planned programs. 0 is the greedy one.
@@ -111,12 +124,46 @@ GRID = {
         "gate": (1.0, 3.0, 10.0, 30.0, NEVER),  # price of a wait in T1, in drafts
         "path": (0.0, 0.5, 2.0),  # weight of the critical path
         "scarce": (0.0, 0.03, 0.1, 0.3, 1.0),  # price of all the money that is left
-        "stop": (0.0, 1.0, 3.0),  # least gain for the price of the objective
-        "patience": (0.0, 0.3, 0.6, 0.9),  # wait for a much better busy worker
+        "parallel": (1, 2, 5, 10, 20),  # so many workers share the price of time
+        "stop": (0.0, 0.3, 1.0, 3.0, 10.0, 30.0),  # least gain for the price
+        "patience": (0.0, 0.3, 0.6, 0.9, 0.97),  # wait for a much better busy worker
         "jobs": (0.3, 0.6, 1.0, 2.0),  # jobs left of a worker in T2
         "retry": (0.0, 0.2, 0.5, 0.8),  # value of one more candidate
+        **END,
     },
 }
+# The grids that can still grow, and the natural ends of their values.
+ENDS = {
+    "stop": (0, math.inf),
+    "patience": (0, 1),
+    "scarce": (0, math.inf),
+    "parallel": (1, 20),
+    "testers": (1, 20),
+    "rounds": (0, math.inf),
+    "compact_at": (FRESH, MOST),
+    "bonus": (0, 1),
+    "retry": (0, 1),
+    "path": (0, math.inf),
+    "jobs": (0, math.inf),
+    "hours": (0, 24),
+    "spend": (0, 1),
+}
+
+
+def at_edge(name: str, setting: dict) -> list[str]:
+    """The settings at an edge of a grid that can still grow."""
+
+    def is_in(value, values):
+        return any(math.isclose(value, v, rel_tol=1e-5) for v in values)
+
+    return [
+        key
+        for key, value in setting.items()
+        if key in ENDS
+        and len(GRID[name][key]) > 1
+        and is_in(value, (GRID[name][key][0], GRID[name][key][-1]))
+        and not is_in(value, ENDS[key])
+    ]
 
 
 def settings(name: str, count: int, device, seed: int = 0) -> dict:
@@ -195,6 +242,16 @@ class Director:
     def start(self, view):
         pass
 
+    def over(self, view):
+        """[run]: is the planned end here? Then no new job starts."""
+        spent = view.full_money - view.money >= self.set["spend"] * view.full_money
+        return (view.now >= 60 * self.set["hours"]) | spent
+
+    def rest(self, view, over, end):
+        """The order without a job to start: wait for the jobs that run, or `end`."""
+        wait = view.items[:, ITEM[WAIT, 0, 0]] & (~over | (self.set["finish"] > 0))
+        return torch.where(wait, ITEM[WAIT, 0, 0], end)
+
     def keep(self, rows):
         vars(self).update({k: keep(v, rows) for k, v in vars(self).items()})
 
@@ -218,6 +275,9 @@ class Fixed(Director):
         self.writer = best < self.set["writers"][:, None]
         # Integrated modules whose parents changed after their last verdict.
         self.dirty = torch.zeros_like(view.real)
+        parents = view.parents.any(dim=2)
+        mocks = self.set["mocks"][:, None]
+        self.prepare = self.chosen & ((mocks == 2) | ((mocks == 1) & parents))
         self.last = view
         self.random = torch.Generator(rows.device).manual_seed(1)
 
@@ -276,13 +336,17 @@ class Fixed(Director):
         chosen = self.chosen
         more = ready & (heard + testing < want) & ~vetoed & ~good.any(2, keepdim=True)
         again = (setting("recheck") > 0) & is_live & view.stale & (testing == 0)
+        # The first unit test waits for the mocks. If they fail, nobody tries again.
+        prepare = self.prepare & open_gate & anyone[..., PREPARE]
+        prepare &= view.open[:, t.job == PREPARE]
+        more &= ~(prepare | view.preparing)[..., None]
         again &= self.dirty[..., None] & ~bad & anyone[..., [JOIN]]
         more &= anyone[..., [UNIT]]
         fix = first & bad & ~spent & write[..., [FIX]]
         wishes = torch.cat(
             [
                 chosen & (count < setting("drafts", 2)) & open_gate & write[..., DRAFT],
-                torch.zeros_like(chosen),
+                prepare,
                 chosen & again.any(dim=2),
                 (chosen[..., None] & more).flatten(1),
                 (chosen[..., None] & fix).flatten(1),
@@ -292,7 +356,8 @@ class Fixed(Director):
             ],
             dim=1,
         )
-        wishes &= view.open
+        over = self.over(view)
+        wishes &= view.open & ((t.job == INTEGRATE) | ~over[:, None])
         rank = self.rank[:, t.module].float()
         score = torch.where(t.job == INTEGRATE, 1000.0, 500.0 - rank)
         score = score.expand(runs, -1).masked_fill(~wishes, -1.0)
@@ -302,8 +367,7 @@ class Fixed(Director):
         salvage = torch.where(unused, -bug[:, t.module, t.slot].float(), -torch.inf)
         left, spare = salvage.max(dim=1)
         end = torch.where(left > -torch.inf, spare, ITEM[DELIVER, 0, 0])
-        rest = torch.where(view.items[:, ITEM[WAIT, 0, 0]], ITEM[WAIT, 0, 0], end)
-        item = torch.where(best > 0, item, rest)
+        item = torch.where(best > 0, item, self.rest(view, over, end))
         # A free worker with a long context compacts before it gets more work.
         long = who(view, torch.full_like(item, ITEM[COMPACT, 0, 0]))
         long &= view.context > setting("compact_at", 2)
@@ -334,8 +398,9 @@ class Fixed(Director):
         message = torch.where(read, s["message"].long(), 0)
         first = compacts[rows, worker, module, job.clamp(max=FIX)] & (job <= FIX)
         item = torch.where(first, ITEM[COMPACT, 0, 0], item)
-        r = ((job == JOIN) & ~first).nonzero()[:, 0]
-        self.dirty[r, module[r]] = False
+        for job_done, table in ((JOIN, self.dirty), (PREPARE, self.prepare)):
+            r = ((job == job_done) & ~first).nonzero()[:, 0]
+            table[r, module[r]] = False
         return item, worker, message
 
 
@@ -362,7 +427,7 @@ class Adaptive(Director):
         # A place without a worker has an infinite price.
         here = view.price.isfinite()[..., None]
         size = here.sum(dim=1, keepdim=True)
-        busy = size.clamp(max=5)  # about so many can work at the same time
+        busy = torch.minimum(size, setting("parallel", 3))
 
         def average(values):
             return (values * here[..., 0]).sum(dim=1, keepdim=True) / size[..., 0]
@@ -530,7 +595,8 @@ class Adaptive(Director):
         count = table.shape[2]
         possible = paid[:, :, t.module[:count], t.job[:count]].isfinite()
         table = table * view.open[:, None, :count] * possible
-        mine = table * (view.job < 0)[..., None]
+        over = self.over(view)
+        mine = table * ((view.job < 0) & ~over[:, None])[..., None]
         # Do not take a worker that is much worse than a busy one.
         everyone = table.amax(dim=1)
         score, worker = mine.max(dim=1)
@@ -553,9 +619,7 @@ class Adaptive(Director):
         late_gain, late_place = late.flatten(1).max(dim=1)
         start = ITEM[INTEGRATE, 0, 0]
         end = torch.where(late_gain > 1e-6, start + late_place, ITEM[DELIVER, 0, 0])
-        can_wait = view.items[:, ITEM[WAIT, 0, 0]]
-        idle = torch.where(can_wait, ITEM[WAIT, 0, 0], end)
-        order = torch.where(best > 0, item, idle)
+        order = torch.where(best > 0, item, self.rest(view, over, end))
 
         # T2: compact before the next job of a worker with a long context. Also if it
         # can pay for the job only after a compact.
