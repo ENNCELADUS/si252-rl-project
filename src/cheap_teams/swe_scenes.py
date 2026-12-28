@@ -48,7 +48,7 @@ class FreeMemory(World):
 
 
 class Failures(World):
-    """After one third of the time, 3 of 10 workers give no results any more, and 3 of
+    """After 30 minutes, 3 of 10 workers give no results any more, and 3 of
     10 need 4 times the minutes. No director knows that this can happen."""
 
     def __init__(self, project, team, rng):
@@ -56,7 +56,7 @@ class Failures(World):
         self.healthy, self.fate = team, self._random(self.runs, self.workers)
 
     def step(self, *order):
-        late = (self.now > self.project.minutes / 3)[:, None]
+        late = (self.now > 30)[:, None]
         silent, speed = self.healthy.silent, self.healthy.speed
         self.team = self.healthy._replace(
             silent=torch.where(late & (self.fate < 0.3), 1.0, silent),
@@ -94,7 +94,11 @@ def scene(name: str) -> tuple[type[World], object]:
     return RULES.get(kind, World), lambda p: p._replace(**change(p))
 
 
-def projects(rng: torch.Generator, count: int, name: str) -> tuple[Project, Team]:
+def projects(
+    rng: torch.Generator, count: int, name: str, limit=None, hour=None
+) -> tuple[Project, Team]:
+    """Projects and their teams. `limit` in dollars and `hour` in points are the same
+    for all projects, or drawn for each one if they are None."""
     team, _, _ = name.partition("/")
     _, change = scene(name)
     copies = team.removeprefix("strong ")
@@ -103,4 +107,8 @@ def projects(rng: torch.Generator, count: int, name: str) -> tuple[Project, Team
     else:
         project, _ = draw(rng, count, 1)
         project, workers = strong_team(rng, project, int(copies))
+    if limit is not None:
+        project = project._replace(money=torch.full_like(project.money, limit))
+    if hour is not None:
+        project = project._replace(hour=torch.full_like(project.hour, hour))
     return change(project), workers

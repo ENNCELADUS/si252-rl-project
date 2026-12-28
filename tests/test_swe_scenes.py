@@ -14,11 +14,11 @@ from cheap_teams.swe_scenes import CHANGES, RULES, projects, scene
 @pytest.mark.parametrize("name", [*CHANGES, *RULES])
 def test_each_scene_ends_with_random_orders_and_with_a_heuristic(name):
     team = f"5/{name}"
-    project, workers = projects(seeded(), 60, team)
+    project, workers = projects(seeded(), 60, team, limit=3)
     adaptive = DIRECTORS["adaptive"](settings("adaptive", 60, "cpu"))
     for policy in (random_policy(seeded(1)), adaptive):
         result = play(project, workers, policy, seeded(2), scene(team)[0])
-        assert (result.minutes <= project.minutes + 1e-3).all()
+        assert (result.money <= 3 + 1e-4).all()
 
 
 def seen(name):
@@ -28,7 +28,7 @@ def seen(name):
     def look(world, view, order, runs):
         found.append((world.team.silent.clone(), view, order))
 
-    project, workers = projects(seeded(), 40, team)
+    project, workers = projects(seeded(), 40, team, limit=3)
     play(project, workers, random_policy(seeded(1)), seeded(2), scene(team)[0], look)
     return found
 
@@ -43,7 +43,7 @@ def test_the_rules_of_the_scenes_hold():
 
 def test_the_belief_never_takes_a_worker_for_better_than_fresh():
     team = "5/free memory"
-    project, workers = projects(seeded(), 40, team)
+    project, workers = projects(seeded(), 40, team, limit=3)
     policy = DIRECTORS["adaptive"](settings("adaptive", 40, "cpu"))
     factors, tired = [], Belief._tired
 
@@ -57,11 +57,11 @@ def test_the_belief_never_takes_a_worker_for_better_than_fresh():
     assert max(factors) <= 1
 
 
-def test_workers_fail_only_after_one_third_of_the_time():
+def test_workers_fail_only_after_30_minutes():
     healthy = failed = 0
     for silent, view, _ in seen("failures"):
         # The team is the one of the order before.
-        early = view.minutes > 0.7 * view.full_minutes
+        early = view.now <= 30
         healthy += (silent[early] == 1).sum()
         failed += (silent[~early] == 1).sum()
     assert healthy == 0 and failed > 0
@@ -70,6 +70,16 @@ def test_workers_fail_only_after_one_third_of_the_time():
 def test_training_can_use_the_rules_of_a_scene():
     world = random_teams(seeded(), 8, world=RULES["free memory"])
     assert world.known.all()
+
+
+def test_projects_take_a_case():
+    drawn, team = projects(seeded(), 500, "5")
+    assert 6 <= drawn.money.min() and drawn.money.max() <= 200
+    assert 0.7 <= drawn.hour.min() and drawn.hour.max() <= 20
+    project, same = projects(seeded(), 500, "5", limit=20, hour=5)
+    assert (project.money == 20).all() and (project.hour == 5).all()
+    assert torch.equal(project.value, drawn.value)
+    assert all(torch.equal(a, b) for a, b in zip(team, same, strict=True))
 
 
 def test_an_unknown_scene_is_an_error():

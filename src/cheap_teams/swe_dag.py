@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import torch
 
-from cheap_teams.lead import PRICE, more_odds
+from cheap_teams.lead import more_odds
 
 M, K = 16, 3
 # States of a candidate. INTERFACE is B2 in the design, and nobody finds HIDDEN.
@@ -61,6 +61,7 @@ GAPS = [(1.5, 2), (3, 5), (10, 50)]
 # The tiers of the workers. A team of n workers has the first n, so teams are nested.
 _POOL = [0, 0, 1, 1, 2, 0, 1, 1, 2, 2, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2]
 FAILED = 0.02  # chance that a call fails, for each job
+DOLLAR = 0.1  # points for a dollar
 RANGES = {
     "strong": [(0.95, 0.99), (0.7, 0.9), (0.3, 0.6)],  # skill: easy, medium, hard
     "strong price": (2.5, 3.5),  # dollars for a draft
@@ -69,6 +70,7 @@ RANGES = {
     "strong find": (0.4, 0.9),
     "strong silent": (0.0, 0.1),
     "limit": (6, 200),  # dollars, log scale
+    "hour": (0.7, 20),  # points for an hour, log scale
     "simple": (0.4, 0.9),  # chance to find a simple bug
     "special": (0.5, 0.9),  # the same for a kind that a specialist is good at
     "silent": (0.0, 0.4),  # no result
@@ -86,7 +88,6 @@ RANGES = {
     "read": (1.0, 2.0),  # odds factor of a test that reads posts
     "mock": (1.0, 2.0),  # odds factor of a unit test with mocks
     "rate": (1_000, 4_000),  # tokens of messages for each minute
-    "tight": (0.4, 1.0),
 }
 
 
@@ -97,8 +98,8 @@ class Project(NamedTuple):
     layer: torch.Tensor  # [M]
     value: torch.Tensor  # [M], sum 1
     guess: torch.Tensor  # [M]: public guess of the difficulty
-    money: torch.Tensor  # the budget and the deadline
-    minutes: torch.Tensor
+    money: torch.Tensor  # the limit in dollars
+    hour: torch.Tensor  # points for an hour
     rate: torch.Tensor
     # Hidden from here on. RANGES explains the last ones.
     hard: torch.Tensor  # [M]: 0 to 2
@@ -141,15 +142,15 @@ class View(NamedTuple):
     layer: torch.Tensor
     value: torch.Tensor
     guess: torch.Tensor
-    full_money: torch.Tensor  # the budgets
-    full_minutes: torch.Tensor
+    full_money: torch.Tensor  # the limit
+    hour: torch.Tensor  # points for an hour
     rate: torch.Tensor
     tier: torch.Tensor
     family: torch.Tensor
     price: torch.Tensor
     rating: torch.Tensor
     money: torch.Tensor  # what is left
-    minutes: torch.Tensor
+    now: torch.Tensor  # minutes since the start
     channel: torch.Tensor  # minutes until the channel is free
     exists: torch.Tensor  # [M, K]
     writing: torch.Tensor  # [M, K]: a job makes a new version now
@@ -184,6 +185,7 @@ class Result(NamedTuple):
     money: torch.Tensor  # dollars
     minutes: torch.Tensor
     objective: torch.Tensor
+    cut: torch.Tensor  # did the guard end it?
 
 
 class _Tables(NamedTuple):
@@ -209,6 +211,11 @@ def tables(device) -> _Tables:
     rest = (SIZE, LENGTH, (*GROWTH, 0), POST, COPY, LOAD)
     floats = [torch.tensor(v, device=device, dtype=torch.float32) for v in rest]
     return _Tables(job, module, slot, *ints, *floats)
+
+
+def points(dollars, minutes, hour):
+    """The price of money and time, as a part of the score from 0 to 1."""
+    return (DOLLAR * dollars + hour * minutes / 60) / 100
 
 
 def _between(rng, low_high, *shape):
@@ -289,10 +296,6 @@ def _draw_project(rng, runs):
     hard = (random(M) * 3).long()
     other = (hard + 1 + (random(M) < 0.5) * 1) % 3
     strong_price = one("strong price")
-    # The deadline: one draft, two unit tests and one fix for each module.
-    count, depth = real.sum(dim=1), layer.amax(dim=1) + 1
-    draft = sum(TIERS["minutes"][0]) / 2
-    minutes = LENGTH[DRAFT] + 2 * LENGTH[UNIT] + LENGTH[FIX]
     return Project(
         real=real,
         parents=parents,
@@ -301,7 +304,7 @@ def _draw_project(rng, runs):
         value=value / value.sum(dim=1, keepdim=True),
         guess=torch.where(random(M) < 0.7, hard, other),
         money=_log_between(rng, RANGES["limit"], runs),
-        minutes=(count / 5 + depth) * minutes * draft * one("tight"),
+        hour=_log_between(rng, RANGES["hour"], runs),
         hard=hard,
         kinds=kinds / kinds.sum(dim=1, keepdim=True),
         strong=one("strong", 3),
@@ -310,7 +313,7 @@ def _draw_project(rng, runs):
         **{
             name: one(name)
             for name in Project._fields
-            if name in RANGES and name not in ("strong", "loss")
+            if name in RANGES and name not in ("strong", "loss", "hour")
         },
     )
 
@@ -431,6 +434,8 @@ class World:
     """Plays a batch of projects. The director gives one order for each run at a time,
     and the clock moves only with WAIT."""
 
+    guard = 24 * 60  # minutes. It only stops a director that never delivers.
+
     def __init__(self, project: Project, team: Team, rng: torch.Generator):
         self.project, self.team, self.rng = project, team, rng
         self.runs, self.workers = n = team.price.shape
@@ -448,7 +453,7 @@ class World:
         self.near = project.parents | project.parents.transpose(1, 2)
         self.near |= torch.eye(M, dtype=torch.bool, device=device)
         self.money, self.now, self.channel = project.money.clone(), zero(), zero()
-        self.done = no()
+        self.done, self.cut = no(), no()
         self.state, self.version = full(EMPTY, M, K), full(0, M, K)
         self.author = full(-1, M, K)
         self.writing, self.stale = no(M, K), no(M, K)
@@ -535,7 +540,7 @@ class World:
             name: getattr(source, name)
             for source in (self.project, self.team)
             for name in source._fields
-            if name in View._fields and name not in ("money", "minutes")
+            if name in View._fields and name != "money"
         }
         values |= {
             name: getattr(self, name).clone()
@@ -545,8 +550,6 @@ class World:
         return View(
             **values,
             full_money=self.project.money,
-            full_minutes=self.project.minutes,
-            minutes=self.project.minutes - self.now,
             channel=(self.channel - self.now).clamp(min=0),
             exists=self.state != EMPTY,
             module=self.at[..., 0].clone(),
@@ -719,11 +722,11 @@ class World:
         self.stale[r] |= child[..., None] & (state != EMPTY)
 
     def _advance(self, r):
-        """The clock goes to the next finished job, or to the deadline."""
+        """The clock goes to the next finished job, or to the guard."""
         end, worker = self.end[r].min(dim=1)
-        late = end >= self.project.minutes[r]
-        self.now[r] = torch.minimum(end, self.project.minutes[r])
-        self.done[r[late]] = True
+        late = end >= self.guard
+        self.now[r] = end.clamp(max=self.guard)
+        self.done[r[late]] = self.cut[r[late]] = True
         r, worker = r[~late], worker[~late]
         at = r, worker
         job, outcome, real_bug = self.job[at], self.outcome[at], self.real_bug[at]
@@ -774,8 +777,8 @@ class World:
         whole = right & (~self.project.ancestors | right[:, None]).all(dim=2)
         score = (whole * self.project.value).sum(dim=1)
         money = self.project.money - self.money
-        spent = money / self.project.money + self.now / self.project.minutes
-        return Result(score, money, self.now.clone(), score - PRICE * spent)
+        objective = score - points(money, self.now, self.project.hour)
+        return Result(score, money, self.now.clone(), objective, self.cut.clone())
 
 
 def keep(thing, rows):

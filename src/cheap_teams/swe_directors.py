@@ -8,7 +8,7 @@ import math
 
 import torch
 
-from cheap_teams.lead import PRICE, more_odds
+from cheap_teams.lead import more_odds
 from cheap_teams.swe_belief import MIDDLE, Belief
 from cheap_teams.swe_dag import (
     BIT,
@@ -42,6 +42,7 @@ from cheap_teams.swe_dag import (
     View,
     compact_price,
     keep,
+    points,
     tables,
     what,
     who,
@@ -56,8 +57,6 @@ LEVELS = {
 _READ = [LEVELS[f"{a} {b}"] for a in ("bit", "summary", "full") for b in ("newest 1",)]
 _READ += [LEVELS[f"{a} {b} 3"] for a in ("summary", "full") for b in ("newest",)]
 _READ += [LEVELS[f"{a} trusted {n}"] for a in ("summary", "full") for n in (1, 3)]
-# Integrate everything if the time left is below so many drafts.
-MARGINS = (0.0, 0.5, 1.0, 2.0, 4.0)
 NEVER = 1e4
 # The values that the tuning can select from.
 GRID = {
@@ -76,7 +75,6 @@ GRID = {
         "drop": (0.0, 0.2, 0.4, 0.6),
         "writers": (1, 2, 3, 20),  # so many workers with the best score can write
         "choose": (0, 1, 2),  # random, best score, best writer and cheapest tester
-        "margin": MARGINS,
     },
     "broadcast": {
         "testers": (99,),
@@ -93,7 +91,6 @@ GRID = {
         "drop": (0.0, 0.2, 0.4, 0.6),
         "writers": (1, 2, 3, 20),
         "choose": (0, 1, 2),
-        "margin": MARGINS,
     },
     "greedy": {
         "tries": (0.0,),  # plan nothing: the value of a module as it is now
@@ -101,12 +98,11 @@ GRID = {
         "hold": (0.0, 0.5, 0.7),
         "gate": (NEVER,),
         "path": (0.0,),
-        "time": (0.0, 0.3, 1.0, 3.0),
+        "scarce": (0.0, 0.03, 0.1, 0.3, 1.0),
         "stop": (0.0, 1.0, 3.0),
         "patience": (0.0,),
         "jobs": (0.3, 0.6, 1.0, 2.0),
         "retry": (0.0, 0.2, 0.5, 0.8),
-        "margin": MARGINS,
     },
     "adaptive": {
         "tries": (0.0, 1.0, 2.0, 3.0, 5.0),  # planned programs. 0 is the greedy one.
@@ -114,12 +110,11 @@ GRID = {
         "hold": (0.0, 0.5, 0.7, 0.85),  # belief before the first integration
         "gate": (1.0, 3.0, 10.0, 30.0, NEVER),  # price of a wait in T1, in drafts
         "path": (0.0, 0.5, 2.0),  # weight of the critical path
-        "time": (0.0, 0.3, 1.0, 3.0),  # price of a minute, compared with money
+        "scarce": (0.0, 0.03, 0.1, 0.3, 1.0),  # price of all the money that is left
         "stop": (0.0, 1.0, 3.0),  # least gain for the price of the objective
         "patience": (0.0, 0.3, 0.6, 0.9),  # wait for a much better busy worker
         "jobs": (0.3, 0.6, 1.0, 2.0),  # jobs left of a worker in T2
         "retry": (0.0, 0.2, 0.5, 0.8),  # value of one more candidate
-        "margin": MARGINS,
     },
 }
 
@@ -224,8 +219,6 @@ class Fixed(Director):
         # Integrated modules whose parents changed after their last verdict.
         self.dirty = torch.zeros_like(view.real)
         self.last = view
-        here = view.price.isfinite()
-        self.pace = (self.belief.speed * here).sum(dim=1) / here.sum(dim=1)
         self.random = torch.Generator(rows.device).manual_seed(1)
 
     def choose(self, view):
@@ -245,7 +238,6 @@ class Fixed(Director):
             ..., NONE
         ].sum(dim=(2, 3))
         self.dirty |= silent > 0
-        rush = view.minutes < s["margin"] * self.pace
 
         # What is known about each candidate?
         bug, clean = view.verdicts[..., BUG].sum(3), view.verdicts[..., CLEAN].sum(3)
@@ -312,7 +304,6 @@ class Fixed(Director):
         end = torch.where(left > -torch.inf, spare, ITEM[DELIVER, 0, 0])
         rest = torch.where(view.items[:, ITEM[WAIT, 0, 0]], ITEM[WAIT, 0, 0], end)
         item = torch.where(best > 0, item, rest)
-        item = torch.where(rush & (left > -torch.inf), spare, item)
         # A free worker with a long context compacts before it gets more work.
         long = who(view, torch.full_like(item, ITEM[COMPACT, 0, 0]))
         long &= view.context > setting("compact_at", 2)
@@ -386,20 +377,17 @@ class Adaptive(Director):
 
         draft = success(tired)
 
-        # What does each job cost, and what is the chance that it ends with a result
-        # before the deadline?
+        # What does each job cost, and what is the chance that it ends with a result?
         paid, compacts = reach(view)  # [run, N, M, job]
-        speed, silent = belief.speed, belief.silent
+        silent = belief.silent
+        ends = 1 - silent  # [run, N]
         length = torch.tensor(LENGTH[:COMPACT], device=device)
-        median = speed[..., None] * length  # [run, N, job]
-        spread = MIDDLE["spread"]
-        slack = (view.minutes[:, None, None].clamp(min=1e-6) / median).log() / spread
-        ends = torch.special.ndtr(slack) * (1 - silent)[..., None]
-        usual = median * math.exp(spread**2 / 2)
+        median = belief.speed[..., None] * length  # [run, N, job]
+        usual = median * math.exp(MIDDLE["spread"] ** 2 / 2)
         usual = usual + silent[..., None] * (LATE * median - usual)
 
         # What is a module worth, if the others go as planned?
-        plan = 1 - (1 - (draft * ends[..., [DRAFT]]).amax(dim=1)) ** setting("tries", 2)
+        plan = 1 - (1 - (draft * ends[..., None]).amax(dim=1)) ** setting("tries", 2)
         hope = torch.maximum(top, plan).clamp(0.02, 0.98)
         greedy = setting("tries", 2) == 0
         hope = torch.where(greedy, top.clamp(0.1, 0.98), hope)
@@ -407,20 +395,12 @@ class Adaptive(Director):
         whole = (need * hope.log()[:, None]).sum(dim=2).exp() * view.value
         worth = (need * whole[..., None]).sum(dim=1) / hope  # [run, M]
 
-        # Prices of the jobs, as shares of what is left.
         money = view.money[:, None, None].clamp(min=1e-9)
-        minutes = view.minutes[:, None, None].clamp(min=1e-9)
+        hour = view.hour[:, None, None]
 
         def price(job):  # [run, N, M]
-            late = usual[..., [job]] / minutes / busy
-            return paid[..., job] / money + setting("time", 3) * late
-
-        def points(job):
-            """The same price in points of the objective."""
-            late = usual[..., [job]] / view.full_minutes[:, None, None]
-            return PRICE * (
-                paid[..., job] / view.full_money[:, None, None] + late / busy
-            )
+            """The price of a job in the objective."""
+            return points(paid[..., job], usual[..., [job]] / busy, hour)
 
         # The best message for a fix, by T2: the detail against the overload.
         posts = (view.post_time >= 0).sum(dim=3)
@@ -471,12 +451,12 @@ class Adaptive(Director):
         )
         feasible = (paid[..., FIX] + test_price <= money)[..., None]
         second = other[:, None]
-        done = ends[..., FIX][..., None, None]
+        done = ends[..., None, None]
         fix = done * torch.maximum(fixed, second) + (1 - done) * second
-        fix = fix - points(FIX)[..., None] / value.clamp(min=1e-6)
+        fix = fix - price(FIX)[..., None] / value.clamp(min=1e-6)
         fix = fix.masked_fill(~feasible, 0).amax(dim=1, keepdim=True)
 
-        def information(chance, false_chance, job):
+        def information(chance, false_chance):
             """The value of the best choice after the verdict, minus the one now. Only
             after a report, a fix is possible."""
             reported = right[:, None] * false_chance / chance.clamp(min=1e-6)
@@ -485,10 +465,10 @@ class Adaptive(Director):
             good = torch.maximum(cleared, second)
             now = torch.maximum(right, other)[:, None]
             gain = value * (chance * bad + (1 - chance) * good - now)
-            return gain * ends[..., job][..., None, None]
+            return gain * done
 
-        test_gain = information(unit, false[..., None, None], UNIT)
-        join_gain = information(join, false_join, JOIN)
+        test_gain = information(unit, false[..., None, None])
+        join_gain = information(join, false_join)
         ahead = (
             torch.maximum(fixed, other[:, None]) - torch.maximum(right, other)[:, None]
         )
@@ -497,12 +477,12 @@ class Adaptive(Director):
         # also beside a draft that is not finished.
         writing = view.writing.sum(dim=2)
         none = (view.exists.sum(dim=2) + writing)[:, None] == 0
-        usually = (draft * ends[..., [DRAFT]]).amax(dim=1)
+        usually = (draft * ends[..., None]).amax(dim=1)
         first = draft + setting("bonus", 3) * (1 - draft) * draft.amax(1, keepdim=True)
         ahead = 1 - (1 - top) * (1 - usually) ** writing
         again = setting("retry", 3) * draft * (1 - ahead[:, None])
         draft_gain = worth[:, None] * torch.where(none, first, again)
-        draft_gain = draft_gain * ends[..., [DRAFT]]
+        draft_gain = draft_gain * ends[..., None]
         # T1: a child waits while its parents can still change, if the expected loss is
         # higher than the price of the wait.
         alarm, base = average(find.mean(2) - false), average(false)
@@ -510,16 +490,16 @@ class Adaptive(Director):
         change = torch.where(view.live >= 0, change, 1.0)
         change = (MIDDLE["ripple"] * change).masked_fill(~view.real, 0)
         broken = 1 - (view.parents * (1 - change).log()[:, None]).sum(dim=2).exp()
-        repair = points(FIX).amin(dim=1).clamp(max=1)
+        repair = price(FIX).amin(dim=1).clamp(max=1)
         loss = broken * (worth * usually + repair)
-        opened = loss <= setting("gate", 2) * points(DRAFT).amin(dim=1).clamp(max=1)
+        opened = loss <= setting("gate", 2) * price(DRAFT).amin(dim=1).clamp(max=1)
         # Without a job that runs, only a parent that is not integrated is a reason.
         quiet = (view.job < 0).all(dim=1, keepdim=True)
         opened |= quiet & ~(view.parents & (view.live < 0)[:, None]).any(dim=2)
         draft_gain = draft_gain * opened[:, None]
         # Mocks help if a parent changed: then only they show an interface bug.
         hurt = (state[..., INTERFACE] * view.exists).amax(dim=2)
-        mock_gain = (0.3 * worth * hurt)[:, None] * ends[..., [PREPARE]]
+        mock_gain = (0.3 * worth * hurt)[:, None] * ends[..., None]
 
         # The critical path: work that is left below a module.
         left = torch.where(top > 0.6, 0.3, 1.0) * view.real
@@ -531,7 +511,8 @@ class Adaptive(Director):
 
         def index(gain, job):
             """[run, N, ...]: points for the price, or 0 if it does not pay."""
-            cost, least, hurry = price(job), points(job), urgent[:, None]
+            least, hurry = price(job), urgent[:, None]
+            cost = least + setting("scarce", 3) * paid[..., job] / money
             if gain.dim() == 4:
                 cost, least, hurry = cost[..., None], least[..., None], hurry[..., None]
             # A smaller gain is only an error of the rounding.
@@ -567,8 +548,7 @@ class Adaptive(Director):
         swap = (better * hold).masked_fill(~can, 0).flatten(1)
         gain, place = swap.max(dim=1)
         now = gain > 1e-6
-        # At the end, and shortly before the deadline, take each
-        # candidate that can still help.
+        # At the end, take each candidate that can still help.
         late = (worth[..., None] * (right - live[..., None])).masked_fill(~can, 0)
         late_gain, late_place = late.flatten(1).max(dim=1)
         start = ITEM[INTEGRATE, 0, 0]
@@ -576,9 +556,6 @@ class Adaptive(Director):
         can_wait = view.items[:, ITEM[WAIT, 0, 0]]
         idle = torch.where(can_wait, ITEM[WAIT, 0, 0], end)
         order = torch.where(best > 0, item, idle)
-        pace = average(speed)[:, 0]
-        rush = (view.minutes < s["margin"] * pace) & (late_gain > 1e-6) & ~now
-        now, place = now | rush, torch.where(rush, late_place, place)
 
         # T2: compact before the next job of a worker with a long context. Also if it
         # can pay for the job only after a compact.

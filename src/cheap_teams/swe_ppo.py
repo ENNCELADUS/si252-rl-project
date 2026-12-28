@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from torch.nn import functional
 
-from cheap_teams.lead import PRICE, more_odds
+from cheap_teams.lead import more_odds
 from cheap_teams.swe_belief import MIDDLE, Belief
 from cheap_teams.swe_dag import (
     BUG,
@@ -32,6 +32,7 @@ from cheap_teams.swe_dag import (
     World,
     draw,
     keep,
+    points,
     tables,
     what,
     who,
@@ -96,17 +97,16 @@ def look(view: View, belief: Belief) -> Inputs:
     typical = (price.sum(dim=1) / count).clamp(min=1e-9)
     speed = belief.speed * here
     pace = speed.sum(dim=1) / count
-    money_jobs = (view.money / typical).clamp(max=200)
-    minute_jobs = (view.minutes / pace).clamp(max=200)
     real = view.real.sum(dim=1)
     project = _stack(
         1,
+        view.full_money.log() / 5,
         view.money / view.full_money,
-        view.minutes / view.full_minutes,
-        money_jobs.log1p() / 4,
-        minute_jobs.log1p() / 4,
-        (view.full_money / typical / real).clamp(max=100) / 10,
-        (view.full_minutes / pace / real).clamp(max=10),
+        view.hour.log() / 3,
+        view.now.log1p() / 6,
+        (view.hour * pace / 60).clamp(max=10),
+        (view.money / typical).log1p() / 4,
+        (view.full_money / typical / real).log1p() / 4,
         (view.channel / pace).clamp(max=5),
         1000 / view.rate,
         count / PLACES,
@@ -487,8 +487,8 @@ class Runs:
         world, p = self.world, self.world.project
         money, now = world.money.clone(), world.now.clone()
         world.step(item, worker, message, self.belief.trust())
-        spent = (money - world.money) / p.money + (world.now - now) / p.minutes
-        reward, done = -PRICE * spent, world.done.clone()
+        reward = -points(money - world.money, world.now - now, p.hour)
+        done = world.done.clone()
         rows = done.nonzero()[:, 0]
         if len(rows):
             reward[rows] += world.result().score[rows]

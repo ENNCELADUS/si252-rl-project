@@ -138,10 +138,12 @@ def same_settings(name, runs, **changes):
     """One sensible setting for all runs."""
     values = dict(testers=1, clean=1, majority=0, message=0, read_tests=0, gate=0)
     values |= dict(drafts=1, rounds=1, recheck=0, compact_at=64_000, by_value=0, drop=0)
-    values |= dict(writers=20, choose=1, margin=1)
+    values |= dict(writers=20, choose=1)
     if name in ("greedy", "adaptive"):
-        values = dict(tries=1, bonus=0.5, hold=0, gate=NEVER, path=0, time=0.3, stop=0)
-        values |= dict(patience=0, jobs=2, retry=0.2, margin=1)
+        values = dict(
+            tries=1, bonus=0.5, hold=0, gate=NEVER, path=0, scarce=0.3, stop=0
+        )
+        values |= dict(patience=0, jobs=2, retry=0.2)
     values |= changes
     return {key: torch.full((runs,), float(v)) for key, v in values.items()}
 
@@ -160,21 +162,6 @@ def test_a_compact_comes_before_the_end_if_it_makes_a_draft_possible(name):
         world.step(*order)
         wait(world)
     assert (jobs[0] == COMPACT).all() and (jobs[1] == DRAFT).all()
-
-
-@pytest.mark.parametrize("name", DIRECTORS)
-def test_finished_work_is_integrated_before_the_deadline(name):
-    world = easy_world(50, workers=3)
-    set_team(world, skill=1.0)
-    director = DIRECTORS[name](same_settings(name, 50))
-    director(world.view())  # it sees the project from the start
-    order(world, DRAFT, 0, 0)
-    director(world.view())
-    wait(world)
-    world.now = world.project.minutes - 0.1
-    while not world.done.all():
-        world.step(*director(world.view()))
-    assert (world.live[:, 0] == 0).all()
 
 
 def test_a_fix_has_a_price_before_somebody_reports_a_bug():

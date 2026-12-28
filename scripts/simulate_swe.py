@@ -339,7 +339,6 @@ def compare(teams, _):
                 if strong in everything and "strong" not in team:
                     against = everything[strong]["heuristic"]
                     values = minus(result, against)
-                    del values["objective"]  # it has no price for the strong money
                     gap(team, name, strong, "heuristic", values)
                     wins = (result.score >= against.score) & (
                         (result.money <= against.money)
@@ -431,11 +430,7 @@ class Habits:
         here = view.price.isfinite()
         mean = (good * here).sum(dim=1) / here.sum(dim=1)
         better = good[r, w] - mean[r]
-        third = (3 * (1 - view.minutes / view.full_minutes)).long().clamp(max=2)[r]
-        tests = (j == JOIN) | (j == UNIT)
-        for i, name in enumerate(("first", "second", "last")):
-            chosen = better[tests & (third == i)]
-            self.add(f"quality of the testers, {name} third", chosen)
+        self.add("quality of the testers", better[(j == JOIN) | (j == UNIT)])
         wrong = world.state != RIGHT
         put = (on & (job == INTEGRATE)).nonzero()[:, 0]
         at = put, module[put], t.slot[item[put]]
@@ -496,7 +491,7 @@ def chart(*_):
             here = (runs == chosen).nonzero()[:, 0]
             if len(here) and not world.done[here[0]]:
                 r, t = here[0], tables(DEVICE)
-                now = (view.full_minutes - view.minutes)[r].item()
+                now = view.now[r].item()
                 item, worker = order[0][r], order[1][r].item()
                 job, module = t.job[item].item(), t.module[item].item()
                 if job not in (WAIT, DELIVER):

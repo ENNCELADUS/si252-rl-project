@@ -4,7 +4,7 @@ from functools import lru_cache, partial
 
 import pytest
 import torch
-from test_swe_dag import seeded
+from test_swe_dag import cheap, seeded
 
 from cheap_teams import swe_ppo
 from cheap_teams.swe_dag import (
@@ -16,6 +16,7 @@ from cheap_teams.swe_dag import (
     M,
     World,
     draw,
+    points,
     what,
     who,
 )
@@ -85,6 +86,7 @@ def test_all_orders_of_a_state_have_a_total_chance_of_1_and_are_allowed():
 @pytest.mark.parametrize("workers", [1, 10, 20])
 def test_the_network_plays_whole_projects_with_allowed_orders(workers):
     project, team = draw(seeded(), 60, workers)
+    project = cheap(project)
     world, director = World(project, team, seeded(1)), Learned(new_net()[0])
     rows = torch.arange(60)
     for _ in range(6000):
@@ -197,36 +199,30 @@ def test_the_network_does_not_see_hidden_values():
 
 def test_the_rewards_of_a_project_are_its_objective():
     """The first project of each place, also after places start again."""
-    runs = Runs(lambda count: random_teams(seeded(3), count), 100)
-    first = World(runs.world.project, runs.world.team, seeded(0)).project
-    money, minutes = first.money.clone(), first.minutes.clone()
+    runs = Runs(lambda count: random_teams(seeded(3), count, change=cheap), 100)
     net, rng = new_net()[0], seeded(5)
     total, on = torch.zeros(100), torch.ones(100, dtype=torch.bool)
-    used, score = torch.zeros(100), torch.zeros(100)
+    objective = torch.zeros(100)
     for _ in range(3000):
         world = runs.world
-        before = world.money.clone()
-        now = world.now.clone()
         order, _ = net.act(runs.view, look(runs.view, runs.belief), rng)
         step, results = world.step, {}
 
         def spy(*args, step=step, world=world, results=results):
             step(*args)
-            results["score"] = world.result().score
-            results["money"], results["now"] = world.money.clone(), world.now.clone()
+            results["objective"] = world.result().objective
 
         world.step = spy
         reward, done = runs.step(*order[:3])
         del world.step
         total += reward * on
-        used += on * (before - results["money"]) / money
-        used += on * (results["now"] - now) / minutes
-        score = torch.where(on & done, results["score"], score)
+        objective = torch.where(on & done, results["objective"], objective)
         on &= ~done
         if not on.any():
             break
     assert not on.any()
-    assert torch.allclose(total, score - 0.05 * used, atol=1e-4)
+    assert torch.allclose(total, objective, atol=1e-4)
+    assert objective.min() < 0 < objective.max()
     # The belief of the new projects belongs to them.
     exists = runs.world.state >= 0
     assert torch.equal(runs.belief.state.sum(3) > 0.5, exists)
@@ -300,8 +296,9 @@ def test_the_network_can_learn_one_order_for_each_state():
 
 
 # A small project with an exact best plan: 2 free modules, 2 equal workers, all bugs
-# are simple, and tests make no errors. Only money is short, in tenths of a draft.
-SKILL, MONEY, VALUES = 0.4, 40, (0.6, 0.4)
+# are simple, and tests make no errors. A job takes almost no time. The money is
+# enough for 4 drafts. It is counted in tenths of a draft, and each one costs $1.20.
+SKILL, MONEY, VALUES, TENTH = 0.4, 40, (0.6, 0.4), 1.2
 
 
 class SmallWorld(World):
@@ -328,16 +325,16 @@ def small_world(runs, seed=[100]):  # noqa: B006
         layer=project.layer * 0,
         value=value.expand(runs, -1).clone(),
         kinds=torch.eye(5, device=DEVICE)[0].expand(runs, -1).clone(),
-        minutes=one * 1e7,
-        # A context of 4K tokens has the factor 0.6.
-        money=one * 0.01 * 0.6 * (MONEY + 0.5) / 10,
+        hour=one,
+        money=one * TENTH * (MONEY + 0.5),
         **calm,
     )
     find = torch.ones_like(team.find)
     find[..., [0, 5]] = 0
     same = torch.ones_like(team.price)
     team = team._replace(
-        price=same * 0.01,
+        price=same * 10 * TENTH / 0.6,  # a context of 4K tokens has the factor 0.6
+        speed=same * 1e-3,
         skill=torch.full_like(team.skill, SKILL),
         find=find,
         silent=same * 0,
@@ -355,7 +352,7 @@ def best(one, two, money):
     def now(module):
         return 1.0 if "G" in module else SKILL if "U" in module else 0.0
 
-    price = 0.05 / (MONEY + 0.5)
+    price = points(TENTH, 0, 1)
     result = VALUES[0] * now(one) + VALUES[1] * now(two)
     for place, module in enumerate((one, two)):
         other = (one, two)[1 - place]

@@ -5,7 +5,7 @@ import math
 import pytest
 import torch
 
-from cheap_teams.lead import PRICE, more_odds
+from cheap_teams.lead import more_odds
 from cheap_teams.swe_dag import (
     BIT,
     BUG,
@@ -36,11 +36,14 @@ from cheap_teams.swe_dag import (
     World,
     compact_price,
     draw,
+    keep,
     play,
+    points,
     what,
     who,
 )
 from cheap_teams.swe_rules import depth_chance
+from cheap_teams.swe_scenes import projects
 
 NO_POST = MESSAGE[None, None]
 
@@ -50,20 +53,20 @@ def seeded(seed=0):
 
 
 def cheap(project):
-    """At most $8 for each project, so that a test does not play thousands of jobs."""
-    return project._replace(money=project.money.clamp(max=8))
+    """$3 for each project, so that a test does not play thousands of jobs."""
+    return project._replace(money=torch.full_like(project.money, 3))
 
 
 def pick(rng, allowed, weight=1.0):
     return torch.multinomial(allowed * weight, 1, generator=rng)[:, 0]
 
 
-def random_policy(rng, stop=0.002):
+def random_policy(rng, stop=0.002, pause=1.0):
     """Any allowed order. It delivers seldom, so the limits matter."""
 
     def choose(view):
         weight = torch.ones(view.items.shape[1])
-        weight[ITEM[DELIVER, 0, 0]] = stop
+        weight[ITEM[DELIVER, 0, 0]], weight[ITEM[WAIT, 0, 0]] = stop, pause
         item = pick(rng, view.items, weight)
         worker = pick(rng, who(view, item) + 1e-9)
         message = pick(rng, what(view, item, worker) + 1e-9)
@@ -92,7 +95,7 @@ def easy_world(runs, workers=1, seed=0, project=(), **team_changes):
     """Large limits, and nothing disturbs a job if `project` does not say so."""
     values, team = draw(seeded(seed), runs, workers)
     zero, one = torch.zeros(runs), torch.ones(runs)
-    calm = dict(money=zero + 1e3, minutes=values.minutes * 1e4)
+    calm = dict(money=zero + 1e3)
     calm |= dict(decay=zero, family=zero, copy=zero, overload=zero)
     calm |= dict(merge=one, read=one, mock=one)
     values = values._replace(**(calm | dict(project)))
@@ -217,7 +220,7 @@ def test_random_orders_never_pass_the_limits(workers):
         if world.done.all():
             break
         view = world.view()
-        assert (view.money >= -1e-6).all() and (view.minutes >= -1e-3).all()
+        assert (view.money >= -1e-6).all()
         assert view.items[:, ITEM[DELIVER, 0, 0]].all()
         idle = (view.job < 0).all(dim=1)
         assert not view.items[idle, ITEM[WAIT, 0, 0]].any()
@@ -226,8 +229,113 @@ def test_random_orders_never_pass_the_limits(workers):
     assert world.done.all()
     result = world.result()
     assert (result.score >= 0).all() and (result.score <= 1 + 1e-6).all()
-    spent = result.money / project.money + result.minutes / project.minutes
-    assert torch.allclose(result.objective, result.score - PRICE * spent)
+
+
+def deliver(view):
+    item = torch.full((len(view.money),), ITEM[DELIVER, 0, 0])
+    return item, item * 0
+
+
+def test_deliver_is_always_possible_and_an_empty_project_is_worth_0():
+    result = play(*draw(seeded(), 64, 10), deliver, seeded(1))
+    assert all((column == 0).all() for column in result)
+
+
+@pytest.mark.parametrize("name", ["20", "strong 1"])
+def test_nobody_passes_the_limit(name):
+    project, team = projects(seeded(), 200, name, limit=8)
+    result = play(project, team, random_policy(seeded(1)), seeded(2))
+    assert (result.money <= 8 + 1e-4).all() and not result.cut.any()
+    assert (result.money > 4).float().mean() > 0.5
+
+
+def test_fable_without_money_can_still_integrate_and_deliver():
+    project, team = projects(seeded(), 50, "strong 1", limit=8)
+    world = World(project, team, seeded(1))
+    set_team(world, skill=1.0)
+    world.team = world.team._replace(silent=torch.zeros(50, 1))
+    for module in [*range(10), *range(10)]:
+        can = world.items()[:, ITEM[DRAFT, module, 0]]
+        world.done = ~can  # the others wait
+        item = torch.full((50,), ITEM[DRAFT, module, 0])
+        world.step(item, item * 0)
+        world.step(torch.full((50,), ITEM[WAIT, 0, 0]), item * 0)
+        world.done[:] = False
+    assert not world.items()[:, :10].any() and (world.money >= 0).all()
+    order(world, INTEGRATE, 0, 0)
+    order(world, DELIVER, 0, 0)
+    assert (world.result().score > 0).all()
+
+
+def test_the_objective_has_the_prices_of_the_design():
+    project, team = projects(seeded(), 200, "5", limit=8, hour=5)
+    result = play(project, team, random_policy(seeded(1)), seeded(2))
+    spent = 0.1 * result.money + 5 * result.minutes / 60
+    assert torch.allclose(result.objective, result.score - spent / 100, atol=1e-6)
+    price = points(torch.tensor(20.0), torch.tensor(90.0), torch.tensor(5.0))
+    assert price.item() == pytest.approx(0.095)
+
+
+class Counted:
+    """Random orders of a busy team, that delivers only if nothing else is possible."""
+
+    def __init__(self, seed):
+        self.choose, self.steps = random_policy(seeded(seed), 1e-9, 0.01), 0
+
+    def __call__(self, view):
+        self.steps += 1
+        return self.choose(view)
+
+
+def test_a_long_project_is_not_cut():
+    policy = Counted(1)
+    project, team = projects(seeded(), 12, "20", limit=50)
+    result = play(project, team, policy, seeded(2))
+    assert policy.steps > 1500 and not result.cut.any()
+
+
+@pytest.mark.parametrize("name", ["20", "strong 1"])
+def test_the_guard_is_in_hours_and_the_same_for_all(name):
+    class Short(World):
+        guard = 60
+
+    assert World.guard == 24 * 60
+    project, team = projects(seeded(), 40, name, limit=200)
+    result = play(project, team, Counted(1), seeded(2), Short)
+    assert result.cut.all() and (result.minutes == 60).all()
+
+
+def test_a_short_project_does_not_change_a_long_one():
+    """4 runs give the same result alone, and beside 4 that deliver at once."""
+    project, team = projects(seeded(), 8, "20", limit=20)
+    first = torch.arange(4)
+
+    class Beside:
+        def __init__(self):
+            self.long = torch.arange(8) < 4
+
+        def keep(self, rows):
+            self.long = self.long[rows]
+
+        def __call__(self, view):
+            # The first possible order that is not to deliver, by the first worker.
+            weight = torch.arange(len(ITEM), 0, -1.0)
+            weight[ITEM[DELIVER, 0, 0]] = 0.5
+            item = (view.items * weight).argmax(dim=1)
+            item = torch.where(self.long, item, ITEM[DELIVER, 0, 0])
+            return item, who(view, item).long().argmax(dim=1)
+
+    together = play(project, team, Beside(), seeded(1))
+
+    def half(*_):
+        self = World(project, team, rng)
+        return keep(self, first)
+
+    policy, rng = Beside(), seeded(1)
+    policy.keep(first)
+    alone = play(keep(project, first), keep(team, first), policy, rng, half)
+    assert (alone.minutes > 60).all() and (together.money[4:] == 0).all()
+    assert all(torch.equal(a[:4], b) for a, b in zip(together, alone, strict=True))
 
 
 def test_the_same_seed_gives_the_same_result():
@@ -239,13 +347,13 @@ def test_the_same_seed_gives_the_same_result():
 
 
 def test_runs_that_go_on_alone_do_not_mix():
-    """Each run gets its own project back: the shares of its own limits stay legal."""
+    """Each run gets its own project back, with its own limit and value of an hour."""
     project, team = draw(seeded(5), 300, 5)
+    project = cheap(project)
     result = play(project, team, random_policy(seeded(6)), seeded(7))
-    spent = result.money / project.money + result.minutes / project.minutes
-    assert torch.allclose(result.objective, result.score - PRICE * spent, atol=1e-5)
-    assert (result.money <= project.money + 1e-6).all()
-    assert (result.minutes <= project.minutes + 1e-3).all()
+    spent = points(result.money, result.minutes, project.hour)
+    assert torch.allclose(result.objective, result.score - spent, atol=1e-5)
+    assert (result.money <= project.money + 1e-4).all()
 
 
 def test_a_wrong_ancestor_gives_nothing_for_its_descendants():
@@ -327,14 +435,15 @@ def test_no_result_costs_the_full_time_and_changes_nothing():
     assert (paid > 0).all() and (world.failed_jobs[:, 0, DRAFT] == 1).all()
 
 
-def test_a_job_that_runs_at_the_deadline_costs_money_but_gives_nothing():
-    world = easy_world(100, project={"minutes": torch.full((100,), 1e-6)})
+def test_a_job_that_runs_at_the_guard_costs_money_but_gives_nothing():
+    world = easy_world(100)
+    world.guard = 0.01
     set_team(world, skill=1.0)
     order(world, DRAFT, 0, 0)
     wait(world)
     result = world.result()
     assert world.done.all() and (result.score == 0).all() and (result.money > 0).all()
-    assert torch.allclose(result.minutes, world.project.minutes)
+    assert torch.allclose(result.minutes, torch.tensor(0.01)) and result.cut.all()
 
 
 def test_without_money_the_team_waits_for_the_last_job():
