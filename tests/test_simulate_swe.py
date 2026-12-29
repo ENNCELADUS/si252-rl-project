@@ -206,6 +206,21 @@ def test_a_step_past_an_edge_is_played(script, monkeypatch):
     assert rows(script, "SELECT * FROM swe_edges") == []
 
 
+def test_each_case_can_take_the_setting_of_another_limit(script, monkeypatch):
+    """With $8, the setting that starts no job is worse than the one of $20."""
+    monkeypatch.setattr(script, "ROUNDS", ((2, 16),))
+    good = {**middle("greedy"), "stop": 0.0}
+    nothing = {**good, "stop": 1e6}
+    for case, setting in (((8, 1), nothing), ((20, 1), good), ((20, 5), nothing)):
+        write(script, dict(greedy=0.0), "3", case, setting)
+    how = "share --teams 3 --directors greedy --limits 8 20 --hours 1".split()
+    run_main(script, monkeypatch, *how)
+    found = {case: script.tuned("greedy", "3", case) for case in ((8, 1), (20, 1))}
+    assert [setting for setting, _ in found.values()] == [good, good]
+    assert all(objective > 0 for _, objective in found.values())
+    assert script.tuned("greedy", "3", (20, 5)) == (nothing, 0.0)  # another hour
+
+
 def test_the_room_compares_with_the_fixed_workflow(script, monkeypatch, capsys):
     cases = ((0.5, 100), (1, 0.1))
     monkeypatch.setattr(script, "CASES", cases)

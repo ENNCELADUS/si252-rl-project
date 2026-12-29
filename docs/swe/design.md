@@ -251,6 +251,7 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 | **One Fable** | The best of the fixed, greedy and adaptive director for one Fable, and the RL policy that directs one Fable |
 
 - **All baselines get a planned end:** two new settings, the hours and the share of the money after which they start no new job, integrate and deliver. A third one says if they wait for the jobs that still run. A fourth one says how many workers share the price of time. Without it, they stop badly: at 10 points for each hour, the tuned heuristic with ten small models had 6.5 net points, and a plain stop after half an hour has 9.6.
+- **No case with a worse setting than its neighbor.** After the tuning of each case, the cases with the same value of an hour also try the settings that were found for the other limits. The tuning is a random search, and the limit often changes little.
 - **No grid that is too small.** If a tuned value is at an edge that can still move, one step past the edge plays 2,048 new projects against the tuned setting. If the 95% interval of the gain is above 0, the step plays 2,048 other new projects. If it is above 0 there too, the grid grows and that director and team are tuned again. Many tuned values are at an edge where they have no effect, so a rule without this test would not end.
 
 **Four sets of projects** with different seeds: training, tuning, 1,000 projects for the check of the room, and 1,000 projects for the results. Nothing is decided on the last set. All directors play the same projects.

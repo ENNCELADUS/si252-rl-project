@@ -203,7 +203,7 @@ def test_an_edge_that_can_move_is_found():
 ```
 
 - [ ] **Code.** One method `Director.over(view)` in the base class, so that all directors stop in the same way. A failed preparation is not repeated by the fixed workflow.
-- [ ] **Code.** Settings that can grow: `stop`, `patience`, `scarce`, `parallel` (up to 20), `testers`, `rounds`, `compact_at`, `bonus`, `retry`, `path`, `jobs`, and `hours` and `spend` only at their low end. The others have a natural end.
+- [ ] **Code.** Settings that can grow: `stop`, `patience`, `scarce`, `parallel` (up to 20), `testers`, `rounds`, `compact_at`, `bonus`, `retry`, `path`, `jobs`, `hours` and `spend` only at their low end, and `clean`, `drafts`, `drop`, `tries`, `hold` and `gate`. The others are switches or names.
 - [ ] Commit: `feat: let the baselines plan their end and prepare mocks`.
 
 ### Task 6: Tuning for each case
@@ -240,7 +240,7 @@ It runs on the WSL computer. **Files:** `results/results.sqlite`. Create `docs/s
 
 - [ ] **Speed first.** Run `simulate_swe.py speed`. From these numbers, calculate the time of the full tuning and of one training update, and write both into the roadmap. If the tuning and two trainings do not fit before January 6, make all rounds smaller by the same factor for all directors. The number of cases stays.
 - [ ] **Commit the ranges,** before the tuning starts.
-- [ ] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. For each step that helps, extend its grid by this step and tune that director and team again.
+- [ ] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. After it, run `share`, so that the cases with the same value of an hour compare their settings. For each step that helps, extend its grid by this step and tune that director and team again.
 - [ ] **Check the highest value of an hour.** If `idle` of the best baseline is above 10% at `hour = 15`, for `N` = 10 or for Fable, the highest value becomes 10, and only these cases are tuned again.
 - [ ] **Room.** On the 1,000 room projects: best fixed, broadcast, greedy, adaptive and informed for each team and case. Decide by [section 8](design.md#8-assumptions-to-test) of the design if the world changes once. No project may reach the guard in more than 1% of the runs of any director.
 - [ ] Write the room table and the decision into `results.md`. Check the roadmap items. Commit: `feat: tune the baselines for the new setup and check the room`.

@@ -321,6 +321,17 @@ def test_an_edge_that_can_move_is_found():
     assert (
         at_edge("fixed", {"hours": 0.25}) == at_edge("adaptive", {"bonus": 1.0}) == []
     )
+    ends = {**middle, "tries": 5.0, "hold": 0.85, "gate": 1.0}
+    assert past_edge("adaptive", ends) == {"tries": 8.0, "hold": 0.95, "gate": 0.3}
+    assert past_edge("greedy", {"hold": 0.7}) == {"hold": 0.85}
+    ends = {"clean": 2.0, "drafts": 2.0, "drop": 0.6, "gate": 1.0}  # `gate` is a switch
+    assert past_edge("fixed", ends) == {"clean": 3, "drafts": 3, "drop": 0.8}
+    # All other settings are switches, names, or can use all workers.
+    named = {"message", "writers", "choose", "mocks"}
+    for grid in GRID.values():
+        assert {k for k, v in grid.items() if len(v) > 1 and v != (0, 1)} - named <= {
+            *ENDS
+        }
     for name, grid in GRID.items():  # each edge has a next value, outside the grid
         for side in (0, -1):
             setting = {key: values[side] for key, values in grid.items()}

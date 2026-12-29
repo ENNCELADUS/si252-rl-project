@@ -148,6 +148,12 @@ ENDS = {
     "jobs": (0, math.inf),
     "hours": (0, 24),
     "spend": (0, 1),
+    "clean": (1, math.inf),
+    "drafts": (1, 3),  # a module has 3 places for them
+    "drop": (0, 1),
+    "tries": (0, math.inf),
+    "hold": (0, 1),
+    "gate": (0, NEVER),
 }
 # The next values outside these grids, to test if a wider grid helps.
 BEYOND = {
@@ -163,6 +169,12 @@ BEYOND = {
     "jobs": (0.15, 4.0),
     "hours": (0.1, 0.05),
     "spend": (0.1,),
+    "clean": (3,),
+    "drafts": (3,),
+    "drop": (0.8,),
+    "tries": (8.0,),
+    "hold": (0.85, 0.95),
+    "gate": (0.3,),
 }
 
 
@@ -177,6 +189,7 @@ def at_edge(name: str, setting: dict) -> list[str]:
         for key, value in setting.items()
         if key in ENDS
         and len(GRID[name][key]) > 1
+        and GRID[name][key] != (0, 1)  # a switch
         and is_in(value, (GRID[name][key][0], GRID[name][key][-1]))
         and not is_in(value, ENDS[key])
     ]

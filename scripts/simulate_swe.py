@@ -273,6 +273,38 @@ def tune_all(options):
         print(label(name, team, case), text, flush=True)
 
 
+def share(options):
+    """Each case can also take the setting that the tuning found for another limit with
+    the same value of an hour. This is one more last round of the tuning."""
+    runs, seed = ROUNDS[-1][1], TUNING + 100 * (len(ROUNDS) - 1)
+    for team, name in dict.fromkeys(job[:2] for job in selected(options)):
+        world, _ = scene(team)
+        for hour in options.hours:
+            cases = [
+                c for c in cases_of(team) if c[1] == hour and c[0] in options.limits
+            ]
+            if len(cases) < 2:
+                continue
+            found = [tuned(name, team, case)[0] for case in cases]
+            found = [s for i, s in enumerate(found) if s not in found[:i]]
+            table = {
+                key: torch.tensor([float(s[key]) for s in found], device=DEVICE)
+                for key in found[0]
+            }
+            rows = []
+            for case in cases:
+                here = projects(seeded(TUNING), runs, team, *case)
+                result = run(name, table, *here, seed, world=world)
+                value, empty = result.objective.mean(dim=1), idle(result).mean(dim=1)
+                i = value.argmax().item()
+                text = json.dumps(found[i])
+                changed = found[i] != tuned(name, team, case)[0]
+                rows.append((name, team, *case, text, value[i].item(), empty[i].item()))
+                text = f"{100 * value[i].item():6.2f}  {'changed' if changed else ''}"
+                print(label(name, team, case), text, flush=True)
+            store("swe_tuned", (*KEYS, "setting", "objective", "idle"), rows, 4)
+
+
 def edges(options):
     """Does one step past the edge of a grid help the tuned settings? A gain counts only
     if both sets of new projects show it. The second set is for the steps that helped on
@@ -806,6 +838,7 @@ def chart(_):
 PARTS = {
     "speed": speed,
     "tune": tune_all,
+    "share": share,
     "edges": edges,
     "room": room,
     "train": train_policy,
