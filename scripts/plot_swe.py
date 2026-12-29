@@ -198,8 +198,20 @@ def frontier():
     figure.canvas.draw()  # The labels need the final places of the panels.
     figure.set_layout_engine("none")
     for axis, hour in zip(axes, HOURS, strict=True):
-        points = [p for (_, case), p in found.items() if case[1] == hour]
-        write_near(axis, [(d, s, f"{h:.1f} h") for s, d, h in points])
+        texts = []
+        for team in TEAMS:
+            own = []
+            for limit in LIMITS:
+                score, dollars, hours = found[team, (limit, hour)]
+                text = f"{hours:.1f} h"
+                # Points of one team at almost the same place share a label.
+                if not any(
+                    text == other and abs(score - s) < 1 and abs(dollars / d - 1) < 0.1
+                    for d, s, other in own
+                ):
+                    own.append((dollars, score, text))
+            texts += own
+        write_near(axis, texts)
     save(figure, "swe-frontier.png")
 
 

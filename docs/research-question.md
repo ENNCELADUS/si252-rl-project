@@ -6,7 +6,9 @@ The **SWE theory** is the main part: many cheap models build one software projec
 
 > A team of up to 20 small models and one strong model build the same software project, with the same money limit. For which limits and which value of time is the team better? Can one rule learned by RL direct the team better than workflows and heuristics that are tuned for each case?
 
-The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H17, and what would make this part fail. This part is a simulation, and calls no model. Score, dollars and hours are three separate results. The [plan](swe/plan.md) says how the new runs give the answers.
+The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H17, and what would make this part fail. This part is a simulation, and calls no model. Score, dollars and hours are three separate results. 
+
+**Answer.** The team is better with a small limit: with $8 and 1 point for an hour, ten small models with RL get 9 points more than one strong model. The border is between $8 and $20. Above it, the strong model has the higher score, but it costs more. One learned rule is better than the tuned workflows and heuristics for ten and twenty small models, in each of the 12 cases. H13 to H17 all hold. The [results](swe/results.md) have the numbers, and the cases where RL or the team does not win.
 
 ## OI experiment
 

@@ -338,7 +338,7 @@ The files stay: `swe_dag.py` (world), `swe_rules.py` (T1 to T4), `swe_belief.py`
 
 ## 11. What is removed
 
-These parts of the earlier setup go away. Git keeps them. The documents and the figures are already removed. The code, the policies and the tables follow with task 1 of the [plan](plan.md).
+These parts of the earlier setup go away. Git keeps them. All of them are removed.
 
 - **Code:** the four old tiers and their prices, the deadline and its settings, the strong model without a limit, the scenes with more money and other false alarms, and the old win map. No switch selects an old setup.
 - **Results:** `docs/swe/results.md`, all `docs/figures/swe-*.png`, the two trained policies, and all tables `swe_…` in `results/results.sqlite`. The tables of the OI experiment stay. New files with the same names come only from the new run.

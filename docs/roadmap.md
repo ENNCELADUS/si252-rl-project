@@ -8,7 +8,7 @@ The first design of the OI experiment had RL only as advice, and DeepSeek withou
 
 ### SWE theory
 
-The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everything runs again. The earlier setup with its results is in Git at `5bca4db`. The [plan](swe/plan.md) has the tasks.
+The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everything ran again. The earlier setup with its results is in Git at `5bca4db`. The [plan](swe/plan.md) has the tasks.
 
 - [x] **World and theory.** One price list, the same money limit for both sides, no deadline, a stated value of an hour, the formal problem, and T1 to T4 with the new numbers (tasks 1 to 4).
   - The [world](../src/cheap_teams/swe_dag.py) has all of this, and its [tests](../tests/test_swe_dag.py) pass. The [theory](swe/theory.md) has the formal problem, a new T2, and examples with the new numbers.
@@ -20,8 +20,8 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
   - There is room, so the world stays: with ten small models, the adaptive heuristic is 2.9 points better than the best fixed workflow, and the informed one 4.9 ([results](swe/results.md#room-for-a-better-director)). The tunings add up to about 20 hours for one process, and we ran two on one card. A training needs about 3 hours for each seed.
 - [x] **Policy and PPO.** One policy for all teams, limits and values of time, with 2 seeds (tasks 9 and 10).
   - Both trainings ended without a warning: `results/swe_policy_seed_0.pt` and `results/swe_policy_seed_1.pt`, with their checks in `swe_training`.
-- [ ] **Full run.** All outputs with the mechanism and stress checks, and the results. Settles H13 to H17 (tasks 11 and 12).
-  - Now: the final runs on the WSL computer.
+- [x] **Full run.** All outputs with the mechanism and stress checks, and the results. Settles H13 to H17 (tasks 11 and 12).
+  - H13 to H17 all hold in simulation ([results](swe/results.md)). RL is 1.9 to 2.8 points better than the best heuristic for ten and twenty small models. Ten small models beat one Fable in score with $8, and lose above $20.
 
 ### OI experiment
 

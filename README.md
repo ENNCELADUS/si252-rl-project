@@ -18,7 +18,7 @@ Read them in this order.
 | [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
 | [SWE design](docs/swe/design.md) | How do up to 20 small models build one software project in simulation? |
 | [SWE results](docs/swe/results.md) | What did the simulation of the software project show? |
-| [SWE plan](docs/swe/plan.md) | How do we change the simulation to the present design, and run everything again? |
+| [SWE plan](docs/swe/plan.md) | How did we change the simulation to the present design, and run everything again? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
 | [OI results](docs/oi/results.md) | What did the simulation show? |
@@ -50,7 +50,18 @@ uv run --locked python -m pytest -q -rs
 
 ## Simulation
 
-**SWE theory.** The code still has an earlier setup. The [plan](docs/swe/plan.md) replaces it, and runs everything again. There are no results of the present [design](docs/swe/design.md) yet. `python scripts/simulate_swe.py --help` shows all parts.
+**SWE theory.** With $8, ten small models that an RL policy directs get a higher score than one strong model. With $50 or more, the strong model is better. The policy is better than all tuned workflows and heuristics for ten and twenty small models ([results](docs/swe/results.md)). These commands make all of it again, and need an NVIDIA card:
+
+```sh
+uv run --locked python scripts/simulate_swe.py tune edges room
+uv run --locked python scripts/simulate_swe.py tune edges --teams "10/channel /10" "10/posts lose more" "10/no messages" "10/free memory"
+uv run --locked python scripts/simulate_swe.py train --seed 0
+uv run --locked python scripts/simulate_swe.py train --seed 1
+uv run --locked python scripts/simulate_swe.py heat compare gaps checks use chart
+uv run --locked python scripts/plot_swe.py
+```
+
+A training needs about 3 hours on an RTX 4060, and the tuning about 20. Two processes side by side give the most speed on one card. `python scripts/simulate_swe.py --help` shows how to run single parts, teams and cases.
 
 **OI experiment.** This trains the RL rule and makes the results and figures again. You can also name single parts, for example `worlds figures`:
 
@@ -103,5 +114,5 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/scorer.py`: the official score of a program
 - `scripts/`: programs that make the results
 - `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
-- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment.
+- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.
