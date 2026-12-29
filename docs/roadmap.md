@@ -12,13 +12,16 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 
 - [x] **World and theory.** One price list, the same money limit for both sides, no deadline, a stated value of an hour, the formal problem, and T1 to T4 with the new numbers (tasks 1 to 4).
   - The [world](../src/cheap_teams/swe_dag.py) has all of this, and its [tests](../tests/test_swe_dag.py) pass. The [theory](swe/theory.md) has the formal problem, a new T2, and examples with the new numbers.
-- [ ] **Baselines.** A planned end, mocks and larger grids. All baselines tuned for each team in each of the 12 cases (tasks 5 and 6).
+- [x] **Baselines.** A planned end, mocks and larger grids. All baselines tuned for each team in each of the 12 cases (tasks 5 and 6).
+  - 404 settings are in `swe_tuned`. The simple greedy rule is better than the adaptive heuristic for each team ([results](swe/results.md#room-for-a-better-director)).
 - [x] **Review.** One review of the changed model by Codex, before the long runs (task 7).
   - It made 23 findings, and 19 of them led to a change, in `aab98d8`. The worst one: a price of 0 for the money switched the heuristics off in 24 of 64 trials. Four rules stay: the random draws of a project depend on its batch, 3 of 10,000 projects have no hub, a job can pass 128K tokens once, and a last test needs money for a fix.
-- [ ] **Check of the room.** The speed of long projects, the tuning run, the grid edges, and the share of projects without a job (task 8).
-  - Now: the tuning runs on the WSL computer.
-- [ ] **Policy and PPO.** One policy for all teams, limits and values of time, with 2 seeds (tasks 9 and 10).
+- [x] **Check of the room.** The speed of long projects, the tuning run, the grid edges, and the share of projects without a job (task 8).
+  - There is room, so the world stays: with ten small models, the adaptive heuristic is 2.9 points better than the best fixed workflow, and the informed one 4.9 ([results](swe/results.md#room-for-a-better-director)). The tunings add up to about 20 hours for one process, and we ran two on one card. A training needs about 3 hours for each seed.
+- [x] **Policy and PPO.** One policy for all teams, limits and values of time, with 2 seeds (tasks 9 and 10).
+  - Both trainings ended without a warning: `results/swe_policy_seed_0.pt` and `results/swe_policy_seed_1.pt`, with their checks in `swe_training`.
 - [ ] **Full run.** All outputs with the mechanism and stress checks, and the results. Settles H13 to H17 (tasks 11 and 12).
+  - Now: the final runs on the WSL computer.
 
 ### OI experiment
 

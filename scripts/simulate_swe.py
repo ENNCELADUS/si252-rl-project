@@ -160,13 +160,15 @@ def _tune(name, team, case, rounds):
     return setting, value[best[0]].item(), idle(result)[best[0]].mean().item()
 
 
-def store(table, columns, rows, keys):
-    """Replaces the rows with the same first `keys` columns, or all rows if it is 0."""
+def store(table, columns, rows, keys, old=()):
+    """Replaces the rows with the same first `keys` columns, or all rows if it is 0.
+    `old` has more keys to delete, also if they get no new row."""
     names, marks = ", ".join(columns), ", ".join("?" * len(columns))
     same = " AND ".join(f"{c} = ?" for c in columns[:keys]) or "TRUE"
     with closing(sqlite3.connect(DATABASE, timeout=60)) as db, db:
         db.execute(f"CREATE TABLE IF NOT EXISTS {table} ({names})")
-        db.executemany(f"DELETE FROM {table} WHERE {same}", [r[:keys] for r in rows])
+        old = [*old, *(r[:keys] for r in rows)]
+        db.executemany(f"DELETE FROM {table} WHERE {same}", old)
         db.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
 
 
@@ -302,9 +304,8 @@ def edges(options):
                 print(label(name, team, case), text, flush=True)
                 if gain <= error:
                     del steps[key]
-        if rows:
-            columns = ("setting", "value", "step", "seed", "gain", "error")
-            store("swe_edges", (*KEYS, *columns), rows, 4)
+        columns = ("setting", "value", "step", "seed", "gain", "error")
+        store("swe_edges", (*KEYS, *columns), rows, 4, old=[(name, team, *case)])
         helped += len(steps)
         for key in steps:
             print(label(name, team, case), f"a wider grid of {key} helps", flush=True)

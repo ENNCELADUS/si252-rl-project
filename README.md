@@ -17,6 +17,7 @@ Read them in this order.
 | [Research question](docs/research-question.md) | What do we study, and what counts as a win? |
 | [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
 | [SWE design](docs/swe/design.md) | How do up to 20 small models build one software project in simulation? |
+| [SWE results](docs/swe/results.md) | What did the simulation of the software project show? |
 | [SWE plan](docs/swe/plan.md) | How do we change the simulation to the present design, and run everything again? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |

@@ -196,21 +196,14 @@ def test_an_edge_counts_only_if_both_sets_show_a_gain(script, monkeypatch, capsy
 def test_a_step_past_an_edge_is_played(script, monkeypatch):
     monkeypatch.setattr(script, "EDGE_PROJECTS", 16)
     write(script, dict(greedy=0.2), "3", (8, 5), {**middle("greedy"), "hours": 0.25})
-    run_main(
-        script,
-        monkeypatch,
-        "edges",
-        "--teams",
-        "3",
-        "--directors",
-        "greedy",
-        "--limits",
-        "8",
-        "--hours",
-        "5",
-    )
+    how = ["edges", *"--teams 3 --directors greedy --limits 8 --hours 5".split()]
+    run_main(script, monkeypatch, *how)
     (row, *_) = rows(script, "SELECT setting, value, step, gain, error FROM swe_edges")
     assert row[:3] == ("hours", 0.25, 0.1) and row[3] != 0 and row[4] > 0
+    # A new tuning that is not at an edge leaves no old row.
+    write(script, dict(greedy=0.2), "3", (8, 5), middle("greedy"))
+    run_main(script, monkeypatch, *how)
+    assert rows(script, "SELECT * FROM swe_edges") == []
 
 
 def test_the_room_compares_with_the_fixed_workflow(script, monkeypatch, capsys):
