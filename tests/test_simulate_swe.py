@@ -167,10 +167,10 @@ def test_an_edge_counts_only_if_both_sets_show_a_gain(script, monkeypatch, capsy
     played = []
 
     def run(name, table, project, team, seed, world):
-        """`stop` helps on both sets, `jobs` only on the first, `retry` on none."""
-        first = not played
+        """`stop` helps on both sets, `jobs` hurts on the second, `retry` on both."""
+        sign = -1 if played else 1
         played.append((len(table["stop"]), project.money.sum().item()))
-        gain = 0.1 * (table["stop"] > top[0]) + 0.1 * first * (table["jobs"] > top[1])
+        gain = 0.1 * (table["stop"] > top[0]) + 0.1 * sign * (table["jobs"] > top[1])
         noise = 0.01 * torch.randn(len(gain), len(project.money))
         objective = gain[:, None] - 0.1 * (table["retry"] > 0.9)[:, None] + noise
         return script.Result(*[objective] * len(script.Result._fields))
