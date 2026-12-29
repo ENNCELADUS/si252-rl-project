@@ -31,11 +31,13 @@ from cheap_teams.swe_dag import (
 )
 from cheap_teams.swe_directors import (
     DIRECTORS,
+    ENDS,
     GRID,
     NEVER,
     Adaptive,
     Fixed,
     at_edge,
+    past_edge,
     reach,
     settings,
 )
@@ -310,6 +312,18 @@ def test_an_edge_that_can_move_is_found():
         (dict(patience=0.9700000286102295), ["patience"]),  # as a tensor gives it
     ):
         assert at_edge("adaptive", {**middle, **change}) == found
+    assert past_edge("adaptive", {**middle, "jobs": 2.0, "hours": 0.25}) == {
+        "jobs": 4.0,
+        "hours": 0.1,
+    }
+    for name, grid in GRID.items():  # each edge has a next value, outside the grid
+        for side in (0, -1):
+            setting = {key: values[side] for key, values in grid.items()}
+            steps = past_edge(name, setting)
+            assert list(steps) == at_edge(name, setting)
+            for key, step in steps.items():
+                assert step < min(grid[key]) if side == 0 else step > max(grid[key])
+                assert ENDS[key][0] <= step <= ENDS[key][1]
     assert at_edge("greedy", {"patience": 0.0, "path": 0.0}) == []  # no choice
     assert at_edge("broadcast", {"testers": 99.0}) == []
 

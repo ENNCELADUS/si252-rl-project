@@ -35,7 +35,7 @@ from cheap_teams.swe_dag import (
     tables,
     who,
 )
-from cheap_teams.swe_directors import DIRECTORS, END, GRID, at_edge, near, settings
+from cheap_teams.swe_directors import DIRECTORS, END, GRID, near, past_edge, settings
 from cheap_teams.swe_ppo import (
     Learned,
     Runs,
@@ -63,6 +63,7 @@ TRAINED = (*map(str, SIZES), "strong 1")  # the teams that the policy directs
 SEEDS = (0, 1)  # of the policies
 # Seeds of the projects. The decision about the world uses ROOM, so FINAL is separate.
 TUNING, ROOM, FINAL, TRAINING = 1_000, 2_000, 5_000, 10_000
+EDGES, EDGE_PROJECTS = (1_600, 1_700), 2_048  # two sets for the steps past an edge
 PROJECTS, PLAYS = 1_000, 4  # for the room and the results, and plays for the results
 CHECKED = 256  # tuning projects for each check during the training
 COPIES = 400  # updates that copy the heuristic
@@ -271,14 +272,43 @@ def tune_all(options):
 
 
 def edges(options):
-    """The tuned settings at an edge of the grid that can still move."""
-    count = 0
+    """Does one step past the edge of a grid help the tuned settings? A gain counts only
+    if both sets of new projects show it. The second set is for the steps that helped on
+    the first one."""
+    count = helped = 0
     for team, name, case in selected(options):
         setting, _ = tuned(name, team, case)
-        for key in at_edge(grid_of(name), setting):
-            count += 1
-            print(label(name, team, case), f"{key} = {setting[key]}", flush=True)
-    print(count, "settings at an edge")
+        steps = past_edge(grid_of(name), setting)
+        count += len(steps)
+        world, rows = scene(team)[0], []
+        for seed in EDGES:
+            if not steps:
+                break
+            table = load(name, team, case)
+            table = {k: v.repeat(1 + len(steps)) for k, v in table.items()}
+            for row, (key, step) in enumerate(steps.items(), 1):
+                table[key][row] = step
+            here = projects(seeded(seed), EDGE_PROJECTS, team, *case)
+            objective = run(name, table, *here, seed + 7, world=world).objective
+            for (key, step), values in zip(
+                list(steps.items()), objective[1:], strict=True
+            ):
+                gain, error = interval(values - objective[0])
+                rows.append(
+                    (name, team, *case, key, setting[key], step, seed, gain, error)
+                )
+                text = f"{key} {setting[key]:g} -> {step:g} "
+                text += f" {100 * gain:+.2f} ± {100 * error:.2f}"
+                print(label(name, team, case), text, flush=True)
+                if gain <= error:
+                    del steps[key]
+        if rows:
+            columns = ("setting", "value", "step", "seed", "gain", "error")
+            store("swe_edges", (*KEYS, *columns), rows, 4)
+        helped += len(steps)
+        for key in steps:
+            print(label(name, team, case), f"a wider grid of {key} helps", flush=True)
+    print(f"{helped} of {count} steps past an edge help")
 
 
 def speed(options):
@@ -797,7 +827,7 @@ def main():
         nargs="+",
         choices=[*DIRECTORS, "informed"],
         default=[*DIRECTORS, "informed"],
-        help="tune only these, and show only their edges",
+        help="tune only these, and check only their edges",
     )
     only = dict(nargs="+", type=float, help="only the cases with these values")
     parser.add_argument("--limits", choices=LIMITS, default=LIMITS, **only)

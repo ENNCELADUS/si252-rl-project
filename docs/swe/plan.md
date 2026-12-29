@@ -226,7 +226,7 @@ Tables: `swe_tuned(director, team, limit_usd, hour, setting, objective, idle)`, 
 - [ ] **Tests,** with 2 cases, 2 small rounds and few projects on the processor: each case gets its own setting. The same seed gives the same settings. A case that is tuned alone gives the same setting as in a batch with the other case.
 - [ ] **Code.** All cases of a director and a team go through the same rounds in one batch, on the same projects. `ROUNDS = ((64, 48), (32, 128), (16, 256), (4, 1024))`: settings and projects for each case. Each director gets the same rounds.
 - [ ] **New part `speed`:** for each team at (`$8`, 1), (`$50`, 5) and (`$150`, 1), 256 projects with one middle setting. It prints orders, hours, seconds and the share that the guard cut.
-- [ ] **New part `edges`:** prints each tuned setting that `at_edge` finds, with its team and case.
+- [ ] **New part `edges`:** plays one step past each edge that `at_edge` finds, by the rule in [the design](design.md), and stores the gains in `swe_edges`.
 - [ ] Commit: `feat: tune each baseline for each limit and value of time`.
 
 ### Task 7: Review before the long runs
@@ -240,7 +240,7 @@ It runs on the WSL computer. **Files:** `results/results.sqlite`. Create `docs/s
 
 - [ ] **Speed first.** Run `simulate_swe.py speed`. From these numbers, calculate the time of the full tuning and of one training update, and write both into the roadmap. If the tuning and two trainings do not fit before January 6, make all rounds smaller by the same factor for all directors. The number of cases stays.
 - [ ] **Commit the ranges,** before the tuning starts.
-- [ ] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. For each setting that is found, extend its grid by one step and tune that director and team again, until the list is empty.
+- [ ] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. For each step that helps, extend its grid by this step and tune that director and team again.
 - [ ] **Check the highest value of an hour.** If `idle` of the best baseline is above 10% at `hour = 15`, for `N` = 10 or for Fable, the highest value becomes 10, and only these cases are tuned again.
 - [ ] **Room.** On the 1,000 room projects: best fixed, broadcast, greedy, adaptive and informed for each team and case. Decide by [section 8](design.md#8-assumptions-to-test) of the design if the world changes once. No project may reach the guard in more than 1% of the runs of any director.
 - [ ] Write the room table and the decision into `results.md`. Check the roadmap items. Commit: `feat: tune the baselines for the new setup and check the room`.

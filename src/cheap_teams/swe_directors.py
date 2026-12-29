@@ -147,6 +147,21 @@ ENDS = {
     "hours": (0, 24),
     "spend": (0, 1),
 }
+# The next value below and above each of these grids, to test if a wider grid helps.
+BEYOND = {
+    "stop": (None, 100.0),
+    "patience": (None, 0.99),
+    "scarce": (None, 3.0),
+    "testers": (None, 8),
+    "rounds": (None, 5),
+    "compact_at": (8_000, 100_000),
+    "bonus": (None, 1.0),
+    "retry": (None, 1.0),
+    "path": (None, 4.0),
+    "jobs": (0.15, 4.0),
+    "hours": (0.1, None),
+    "spend": (0.1, None),
+}
 
 
 def at_edge(name: str, setting: dict) -> list[str]:
@@ -163,6 +178,15 @@ def at_edge(name: str, setting: dict) -> list[str]:
         and is_in(value, (GRID[name][key][0], GRID[name][key][-1]))
         and not is_in(value, ENDS[key])
     ]
+
+
+def past_edge(name: str, setting: dict) -> dict:
+    """For each setting at such an edge, the next value outside the grid."""
+    steps = {}
+    for key in at_edge(name, setting):
+        low, *_, high = GRID[name][key]
+        steps[key] = BEYOND[key][setting[key] > (low + high) / 2]
+    return steps
 
 
 def settings(name: str, count: int, device, seed: int = 0) -> dict:

@@ -28,7 +28,7 @@ from cheap_teams.swe_dag import (
     tables,
     who,
 )
-from cheap_teams.swe_directors import GRID, at_edge
+from cheap_teams.swe_directors import GRID
 from cheap_teams.swe_ppo import make
 from cheap_teams.swe_scenes import projects
 
@@ -159,18 +159,58 @@ def test_a_missing_row_is_named(script):
         script.load("adaptive", "10", (50, 5))
 
 
-def test_edges_prints_the_settings_that_can_move(script, monkeypatch, capsys):
-    top = GRID["adaptive"]["stop"][-1]
-    setting = {**middle("adaptive"), "stop": top}
-    assert at_edge("adaptive", setting) == ["stop"]
+def test_an_edge_counts_only_if_both_sets_show_a_gain(script, monkeypatch, capsys):
+    top = GRID["adaptive"]["stop"][-1], GRID["adaptive"]["jobs"][-1]
+    setting = {**middle("adaptive"), "stop": top[0], "jobs": top[1], "retry": 0.8}
     write(script, dict(adaptive=0.2), "10", (8, 1), middle("adaptive"))
     write(script, dict(adaptive=0.2), "10", (8, 5), setting)
+    played = []
+
+    def run(name, table, project, team, seed, world):
+        """`stop` helps on both sets, `jobs` only on the first, `retry` on none."""
+        first = not played
+        played.append((len(table["stop"]), project.money.sum().item()))
+        gain = 0.1 * (table["stop"] > top[0]) + 0.1 * first * (table["jobs"] > top[1])
+        noise = 0.01 * torch.randn(len(gain), len(project.money))
+        objective = gain[:, None] - 0.1 * (table["retry"] > 0.9)[:, None] + noise
+        return script.Result(*[objective] * len(script.Result._fields))
+
+    monkeypatch.setattr(script, "run", run)
     how = "--teams", "10", "--directors", "adaptive", "--limits", "8"
     run_main(script, monkeypatch, "edges", *how, "--hours", "1", "5")
-    *found, total = capsys.readouterr().out.splitlines()
-    assert len(found) == 1 and total.startswith("1 ")
-    for part in ("10", "adaptive", "$8", " 5 ", f"stop = {top}"):
-        assert part in found[0]
+    # The second set is only for the steps that helped on the first one.
+    assert [count for count, _ in played] == [4, 3]
+    stored = rows(
+        script, "SELECT hour, setting, value, step, gain, error FROM swe_edges"
+    )
+    keys = [row[1] for row in stored]
+    assert sorted(keys) == ["jobs", "jobs", "retry", "stop", "stop"]
+    assert {row[0] for row in stored} == {5}
+    for _, key, value, step, gain, error in stored:
+        assert step > value and 0 < error < 0.01
+        assert gain == pytest.approx({"retry": -0.1}.get(key, gain), abs=0.01)
+    *_, found, total = capsys.readouterr().out.splitlines()
+    assert "stop" in found and "$8" in found and total.startswith("1 of 3 ")
+
+
+def test_a_step_past_an_edge_is_played(script, monkeypatch):
+    monkeypatch.setattr(script, "EDGE_PROJECTS", 16)
+    write(script, dict(greedy=0.2), "3", (8, 5), {**middle("greedy"), "hours": 0.25})
+    run_main(
+        script,
+        monkeypatch,
+        "edges",
+        "--teams",
+        "3",
+        "--directors",
+        "greedy",
+        "--limits",
+        "8",
+        "--hours",
+        "5",
+    )
+    (row, *_) = rows(script, "SELECT setting, value, step, gain, error FROM swe_edges")
+    assert row[:3] == ("hours", 0.25, 0.1) and row[3] != 0 and row[4] > 0
 
 
 def test_the_room_compares_with_the_fixed_workflow(script, monkeypatch, capsys):
