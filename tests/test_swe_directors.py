@@ -324,8 +324,9 @@ def test_an_edge_that_can_move_is_found():
     ends = {**middle, "tries": 5.0, "hold": 0.85, "gate": 1.0}
     assert past_edge("adaptive", ends) == {"tries": 8.0, "hold": 0.95, "gate": 0.3}
     assert past_edge("greedy", {"hold": 0.7}) == {"hold": 0.85}
-    ends = {"clean": 2.0, "drafts": 2.0, "drop": 0.6, "gate": 1.0}  # `gate` is a switch
-    assert past_edge("fixed", ends) == {"clean": 3, "drafts": 3, "drop": 0.8}
+    # `gate` is a switch here, and a module has places for 3 drafts.
+    ends = {"clean": 2.0, "drafts": 3.0, "drop": 0.6, "gate": 1.0}
+    assert past_edge("fixed", ends) == {"clean": 3, "drop": 0.8}
     # All other settings are switches, names, or can use all workers.
     named = {"message", "writers", "choose", "mocks"}
     for grid in GRID.values():

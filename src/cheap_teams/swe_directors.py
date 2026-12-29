@@ -73,7 +73,7 @@ GRID = {
         "message": tuple(range(len(MESSAGES))),  # the first one is no message
         "read_tests": (0, 1),  # do testers read too?
         "gate": (0, 1),
-        "drafts": (1, 2),
+        "drafts": (1, 2, 3),
         "rounds": (0, 1, 2, 3),  # fixes of one candidate
         "recheck": (0, 1),  # an integration test after a parent changed
         "compact_at": (12_000, 20_000, 32_000, 64_000),
@@ -92,7 +92,7 @@ GRID = {
         "message": (LEVELS["full all"],),
         "read_tests": (1,),
         "gate": (0, 1),
-        "drafts": (1, 2),
+        "drafts": (1, 2, 3),
         "rounds": (0, 1, 2, 3),
         "recheck": (0, 1),
         "compact_at": (12_000, 20_000, 32_000, 64_000),
@@ -170,7 +170,6 @@ BEYOND = {
     "hours": (0.1, 0.05),
     "spend": (0.1,),
     "clean": (3,),
-    "drafts": (3,),
     "drop": (0.8,),
     "tries": (8.0,),
     "hold": (0.85, 0.95),

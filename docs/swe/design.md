@@ -244,7 +244,7 @@ Nobody sees the hidden states, the true values of a worker or the score. The val
 | Baseline | What it does |
 |---|---|
 | **Broadcast** | All free workers test, and everybody reads all full posts |
-| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, reject by one report or by a majority, message level and number, with or without a gate, 1 or 2 drafts, clean rounds, 0 to 3 fixes, a test again after a parent changed, compact at a fixed length, **mocks for no module, for modules with parents or for all**. The order of the modules is fixed at the start. It can leave out a fixed share of the modules. Workers get jobs at random, by public score, or by score for writing and by price for tests. |
+| **Best fixed workflow** | The best one of a grid: 1, 2, 3 or 5 testers, reject by one report or by a majority, message level and number, with or without a gate, 1 to 3 drafts, clean rounds, 0 to 3 fixes, a test again after a parent changed, compact at a fixed length, **mocks for no module, for modules with parents or for all**. The order of the modules is fixed at the start. It can leave out a fixed share of the modules. Workers get jobs at random, by public score, or by score for writing and by price for tests. |
 | **Greedy** | The job with the highest expected gain for each dollar, from the belief filter |
 | **Adaptive heuristic** | The belief filter, the critical path and the thresholds of T1 to T3. This is the main opponent. |
 | **Informed heuristic** | The same, but it knows the true values of the workers. It is not a fair opponent. |
