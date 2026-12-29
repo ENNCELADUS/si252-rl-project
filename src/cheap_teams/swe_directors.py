@@ -83,6 +83,7 @@ GRID = {
         "choose": (0, 1, 2),  # random, best score, best writer and cheapest tester
         "mocks": (0, 1, 2),  # for no module, modules with parents, all modules
         **END,
+        "hours": (0.1, *END["hours"]),
     },
     "broadcast": {
         "testers": (99,),
@@ -101,6 +102,7 @@ GRID = {
         "choose": (0, 1, 2),
         "mocks": (0, 1, 2),
         **END,
+        "hours": (0.1, *END["hours"]),
     },
     "greedy": {
         "tries": (0.0,),  # plan nothing: the value of a module as it is now
@@ -118,7 +120,7 @@ GRID = {
     },
     "adaptive": {
         "tries": (0.0, 1.0, 2.0, 3.0, 5.0),  # planned programs. 0 is the greedy one.
-        "bonus": (0.0, 0.25, 0.5, 0.75),  # what a draft is worth if a fix can follow
+        "bonus": (0.0, 0.25, 0.5, 0.75, 1.0),  # worth of a draft if a fix can follow
         "hold": (0.0, 0.5, 0.7, 0.85),  # belief before the first integration
         "gate": (1.0, 3.0, 10.0, 30.0, NEVER),  # price of a wait in T1, in drafts
         "path": (0.0, 0.5, 2.0),  # weight of the critical path
@@ -147,20 +149,20 @@ ENDS = {
     "hours": (0, 24),
     "spend": (0, 1),
 }
-# The next value below and above each of these grids, to test if a wider grid helps.
+# The next values outside these grids, to test if a wider grid helps.
 BEYOND = {
-    "stop": (None, 100.0),
-    "patience": (None, 0.99),
-    "scarce": (None, 3.0),
-    "testers": (None, 8),
-    "rounds": (None, 5),
+    "stop": (100.0,),
+    "patience": (0.99,),
+    "scarce": (3.0,),
+    "testers": (8,),
+    "rounds": (5,),
     "compact_at": (8_000, 100_000),
-    "bonus": (None, 1.0),
-    "retry": (None, 1.0),
-    "path": (None, 4.0),
+    "bonus": (1.0,),
+    "retry": (1.0,),
+    "path": (4.0,),
     "jobs": (0.15, 4.0),
-    "hours": (0.1, None),
-    "spend": (0.1, None),
+    "hours": (0.1, 0.05),
+    "spend": (0.1,),
 }
 
 
@@ -185,7 +187,8 @@ def past_edge(name: str, setting: dict) -> dict:
     steps = {}
     for key in at_edge(name, setting):
         low, *_, high = GRID[name][key]
-        steps[key] = BEYOND[key][setting[key] > (low + high) / 2]
+        up = setting[key] > (low + high) / 2
+        steps[key] = next(v for v in BEYOND[key] if (v > high if up else v < low))
     return steps
 
 

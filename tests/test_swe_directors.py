@@ -316,6 +316,11 @@ def test_an_edge_that_can_move_is_found():
         "jobs": 4.0,
         "hours": 0.1,
     }
+    # The grids that grew after the first tuning, and their next steps.
+    assert past_edge("fixed", {"hours": 0.1}) == {"hours": 0.05}
+    assert (
+        at_edge("fixed", {"hours": 0.25}) == at_edge("adaptive", {"bonus": 1.0}) == []
+    )
     for name, grid in GRID.items():  # each edge has a next value, outside the grid
         for side in (0, -1):
             setting = {key: values[side] for key, values in grid.items()}
