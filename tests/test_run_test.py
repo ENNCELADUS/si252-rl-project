@@ -60,6 +60,29 @@ def test_failed_runs_are_repeated_and_an_incomplete_block_stops(script, monkeypa
         script.play_all("block 2", jobs)
 
 
+def test_gpt_runs_only_once_for_each_problem(script, monkeypatch):
+    """Its calls are expensive, so a failed run is not repeated either."""
+    names, played = [f"p{n}" for n in range(20)], []
+    monkeypatch.setattr(script, "problems", lambda role: names)
+    monkeypatch.setattr("sys.argv", ["run_test.py", "blocks"])
+
+    def play(phase, problem, side, repeat):
+        end = "failed" if (problem, side) == ("p0", "gpt") else "submitted"
+        with script.connect() as database:
+            database.execute(
+                "INSERT INTO run VALUES(NULL,?,?,?,?,'',?,NULL,0.1,0,1,NULL)",
+                (phase, problem, side, repeat, end),
+            )
+        played.append((problem, side))
+
+    monkeypatch.setattr(script, "play", play)
+    script.main()
+    script.main()  # a new start does not repeat it
+    for side in script.MAIN_SIDES:
+        runs = 1 if side == "gpt" else script.BLOCKS
+        assert all(played.count((name, side)) == runs for name in names)
+
+
 def test_each_side_gets_its_director(script, monkeypatch, tmp_path):
     """The stored rule and the routine must know the actions of the real runner."""
     real, runs = script.team.Run, {}

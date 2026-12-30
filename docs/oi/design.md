@@ -252,7 +252,7 @@ The models can know these problems, because they are older than the models. This
 - A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts, as in [End](#end).
 - The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. The memory of the compiler does not count. Output is cut to 4,000 characters.
 - The final program is in C++17.
-- A call that did not reach the provider costs nothing, and pi tries it again. If the runner stops a call at a limit of the run, the run is valid, and the call counts only in the $100. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
+- A call that did not reach the provider costs nothing, and pi tries it again. If the runner stops a call at a limit of the run, the run is valid, and the call counts only in the $100. If an answer is lost on the way, the call counts at its highest price, the run fails, and it is repeated, up to two times. A failed run of GPT is not repeated, because of its price: ask the user. Its cost counts in the $100, but not in the $0.50 of the new run. A failed run gets no score.
 
 ### Thinking levels
 
@@ -279,8 +279,8 @@ If the money limit cuts off more than a quarter of GPT's answers in the pilot, G
 Count tokens from the usage that the API reports, at the prices in the [roadmap](../roadmap.md#models). A team run pays for all three models.
 
 1. **Pilot:** 4 problems, 1 run of each side: 12 runs, at most $6. The runs of the first design do not count in the comparison.
-2. **Blocks:** one block is one run of each side on all 20 problems: 60 runs, at most $30. The first block starts if $30 is left. Another block starts only if the money left is at least 1.25 times the cost of the most expensive block so far, and if it can end by January 4.
-3. **Plan for 2 blocks. Stop after 3.** The team runs of the first design cost at most $0.065. If the new ones cost about the same, a block costs about $13: at most $10 for GPT, and about $3 for the other sides.
+2. **Blocks:** the first block is one run of each side on all 20 problems: 60 runs, at most $30. The next blocks have no GPT, because of its price: 40 runs, at most $20. So GPT runs once for each problem. The first block starts if $30 is left. Another block starts only if the money left is at least 1.25 times the cost of the most expensive block so far, and if it can end by January 4.
+3. **Plan for 2 blocks. Stop after 3.** The team runs of the first design cost at most $0.065. If the new ones cost about the same, the first block costs about $13: at most $10 for GPT, and about $3 for the other sides. The next blocks cost about $3.
 4. At $100 the runner stops all calls. An incomplete block does not count in the main comparison.
 
 ### Time on the computer
@@ -317,7 +317,7 @@ The pilot can change only these points, before the main test:
 
 ### What the test cannot show
 
-- **Small differences.** With 2 or 3 repeats, a score difference is clear only from about 16 points or more. The effect of RL is probably smaller. So only the simulation answers H10.
+- **Small differences.** With 2 or 3 repeats of both sides, a score difference is clear only from about 16 points or more. GPT has only 1 run for each problem, so its differences are less exact. The effect of RL is probably smaller. So only the simulation answers H10.
 - **Other teams.** The result is for these models and these problems.
 
 ## 9. Work and order

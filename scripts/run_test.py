@@ -130,10 +130,12 @@ def spent(phase: str | None = None) -> float:
 
 
 def play_all(phase: str, jobs: list[tuple]) -> None:
-    """Run what is not finished yet. A failed run is tried again up to two times."""
+    """Run what is not finished yet. A failed run is tried again up to two times, but
+    not a run of GPT, because of its price."""
     for attempt in range(4):
         database = connect()
-        query = "SELECT problem, side, repeat FROM run WHERE phase = ? AND end != ?"
+        query = "SELECT problem, side, repeat FROM run WHERE phase = ? "
+        query += "AND (end != ? OR side = 'gpt')"
         done = set(database.execute(query, (phase, "failed")))
         database.close()
         left = [job for job in jobs if job not in done]
@@ -172,7 +174,8 @@ def main() -> None:
             if not spent(name) and CAP - spent() < need:
                 print(f"{name} does not fit: ${CAP - spent():.2f} left, ${need:.2f}")
                 break
-            jobs = [(p, s, block) for p in problems("main") for s in MAIN_SIDES]
+            sides = [s for s in MAIN_SIDES if s != "gpt" or block == 1]
+            jobs = [(p, s, block) for p in problems("main") for s in sides]
             play_all(name, jobs)
     else:
         database = connect()
