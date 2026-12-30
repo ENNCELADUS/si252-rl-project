@@ -112,6 +112,7 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
 - `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
 - `src/cheap_teams/scorer.py`: the official score of a program
+- `src/cheap_teams/statement.py`: corrections of the problem statements
 - `scripts/`: programs that make the results
 - `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
 - `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.

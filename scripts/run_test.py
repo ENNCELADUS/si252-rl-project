@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pyarrow.parquet as parquet
 
-from cheap_teams import arena, ppo, scorer, team
+from cheap_teams import arena, ppo, scorer, statement, team
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
@@ -61,11 +61,8 @@ def load(problem: str) -> team.Problem:
         raise SystemExit(f"unknown problem {problem!r}")
     row = rows[0]
     limits = f"Limits: {row['time_limit']} s, {row['memory_limit']} MB of memory."
-    text = row["problem_statement"]
-    if text.count("```") % 2:  # an open block would also contain the job
-        text += "\n```"
-    statement = f"{text}\n\n{limits}"
-    return team.Problem(problem, statement, int(row["memory_limit"]))
+    text = statement.clean(problem, row["problem_statement"])
+    return team.Problem(problem, f"{text}\n\n{limits}", int(row["memory_limit"]))
 
 
 def play(phase: str, problem: str, side: str, repeat: int) -> str:
