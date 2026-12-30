@@ -71,6 +71,10 @@ CORRECTIONS = {
     "IATI-2024-senior-lexgcd": [
         ("# XV INTERNATIONAL ADVANCED TOURNAMENT IN INFORMATICS\n", ""),
         (r"\(2 < K < N\)", r"\(2 \le K \le N\)"),
+        (
+            "|    5     |   4    |      1, 2, 4      |",
+            "|    5     |   4    |       1 - 4       |",
+        ),
         ("| 3 2 1   | 3 6 9    |", "| 3 2 1   | 3 6 9 21 |"),
         ("|         | 21         |", "|         |            |"),
     ],

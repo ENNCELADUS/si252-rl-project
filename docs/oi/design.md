@@ -247,7 +247,7 @@ The models can know these problems, because they are older than the models. This
 
 ### Rules of one run
 
-- The agents get the problem statement, with its examples and limits. The dataset has text from PDF files, and some of it is wrong. We compared the format, the limits and the examples of the 24 problems with all their official tests, and read each text. [statement.py](../../src/cheap_teams/statement.py) has the corrections. For example, `10^9` had become `109`, and one text excluded a case that is in the tests. It also removes pictures and the name of the contest.
+- The agents get the problem statement, with its examples and limits. The dataset has text from PDF files, and some of it is wrong. We read the 24 texts, and compared the format, the limits, the subtasks and the examples with all official tests. For each problem, a simple program that follows only the text gives the official answers of the tests that are small enough for it. [statement.py](../../src/cheap_teams/statement.py) has the corrections. For example, `10^9` had become `109`, and one text excluded a case that is in the tests. It also removes pictures and the name of the contest.
 - The agents do not get the subtask results, the official tests, the source or the name of the contest.
 - A run ends at submit, at $0.50, after 60 minutes or after 80 calls. The current program counts, as in [End](#end).
 - The sandbox has no network. Commands read and write only in the own folder of the agent, and use at most 30 seconds and the memory of the problem. The memory of the compiler does not count. Output is cut to 4,000 characters.
