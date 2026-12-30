@@ -41,8 +41,8 @@ from cheap_teams.lead import (
 
 # Dollars for 1M tokens, not cached and cached (docs/roadmap.md#models).
 INPUT_PRICES = np.array([[0.098, 0.0029], [0.075, 0.0375], [0.03, 0.006]])
-# Dollars for one call: 0.5 to 2 times the mean of the first real runs. No GPT run
-# exists yet. With this range, one full solution of GPT costs $0.04 to $0.25.
+# Dollars for one call: 0.5 to 2 times the mean of the first real runs. For GPT,
+# an assumption: one full solution costs $0.04 to $0.25. Run 23 cost $0.074.
 CALL_PRICES = np.array([0.00093, 0.00146, 0.00029])
 GPT_CALL = (0.004, 0.0125)
 

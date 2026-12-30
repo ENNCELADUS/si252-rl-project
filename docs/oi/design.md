@@ -170,7 +170,7 @@ Draw random teams from wide ranges. After the pilot, move the centers to the pil
 | Calls used by a job | 50–100% of its limit | Call logs |
 | Minutes: write, prepare, fix, test | 2–15, 1–6, 1–6, 1–6 | Call logs |
 | Money for one call | 0.5–2 times the mean of the first runs: DeepSeek $0.0009, Gemma $0.0015, Qwen $0.0003 | Call logs |
-| Money for one call of GPT | $0.004–0.0125, so one write costs $0.04–0.25 | No GPT run exists yet |
+| Money for one call of GPT | $0.004–0.0125, so one write costs $0.04–0.25 | The first GPT run: $0.0105 for one call, and $0.074 for 7 calls (run 23) |
 
 ### PPO
 
