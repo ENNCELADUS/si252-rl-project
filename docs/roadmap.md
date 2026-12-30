@@ -36,7 +36,7 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 - [x] **GPT on olympiad problems.** GPT alone, once on each of the 24 problems.
   - It got full points on all of them ([results](oi/results.md#real-runs-gpt-alone)). So the real test moved to [software tasks](oi/design.md#9-real-test-on-software-tasks).
 - [ ] **Pilot on software tasks.** 4 tasks of DeepSWE, each once with GPT, DeepSeek Flash, DeepSeek V4 Pro and the RL team. Then the final training, and the rule is frozen.
-  - Now: the runs are on the WSL computer.
+  - Now: GPT, Flash and the team are done, V4 Pro has 2 of 4 runs ([results](oi/results.md#pilot-on-software-tasks)). Next are the call limits, the members of the team and the training of the rule.
 - [ ] **Main test on software tasks.** 20 tasks, each side once, with scores. Settles H12.
 - [ ] **Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 

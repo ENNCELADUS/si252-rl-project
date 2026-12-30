@@ -1,6 +1,6 @@
 # OI results
 
-What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the [real runs](#real-runs-gpt-alone) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the real runs ([olympiad problems](#real-runs-gpt-alone), [software tasks](#pilot-on-software-tasks)) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
@@ -23,6 +23,26 @@ GPT-6.1 Sol played each of the 24 [selected problems](../../data/problems.csv) o
 - **The ranges of the simulation make GPT too weak and too slow.** The comparisons with GPT below do not describe these problems.
 - **GPT finds its own mistakes.** Its first saved program had full points on 12 problems, and 0 to 43 points on the other 12. It replaced each of these before the end.
 - The problems are from 2024 and 2025 and are public. GPT can know some of them from its training. We cannot test this.
+
+## Pilot on software tasks
+
+Four tasks of [DeepSWE](design.md#9-real-test-on-software-tasks), one run of each side, on December 31, 2026 (runs 49 to 68). A task is solved only if all hidden tests pass.
+
+| Task | Flash alone | RL team | GPT-6.1 Sol | V4 Pro |
+|---|---|---|---|---|
+| wasmi-trap-coredumps | **solved** | 20 of 22 new tests | **solved** | no |
+| kea-atomic-signal-selectors | no | 11 of 12 | 11 of 12 | **solved** |
+| testem-bail-on-test-failure | **solved** | 89 of 90 | 89 of 90 | – |
+| koota-composite-trait-aspects | no, endless loop | **solved** | **solved** | – |
+| **Solved** | 2 of 4 | 1 of 4 | 2 of 4 | 1 of 2 |
+| Money, mean | $0.12 | $0.26 | $0.72 | $1.55 |
+| Minutes, mean | 19 | 22 | 13 | 34 |
+
+- **The tasks are hard enough.** No side solves all of them. Four tasks cannot show which side is better.
+- **The call limit holds the team back, not the money.** In all 4 team runs, the lead used all 80 calls of its write job. Alone, it needed 96 to 261 calls. The team used at most $0.34 of its $2.
+- **The workers approve wrong code.** In each of the 3 tasks that the team did not solve, a worker gave the verdict "no bug" on the final program.
+- **The workers cost more than the lead:** 72% of the money of the team.
+- V4 Pro has only 2 runs. We stopped its other runs, because of a busy provider or because of the price.
 
 ## Controllers
 
