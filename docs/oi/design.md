@@ -170,7 +170,7 @@ Draw random teams from wide ranges. After the pilot, move the centers to the pil
 | Calls used by a job | 50–100% of its limit | Call logs |
 | Minutes: write, prepare, fix, test | 2–15, 1–6, 1–6, 1–6 | Call logs |
 | Money for one call | 0.5–2 times the mean of the first runs: DeepSeek $0.0009, Gemma $0.0015, Qwen $0.0003 | Call logs |
-| Money for one call of GPT | $0.004–0.0125, so one write costs $0.04–0.25 | The first GPT run: $0.0105 for one call, and $0.074 for 7 calls (run 23) |
+| Money for one call of GPT | $0.004–0.0125, so one write costs $0.04–0.25 | 24 real runs: $0.0134 for one call, and $0.05–0.33 for one problem ([results](results.md#real-runs-gpt-alone)) |
 
 ### PPO
 
@@ -297,7 +297,7 @@ Download the test files of 2024 and 2025 once (23 GB) to a folder that Git ignor
 
 The pilot can change only these points, before the main test:
 
-- **GPT is too good:** if it gets full points on all 4 problems, stop and ask the user.
+- **GPT is too good:** if it gets full points on all 4 problems, stop and ask the user. This happened, also on the 20 main problems ([results](results.md#real-runs-gpt-alone)).
 - **Call limits of a job:** if more than a quarter of the write jobs end without a program, set write to 25 calls. If more than a quarter of the test jobs end without a verdict, set test and fix to 10. The 80 calls of a run stay.
 - **The time limit:** change the 60 minutes, equally for all sides, only if more than a quarter of the runs reach it.
 - **The thinking level of GPT**, as above.

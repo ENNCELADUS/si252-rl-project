@@ -1,14 +1,28 @@
-# OI results in simulation
+# OI results
 
-What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). They do not come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the [real runs](#real-runs-gpt-alone) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
 ## Short answers
 
-1. **Can the team beat GPT?** In the score, in half of the cases. On all three of score, money and time, seldom. On 1,000 random cases, the team with the RL rule and GPT have the same mean score (65.6). The team uses $0.07 and 25 minutes, and GPT uses $0.26 and 21 minutes. The team wins on all three in 14% of the cases, and GPT in none.
+1. **Can the team beat GPT?** On the real problems, not in the score: GPT gets full points on all 24. In simulation, in the score, in half of the cases. On all three of score, money and time, seldom. On 1,000 random cases, the team with the RL rule and GPT have the same mean score (65.6). The team uses $0.07 and 25 minutes, and GPT uses $0.26 and 21 minutes. The team wins on all three in 14% of the cases, and GPT in none.
 2. **When do the workers pay?** In all worlds that we tested. A team with workers is 5 to 7.5 points better than the lead alone. The most important single choice is that the lead reads the full bug reports of the workers.
 3. **Does the RL rule help?** A little: 0.3 to 0.5 points more than the best fixed routines in full runs. This is about as much as one training differs from another.
+
+## Real runs: GPT alone
+
+GPT-6.1 Sol played each of the 24 [selected problems](../../data/problems.csv) once, on December 30, 2026 (runs 25 to 48 in `results/results.sqlite`). No run failed, and no answer was cut off.
+
+| GPT alone | Score | Money, mean (range) | Minutes, mean (range) |
+|---|---|---|---|
+| Real runs | **100 on all 24** | $0.18 (0.05–0.33) | 5.3 (1.3–8.8) |
+| Simulation | 65.6 | $0.26 | 21 |
+
+- **No team can get a higher score on these problems.** So the real runs cannot support H8. By the [win rule](../research-question.md#oi-experiment), the team wins only if it also gets full points, with no more money and no more time.
+- **The ranges of the simulation make GPT too weak and too slow.** The comparisons with GPT below do not describe these problems.
+- **GPT finds its own mistakes.** Its first saved program had full points on 12 problems, and 0 to 43 points on the other 12. It replaced each of these before the end.
+- The problems are from 2024 and 2025 and are public. GPT can know some of them from its training. We cannot test this.
 
 ## Controllers
 

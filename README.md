@@ -21,7 +21,7 @@ Read them in this order.
 | [SWE plan](docs/swe/plan.md) | How did we change the simulation to the present design, and run everything again? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
 | [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
-| [OI results](docs/oi/results.md) | What did the simulation show? |
+| [OI results](docs/oi/results.md) | What did the simulation and the real runs show? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |

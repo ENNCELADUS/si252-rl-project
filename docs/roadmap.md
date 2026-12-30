@@ -34,7 +34,7 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 - [x] **Review.** Codex reviews the theory and the code once, after the theory, the runner and the simulation.
   - It made 35 findings in two rounds, and the fixes are in `981fb03` and `d824047`. Two limits stay: the disk use of a run has no limit, and the money reserve can be a few tokens too low.
 - [ ] **Pilot.** 12 runs on 4 problems. Then the final training, and the rule is frozen.
-  - Now: the GPT runs wait for the permission of the user.
+  - Now: GPT alone is done on all 24 problems, with full points on each ([results](oi/results.md#real-runs-gpt-alone)). The runs of DeepSeek alone and the RL team wait for a decision of the user.
 - [ ] **Main test.** 2 or 3 blocks on 20 problems, with scores. GPT runs only in the first one. Settles H12.
 - [ ] **Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 
