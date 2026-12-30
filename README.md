@@ -4,7 +4,7 @@ Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*
 
 The **SWE theory** is the main part of the project. It asks when many small models can build one software project better than one strong model with the same money limit. It is a simulation, and it reports score, dollars and hours separately.
 
-The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
+The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. GPT solved all olympiad problems, so the real test now uses software tasks. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
 
 **Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
@@ -91,12 +91,19 @@ for year in 2024 2025; do
 done
 ```
 
+The software tasks need Docker, and about 30 GB for the images. This command gets the tasks of [DeepSWE](https://github.com/datacurve-ai/deep-swe), and checks the 24 that we use. It makes no paid call:
+
+```sh
+uv run --locked python scripts/select_deepswe.py
+```
+
 These commands make **paid** calls, except the last one. The script stops before $100 in total. Start it in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows).
 
 ```sh
 uv run --locked --env-file .env python scripts/run_test.py one --side rl --problem "COCI-2025-CONTEST_#4-benzinska"
 uv run --locked --env-file .env python scripts/run_test.py pilot
 uv run --locked --env-file .env python scripts/run_test.py blocks
+uv run --locked --env-file .env python scripts/run_test.py deepswe --role pilot
 uv run --locked python scripts/run_test.py score
 ```
 
@@ -111,9 +118,10 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
 - `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
-- `src/cheap_teams/scorer.py`: the official score of a program
+- `src/cheap_teams/deepswe.py`: a real run on a software task, in containers, and its official score
+- `src/cheap_teams/scorer.py`: the official score of an olympiad program
 - `src/cheap_teams/statement.py`: corrections of the problem statements
 - `scripts/`: programs that make the results
-- `data/problems.csv`: the selected problems. `data/liveoibench/` has the benchmark, and Git ignores it.
+- `data/problems.csv`, `data/deepswe_tasks.csv`: the selected problems and software tasks. `data/liveoibench/` and `data/deepswe/` have the benchmarks, and Git ignores them.
 - `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.

@@ -1,0 +1,5 @@
+task,role,language
+wasmi-trap-coredumps,pilot,rust
+kea-atomic-signal-selectors,pilot,typescript
+testem-bail-on-test-failure,pilot,javascript
+koota-composite-trait-aspects,pilot,typescript

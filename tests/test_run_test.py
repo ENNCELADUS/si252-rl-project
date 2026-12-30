@@ -87,7 +87,7 @@ def test_each_side_gets_its_director(script, monkeypatch, tmp_path):
     """The stored rule and the routine must know the actions of the real runner."""
     real, runs = script.team.Run, {}
 
-    class Run(fake_run(["submitted"] * 5)):
+    class Run(fake_run(["submitted"] * len(script.SIDES))):
         def __init__(self, problem, side, logs, **director):
             runs[side] = director
 
@@ -116,3 +116,33 @@ def test_only_finished_runs_get_a_score(script, monkeypatch, tmp_path):
     script.main()
     rows = script.connect().execute("SELECT end, score FROM run").fetchall()
     assert rows == [("failed", None), ("submitted", 40.0)]
+
+
+def test_the_pilot_of_software_tasks_stops_before_its_own_cap(
+    script, monkeypatch, tmp_path
+):
+    """Its runs can cost four times more, and all sides play once on each task."""
+    played = []
+
+    class Run(fake_run(["submitted"] * 20, money=0.6)):
+        scale = script.deepswe.Run.scale
+
+        def __init__(self, task, side, logs, **director):
+            played.append((task, side))
+
+    monkeypatch.setattr(script.deepswe, "Run", Run)
+    monkeypatch.setattr(script.deepswe, "load", lambda name: name)
+    (tmp_path / "data").mkdir()
+    rows = "".join(f"t{n},pilot,go\n" for n in range(4)) + "m,main,go\n"
+    (tmp_path / "data/deepswe_tasks.csv").write_text("task,role,language\n" + rows)
+    (tmp_path / "results").symlink_to(script.ROOT / "results")
+    monkeypatch.setattr(script, "ROOT", tmp_path)
+    monkeypatch.setattr("sys.argv", ["run_test.py", "deepswe", "--role", "pilot"])
+    with pytest.raises(SystemExit, match="cap of deepswe pilot"):
+        script.main()
+    assert script.spent("deepswe pilot") <= 10 and len(set(played)) == len(played)
+    assert played[-1][1] == "rl" and ("m", "solo") not in played
+    monkeypatch.setitem(script.DEEPSWE_CAPS, "pilot", 20.0)
+    script.main()  # goes on where it stopped
+    sides = ("solo", "pro", "gpt", "rl")
+    assert sorted(played) == sorted((f"t{n}", s) for n in range(4) for s in sides)

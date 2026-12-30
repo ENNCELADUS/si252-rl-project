@@ -3,6 +3,7 @@
 pi runs each agent. This module owns the rest: the limits, the jobs, the shared files,
 the posts and the log. It never compiles, runs or compares a program, and no agent sees
 the official score. The actions and their rules come from lead.py, as in the simulator.
+Run is for olympiad problems. deepswe.py changes it for software projects.
 """
 
 import json
@@ -45,12 +46,15 @@ from cheap_teams.lead import (
 
 GPT = "gpt-6.1-sol"
 LEAD_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+PRO = "deepseek/deepseek-v4-pro-0813"
 WORKERS = {"gemma": "google/gemma-4-26b-a4b-it", "qwen": "qwen/qwen3.7-flash"}
 MEMBERS = ("lead", *WORKERS)  # the order of the models in lead.py
-ALONE, TEAMS = ("gpt", "solo"), ("fixed", "lead", "rl")  # the sides
+ALONE = {"gpt": GPT, "solo": LEAD_MODEL, "pro": PRO}  # sides with one model
+TEAMS = ("fixed", "lead", "rl")  # sides with all members
 # One fixed provider for each model, because precision and price differ between them.
 PROVIDERS = {
     LEAD_MODEL: "deepinfra/fp8",
+    PRO: "alibaba",
     WORKERS["gemma"]: "nextbit/fp4",
     WORKERS["qwen"]: "alibaba",
 }
@@ -58,6 +62,7 @@ PROVIDERS = {
 PRICES = {
     GPT: (2.0, 0.10, 2.50, 10.0),
     LEAD_MODEL: (0.098, 0.0029, 0.098, 0.294),
+    PRO: (0.5808, 0.0581, 0.5808, 1.7424),
     WORKERS["gemma"]: (0.075, 0.0375, 0.075, 0.225),
     WORKERS["qwen"]: (0.03, 0.006, 0.03, 0.13),
 }
@@ -242,14 +247,14 @@ class Agent:
             "extra": {} if gpt else {"provider": openrouter, "service_tier": "default"},
             # A session of pi keeps its first tools. So the director always has all of
             # them, and `allow` hides those that its job does not use.
-            "tools": TOOLS + [CHOOSE] * self.directs,
+            "tools": run.tools + [CHOOSE] * self.directs,
             "model": {
                 "id": model,
                 "name": model,
                 "api": "openai-responses" if gpt else "openai-completions",
                 "reasoning": True,
                 "input": ["text"],
-                "contextWindow": 128_000,
+                "contextWindow": run.context,
                 "maxTokens": ANSWER_TOKENS,
                 "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                 "compat": {
@@ -275,7 +280,7 @@ class Agent:
         ]
         command += ["--extension", str(self.root / "pi_extension.ts")]
         command += ["--no-skills", "--no-prompt-templates", "--no-themes"]
-        command += ["--no-context-files", "--no-approve"]
+        command += ["--no-context-files", "--no-approve", *self.run.options]
         command += ["--system-prompt", str(self.root / "rules.md")]
         command += ["--session-dir", str(self.root / "sessions")]
         command += ["--provider", "team", "--model", self.model, "--thinking", "high"]
@@ -314,7 +319,7 @@ class Agent:
     def work(self, prompt: str) -> None:
         """Talk until the agent posts or chooses, or its limit is reached."""
         self.talk(prompt)
-        for _ in range(CALLS):  # each talk uses a call, so the limits end this
+        for _ in range(self.run.turns):  # each talk uses a call, so the limits end this
             if self.post or self.choice is not None or self.stopped or self.run.over():
                 return
             text = "Your work is not finished. Go on, or use post."
@@ -322,9 +327,9 @@ class Agent:
                 text = "Your answer was too long and was cut off. Your thoughts in it "
                 text += "are lost. Think less. "
                 if self.job in (TEST, READ):
-                    text += "Run one concrete test of team/main.cpp now."
+                    text += f"Run one concrete test of {self.run.tested} now."
                 elif self.job == PREPARE:
-                    text += f"Write {' and '.join(KITS[self.member])} now."
+                    text += f"Write {' and '.join(self.run.kinds[self.member])} now."
                 else:
                     text += "Save a simple version first."
             self.talk(text)
@@ -335,6 +340,14 @@ class Agent:
         if not path.is_relative_to(self.folder) or not path.is_file():
             raise ValueError(f"there is no file {name!r} in your folder")
         return path
+
+    def has(self, name: str) -> bool:
+        return (self.folder / name).is_file()
+
+    def read(self, name: str) -> tuple[str, str]:
+        """The name and the content of a file that the agent wants to save."""
+        path = self.path(name)
+        return path.name, path.read_text(errors="replace")
 
     def clean(self) -> None:
         """Release a failed or stopped call, and keep the session for the log."""
@@ -352,10 +365,27 @@ class Run:
     log: what would the RL rule do?
     """
 
+    # What another kind of task changes.
+    agent = Agent
+    rules, solo_rules, team_rules = RULES, SOLO_RULES, TEAM_RULES
+    jobs, preparation, tools = JOBS, PREPARATION, TOOLS
+    kinds = KITS  # the prepared files of each worker
+    about = {
+        "slow.cpp": "a slow program that should be right",
+        "small.py": "prints one small input for a seed",
+        "large.py": "prints one large input for a seed",
+    }
+    main, tested = "main.cpp", "team/main.cpp"
+    fallback = "slow.cpp"  # counts if there is no main program
+    context, options = 128_000, ()  # tokens, and more options of pi
+    # How much larger the limits are: money, minutes, and calls of a run and of a job.
+    # The controllers see the shares that are left, in the units of lead.py.
+    scale = (1, 1, 1)
+
     def __init__(
         self, problem, side, logs: Path, controller=None, estimates=None, rule=None
     ):
-        if side not in ALONE + TEAMS:
+        if side not in (*ALONE, *TEAMS):
             raise ValueError(f"unknown side {side!r}")
         if side in TEAMS and (controller is None or estimates is None):
             raise ValueError("a team needs a controller and estimates")
@@ -377,6 +407,18 @@ class Run:
 
     # Settings
 
+    @property
+    def money(self) -> float:
+        return MONEY * self.scale[0]
+
+    @property
+    def minutes(self) -> float:
+        return MINUTES * self.scale[1]
+
+    @property
+    def turns(self) -> int:
+        return CALLS * self.scale[2]
+
     def base_url(self, model: str) -> str:
         if model == GPT:
             return os.environ["GATEWAY_API_BASE"]
@@ -388,11 +430,11 @@ class Run:
     # Limits
 
     def time_left(self) -> float:
-        return MINUTES * 60 - (time.monotonic() - self.start)
+        return self.minutes * 60 - (time.monotonic() - self.start)
 
     def money_left(self) -> float:
         reserved = sum(agent.reserved for agent in self.agents.values())
-        return MONEY - self.spent - self.wasted - reserved
+        return self.money - self.spent - self.wasted - reserved
 
     def over(self) -> bool:
         return bool(self.time_left() <= 0 or self.submitted or self.failure)
@@ -414,7 +456,7 @@ class Run:
             left = self.money_left() - tokens * max(rates[:3]) / 1e6
             most = ANSWER_TOKENS if agent.member == LEAD else WORKER_TOKENS
             limit = min(most, int(left / rates[3] * 1e6))
-            turns = min(agent.limit - agent.calls, CALLS - self.used)
+            turns = min(agent.limit - agent.calls, self.turns - self.used)
             done = agent.post or agent.choice is not None
             if limit < 1000 or turns <= 0 or self.over() or done:
                 agent.stopped = True
@@ -447,8 +489,8 @@ class Run:
             )
             text += "on the unchanged program, with input, expected and actual. If you "
             return ["post"], text + "are not sure, use none."
-        left = [f for f in KITS[agent.member] if f not in agent.files]
-        left = [f for f in left if (agent.folder / f).is_file()]
+        left = [f for f in self.kinds[agent.member] if f not in agent.files]
+        left = [f for f in left if agent.has(f)]
         if not left:
             return ["post"], "Your last turn: use post now, with the verdict none."
         text = f"Your last turns: save {' and '.join(left)} now."
@@ -505,33 +547,34 @@ class Run:
                 raise ValueError("no turns left for this, use save and post now")
             if (tool == "direct") != (agent.job == "direct"):
                 raise ValueError(f"the tool {tool} is not for this job")
-            if tool == "bash":
-                seconds = max(min(30, self.time_left()), 0.1)
-                memory = self.problem.memory_mb
-                text = sandbox.run(args["command"], agent.folder, seconds, memory)
-                return {"ok": True, "text": text}
             return getattr(self, f"_{tool}")(agent, args)
         except (ValueError, OSError) as error:
             if tool == "post":
                 agent.refused = str(error)
             return {"ok": False, "text": str(error)}
 
+    def _bash(self, agent: Agent, args: dict) -> dict:
+        seconds = max(min(30, self.time_left()), 0.1)
+        memory = self.problem.memory_mb
+        text = sandbox.run(args["command"], agent.folder, seconds, memory)
+        return {"ok": True, "text": text}
+
     def _save(self, agent: Agent, args: dict) -> dict:
-        path = agent.path(args["file"])
-        source = path.read_text(errors="replace")
+        name, source = agent.read(args["file"])
         with self.lock:
             if self.time_left() <= 0:
                 raise ValueError("not saved, because the time is over")
             if agent.member != LEAD:
-                if path.name not in KITS[agent.member]:
-                    names = " or ".join(KITS[agent.member])
+                if name not in self.kinds[agent.member]:
+                    names = " or ".join(self.kinds[agent.member])
                     raise ValueError(f"not saved: you can only save your file {names}")
-                if agent.job != PREPARE and path.name not in self.kits:
-                    raise ValueError(f"not saved: nobody prepared {path.name}")
-                agent.files[path.name] = source
-                return {"ok": True, "text": f"Saved {path.name}."}
-            if path.name != "main.cpp":
-                raise ValueError("not saved: your program must have the name main.cpp")
+                if agent.job != PREPARE and name not in self.kits:
+                    raise ValueError(f"not saved: nobody prepared {name}")
+                agent.files[name] = source
+                return {"ok": True, "text": f"Saved {name}."}
+            if name != self.main:
+                text = f"not saved: your program must have the name {self.main}"
+                raise ValueError(text)
             if self.side in TEAMS and agent.job not in WRITES:
                 raise ValueError("not saved: this job does not change the program")
             if self.programs and source == self.programs[-1]["source"]:
@@ -586,18 +629,18 @@ class Run:
 
     def view(self) -> View:
         """The state of the run, in the form that the simulator uses."""
-        calls = CALLS - self.used
+        calls = (self.turns - self.used) / self.scale[2]
         if self.side == "lead":
             calls -= 2  # one decision, and one more try
         state = {
-            "money_left": max(self.money_left(), 0.0),
-            "minutes_left": max(self.time_left() / 60, 0.0),
+            "money_left": max(self.money_left(), 0.0) / self.scale[0],
+            "minutes_left": max(self.time_left() / 60, 0.0) / self.scale[1],
             "calls_left": calls,
             "steps_left": CALLS,
             "has_program": bool(self.programs),
             "programs": self.written,
-            "slow": "slow.cpp" in self.kits,
-            "inputs": "small.py" in self.kits,
+            "slow": self.kinds[QWEN][0] in self.kits,
+            "inputs": self.kinds[GEMMA][0] in self.kits,
             "bug": self.verdicts[:, 0],
             "no_bug": self.verdicts[:, 1],
             "none": self.verdicts[:, 2],
@@ -664,31 +707,22 @@ class Run:
         else:
             name = f"{MEMBERS[member]}-{len(self.agents)}"
             model = WORKERS[MEMBERS[member]]
-            agent = Agent(self, name, member, model, RULES + TEAM_RULES)
+            rules = self.rules + self.team_rules
+            agent = self.agent(self, name, member, model, rules)
             with self.lock:
                 self.agents[name] = agent
-        calls = int(CAPS[KIND[job]])
+        calls = int(CAPS[KIND[job]]) * self.scale[2]
         agent.begin(job, calls, RESERVED[KIND[job]])
         lines = [f"Your job: {job if job != READ else TEST}. You have {calls} turns."]
-        lines.append(PREPARATION[member] if job == PREPARE else JOBS[job])
+        lines.append(self.preparation[member] if job == PREPARE else self.jobs[job])
         if job not in (WRITE, PREPARE):
-            files = {"main.cpp": self.programs[-1]["source"]} | self.kits
-            shutil.rmtree(agent.folder / "team", ignore_errors=True)
-            (agent.folder / "team").mkdir()
-            for file, source in files.items():
-                (agent.folder / "team" / file).write_text(source)
-            if job in (TEST, READ):
-                (agent.folder / "team/main.cpp").chmod(0o444)
-            lines.append(f"Files of the team: {', '.join(f'team/{f}' for f in files)}.")
-            about = {
-                "slow.cpp": "a slow program that should be right",
-                "small.py": "prints one small input for a seed",
-                "large.py": "prints one large input for a seed",
-            }
-            lines += [f"{file}: {about[file]}." for file in self.kits]
+            files = self._share(agent, job)
+            if files:
+                lines.append(f"Files of the team: {', '.join(files)}.")
+            lines += [f"{file}: {self.about[file]}." for file in self.kits]
         if job in (TEST, READ) and member != LEAD:
-            names = " or ".join(KITS[member])
-            if set(KITS[member]) & set(self.kits):
+            names = " or ".join(self.kinds[member])
+            if set(self.kinds[member]) & set(self.kits):
                 lines.append(OWN_FILES.format(names=names).strip())
         if job in (SHORT, FULL):
             form = _short if job == SHORT else _full
@@ -697,6 +731,17 @@ class Run:
         if job == READ:
             lines += ["Posts about this program:"] + [_full(*p) for p in self.posts]
         return agent, self._first(agent) + "\n\n".join(lines)
+
+    def _share(self, agent: Agent, job: str) -> list[str]:
+        """Give the program and the prepared files to an agent. Returns their paths."""
+        files = {"main.cpp": self.programs[-1]["source"]} | self.kits
+        shutil.rmtree(agent.folder / "team", ignore_errors=True)
+        (agent.folder / "team").mkdir()
+        for file, source in files.items():
+            (agent.folder / "team" / file).write_text(source)
+        if job in (TEST, READ):
+            (agent.folder / "team/main.cpp").chmod(0o444)
+        return [f"team/{file}" for file in files]
 
     def step(self, jobs: tuple) -> None:
         """All jobs of one step at the same time. The results count after the step."""
@@ -727,7 +772,7 @@ class Run:
             if job not in (TEST, READ):
                 post["verdict"] = "none"
             # A part of the files is a failed job, as in the simulator.
-            if job != PREPARE or len(agent.files) == len(KITS[member]):
+            if job != PREPARE or len(agent.files) == len(self.kinds[member]):
                 self.kits |= agent.files
             self.log(
                 "job",
@@ -770,7 +815,7 @@ class Run:
         return "limit"
 
     def _alone(self) -> str:
-        self.lead.begin(WRITE, CALLS, RESERVED[0])
+        self.lead.begin(WRITE, self.turns, RESERVED[0])
         self.lead.work(self.problem.statement)
         return "submitted" if self.submitted else "limit"
 
@@ -779,11 +824,13 @@ class Run:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
         self.server.daemon_threads = False  # so that close waits for running tools
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        rules = RULES + (SOLO_RULES if self.side in ALONE else TEAM_RULES)
+        rules = self.rules
+        rules += self.solo_rules if self.side in ALONE else self.team_rules
         end = "failed"
         try:
-            model = GPT if self.side == "gpt" else LEAD_MODEL
-            self.lead = self.agents["lead"] = Agent(self, "lead", LEAD, model, rules)
+            model = ALONE.get(self.side, LEAD_MODEL)
+            self.lead = self.agent(self, "lead", LEAD, model, rules)
+            self.agents["lead"] = self.lead
             end = self._alone() if self.side in ALONE else self._team()
         except Failed as error:
             self.failure = self.failure or error
@@ -792,8 +839,8 @@ class Run:
             self.server.server_close()
             for agent in self.agents.values():
                 agent.clean()
-        if not self.programs and "slow.cpp" in self.kits:
-            source = self.kits["slow.cpp"]
+        if not self.programs and self.fallback in self.kits:
+            source = self.kits[self.fallback]
             self.programs.append({"author": "qwen", "source": source})
         return {
             "problem": self.problem.id,

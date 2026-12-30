@@ -4,6 +4,7 @@
         --problem COCI-2025-CONTEST_#5-autobus
     uv run --locked --env-file .env python scripts/run_test.py pilot
     uv run --locked --env-file .env python scripts/run_test.py blocks
+    uv run --locked --env-file .env python scripts/run_test.py deepswe --role pilot
     uv run --locked python scripts/run_test.py score
 """
 
@@ -18,16 +19,21 @@ from pathlib import Path
 
 import pyarrow.parquet as parquet
 
-from cheap_teams import arena, ppo, scorer, statement, team
+from cheap_teams import arena, deepswe, ppo, scorer, statement, team
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
 CAP, BLOCKS, BLOCK_MONEY, PARALLEL = 100.0, 3, 30.0, 12
 PROBLEMS = {"pilot": 4, "main": 20}
 SCORE_HOURS = 12  # for the programs that were not submitted
-SIDES = team.ALONE + team.TEAMS  # for `one`
-MAIN_SIDES = (*team.ALONE, "rl")  # for the pilot and the blocks
+SIDES = (*team.ALONE, *team.TEAMS)  # for `one`
+MAIN_SIDES = ("gpt", "solo", "rl")  # for the pilot and the blocks
 PILOT = "pilot 2"  # the runs of the first design have the name "pilot"
+DEEPSWE = "deepswe"  # the start of the phase names of the software tasks
+DEEPSWE_CAPS = {"pilot": 10.0}  # dollars that the user approved for each role
+# The sides of one step, and how many of their runs fit in the memory at the same time.
+# The cheap sides are first, so that a cap stops as few of the other runs as possible.
+DEEPSWE_STEPS = ((("solo",), 3), (("pro",), 3), (("gpt",), 3), (("rl",), 1))
 # What one job uses, from the first real runs. The pilot replaces these numbers.
 ESTIMATES = team.Estimates(**arena.typical_use())
 TABLES = """
@@ -68,26 +74,34 @@ def load(problem: str) -> team.Problem:
 def play(phase: str, problem: str, side: str, repeat: int) -> str:
     """One run. It is stored before it starts, with its highest cost, so a crash or a
     second process cannot pass the cap."""
-    task, director = load(problem), {}
+    software = phase.startswith(DEEPSWE)
+    task, director = (deepswe.load if software else load)(problem), {}
     if side in team.TEAMS:
         rule = ppo.rule(ppo.load_rule(ROOT / "results/rule.npz"))
         fixed = arena.WORKER_ROUTINES[arena.FIXED]
         director = {"controller": rule if side == "rl" else fixed, "rule": rule}
         director["estimates"] = ESTIMATES
+    kind = deepswe.Run if software else team.Run
+    # The limit of the class, because the run starts its clock when it is made.
+    most = team.MONEY * (kind.scale[0] if software else 1)
     started = datetime.now().isoformat(timespec="seconds")
     logs = ROOT / "runs" / f"{phase}-{problem}-{side}-{repeat}-{started}"
     with connect() as database:
         database.execute("BEGIN IMMEDIATE")
         query = "SELECT total(money + wasted) FROM run"
         total = database.execute(query).fetchone()[0]
-        if total + team.MONEY > CAP:
+        if total + most > CAP:
             raise SystemExit(f"stopped before the cap: ${total:.2f} spent")
+        if software:
+            total = database.execute(f"{query} WHERE phase = ?", [phase]).fetchone()[0]
+            if total + most > DEEPSWE_CAPS[phase.removeprefix(DEEPSWE).strip()]:
+                raise SystemExit(f"stopped before the cap of {phase}: ${total:.2f}")
         run = database.execute(
             "INSERT INTO run VALUES(NULL,?,?,?,?,?,'failed','interrupted',0,?,0,NULL)",
-            (phase, problem, side, repeat, started, team.MONEY),
+            (phase, problem, side, repeat, started, most),
         ).lastrowid
     database.close()
-    result = team.Run(task, side, logs, **director).go()
+    result = kind(task, side, logs, **director).go()
     with connect() as database:
         keys = ("end", "error", "money", "wasted", "minutes")
         database.execute(
@@ -129,7 +143,7 @@ def spent(phase: str | None = None) -> float:
     return total
 
 
-def play_all(phase: str, jobs: list[tuple]) -> None:
+def play_all(phase: str, jobs: list[tuple], parallel: int = PARALLEL) -> None:
     """Run what is not finished yet. A failed run is tried again up to two times, but
     not a run of GPT, because of its price."""
     for attempt in range(4):
@@ -141,7 +155,7 @@ def play_all(phase: str, jobs: list[tuple]) -> None:
         left = [job for job in jobs if job not in done]
         if left and attempt == 3:
             raise SystemExit(f"{phase} is not complete, {len(left)} runs failed")
-        with ThreadPoolExecutor(PARALLEL) as pool:
+        with ThreadPoolExecutor(parallel) as pool:
             for line in pool.map(lambda job: play(phase, *job), left):
                 print(line, flush=True)
 
@@ -154,9 +168,33 @@ def problems(role: str) -> list[str]:
     return names
 
 
+def play_deepswe(role: str, side: str | None, task: str | None) -> None:
+    """Every side once on each task of a role, or only the given side or task."""
+    with (ROOT / "data/deepswe_tasks.csv").open() as file:
+        tasks = [r["task"] for r in csv.DictReader(file) if r["role"] == role]
+    if task and task not in tasks:
+        raise SystemExit(f"{task} is not a {role} task")
+    for sides, parallel in DEEPSWE_STEPS:
+        jobs = [(t, s, 0) for t in tasks for s in sides]
+        jobs = [j for j in jobs if j[0] == (task or j[0]) and j[1] == (side or j[1])]
+        play_all(f"{DEEPSWE} {role}", jobs, parallel)
+
+
+def points_of(run: int, phase: str, problem: str, source: str) -> float | None:
+    """The official score from 0 to 100, or None if its tests are not here."""
+    if phase.startswith(DEEPSWE):
+        result = deepswe.score(problem, source)
+        print(f"run {run} {problem}: {json.dumps(result)}")
+        return 100.0 * result["reward"]
+    if (scorer.PROBLEMS / problem / "problem.json").exists():
+        return scorer.score(problem, source)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("one", "pilot", "blocks", "score"))
+    commands = ("one", "pilot", "blocks", "deepswe", "score")
+    parser.add_argument("command", choices=commands)
+    parser.add_argument("--role", choices=DEEPSWE_CAPS)
     parser.add_argument("--side", choices=SIDES)
     parser.add_argument("--problem")
     args = parser.parse_args()
@@ -166,6 +204,10 @@ def main() -> None:
         print(play("one", args.problem, args.side, 0))
     elif args.command == "pilot":
         play_all(PILOT, [(p, s, 0) for p in problems("pilot") for s in MAIN_SIDES])
+    elif args.command == "deepswe":
+        if not args.role:
+            parser.error("deepswe needs --role")
+        play_deepswe(args.role, args.side, args.problem)
     elif args.command == "blocks":
         for block in range(1, BLOCKS + 1):
             name = f"block {block}"
@@ -180,22 +222,22 @@ def main() -> None:
     else:
         database = connect()
         rows = database.execute(
-            "SELECT p.rowid, p.run, r.problem, p.source, p.number = (SELECT "
+            "SELECT p.rowid, p.run, r.phase, r.problem, p.source, p.number = (SELECT "
             "max(number) FROM program WHERE run = p.run) AS final FROM program p "
             "JOIN run r ON r.id = p.run WHERE p.score IS NULL AND r.end != 'failed' "
             # The sides take turns, so a stop leaves about the same number of each.
             "ORDER BY final DESC, r.phase, r.repeat, r.problem, r.side"
         ).fetchall()
         stop = None
-        for row, run, problem, source, final in rows:
+        for row, run, phase, problem, source, final in rows:
             if not final:
                 stop = stop or time.monotonic() + SCORE_HOURS * 3600
                 if time.monotonic() > stop:
                     break
-            if not (scorer.PROBLEMS / problem / "problem.json").exists():
+            points = points_of(run, phase, problem, source)
+            if points is None:
                 print(f"run {run} {problem}: no tests, see select_problems.py")
                 continue
-            points = scorer.score(problem, source)
             with database:
                 database.execute(
                     "UPDATE program SET score = ? WHERE rowid = ?", (points, row)

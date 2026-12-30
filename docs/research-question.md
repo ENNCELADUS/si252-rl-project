@@ -1,6 +1,6 @@
 # Research question
 
-The **SWE theory** is the main part: many cheap models build one software project. The **OI experiment** is the real test: three small models against one strong GPT model on olympiad problems. It has its own theory, for one program.
+The **SWE theory** is the main part: many cheap models build one software project. The **OI experiment** is the real test: three small models against one strong GPT model. It has its own theory, for one program. GPT solved all olympiad problems, so its real runs now use software tasks.
 
 ## SWE theory
 
@@ -20,14 +20,14 @@ The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md
 
 **A clear "the team loses here" is also a good result.** The goal is to find the boundary.
 
-**What this test can show about the SWE theory.** An olympiad problem is one program, and not a project with many modules. So the real runs do not test T1 to T4. They give real values for prices, minutes, false alarms and missing verdicts, which the [ranges of the SWE design](swe/design.md#values) use.
+**What this test can show about the SWE theory.** An olympiad problem is one program, and a software task is one change of a project. Neither is a project with many modules. So the real runs do not test T1 to T4. They give real values for prices, minutes, false alarms and missing verdicts, which the [ranges of the SWE design](swe/design.md#values) use.
 
 ### Goals
 
 1. A small math model of a team: who works, who reads, and when to submit. Conditions for a win, with proofs.
 2. A win/lose map, and the value of the workers, in simulation.
 3. A comparison of the best plan, a rule learned by RL, and fixed routines.
-4. A real test on hard olympiad problems: GPT-6.1 Sol alone, DeepSeek alone, and the team that the RL rule directs.
+4. A real test on [software tasks](oi/design.md#9-real-test-on-software-tasks) with hidden tests: GPT-6.1 Sol alone, DeepSeek Flash alone, DeepSeek V4 Pro alone, and the team that the RL rule directs.
 5. A check of the model against the real runs.
 
 The [theory](oi/theory.md) gives the model. The [design](oi/design.md) gives the experiments. The [roadmap](roadmap.md) gives the state of the work.

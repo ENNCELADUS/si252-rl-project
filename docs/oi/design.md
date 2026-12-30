@@ -1,6 +1,6 @@
 # OI design: an RL rule that directs three cheap models, and no visible score
 
-Approved on 2026-12-25. Since 2026-12-26, the main test has three sides. The [roadmap](../roadmap.md) shows what is done.
+Approved on 2026-12-25. Since 2026-12-26, the main test has three sides. On 2026-12-30, GPT got full points on all olympiad problems, so the real test moved to software tasks ([section 9](#9-real-test-on-software-tasks)). Sections 3 to 8 describe the olympiad runs, and the parts that both tests share. The [roadmap](../roadmap.md) shows what is done.
 
 ## 1. Purpose
 
@@ -320,16 +320,55 @@ The pilot can change only these points, before the main test:
 - **Small differences.** With 2 or 3 repeats of both sides, a score difference is clear only from about 16 points or more. GPT has only 1 run for each problem, so its differences are less exact. The effect of RL is probably smaller. So only the simulation answers H10.
 - **Other teams.** The result is for these models and these problems.
 
-## 9. Work and order
+## 9. Real test on software tasks
+
+GPT cannot get more than full points, so the olympiad problems cannot show if a team is better. The user selected [DeepSWE 1.1](https://github.com/datacurve-ai/deep-swe): 113 tasks that change real open-source projects, with hidden tests. Published results leave room above and below: [about 69% for GPT-6.1 Sol and 70% for our DeepSeek Flash](https://fireworks.ai/specialized-intelligence-index/benchmarks/code-generation/deepswe-v1-1). SWE-bench Pro is too easy, because [GPT gets 96%](https://frontierlog.ai/model/gpt-6-1-sol).
+
+### Sides
+
+| Side | Models | Question |
+|---|---|---|
+| **GPT alone** | GPT-6.1 Sol | Does the team win against it? |
+| **DeepSeek Flash alone** | The lead of the team | Does the teamwork help? |
+| **DeepSeek V4 Pro alone** | DeepSeek V4 Pro 0813 | Is a larger model better than a team? Added by the user. |
+| **Team, RL directs** | Flash, Gemma, Qwen | |
+
+GPT plays each task at most once, because of its price.
+
+### What changes in a run
+
+[deepswe.py](../../src/cheap_teams/deepswe.py) has these changes. All other rules stay: the jobs, the posts, the memory of the models, the hidden score, and no test by the runner.
+
+- **Place.** Each agent has its own container without network, from the official image of the task, with 2 processors and 4 GB of memory. The project is in `/app`. A worker gets a new container for each job.
+- **Tools.** Only `bash`, `save` and `post`, on all sides. The models read and change files with commands. The [official runs](https://github.com/datacurve-ai/deep-swe) also give only `bash`. One command has at most 180 seconds and shows 10,000 characters.
+- **Program.** A saved program is a patch with all changes of `/app`. A tester gets it as the last commit. If the tester changes a file of the project, its verdict is refused, and it gets the right project again.
+- **Prepared files.** Qwen writes `check.sh`, which tests each requirement. Gemma writes `checklist.md` with the requirements, and `map.md` with the important files and the commands to build and to test.
+- **Limits.** One run has $2, 180 minutes and 320 calls, equal for all sides. The call limit of each job is 4 times larger too. The 180 minutes are the limit of the benchmark.
+- **RL rule.** The pilot uses the rule of the olympiad simulation. It sees the shares of the limits that are left, as in its training. After the pilot, we train it again with the measured ranges.
+
+### Tasks and score
+
+[select_deepswe.py](../../scripts/select_deepswe.py) draws the tasks with a fixed seed: first 4 for the pilot, then 20 for the main test. We drew them before the first run. A task counts only if, on our computer, its reference solution passes and the project without a change fails. The tasks are in [deepswe_tasks.csv](../../data/deepswe_tasks.csv).
+
+The score is the official one: 100 if all hidden tests pass, else 0. It runs in a new container. With 20 tasks, only large differences are clear.
+
+### Money and time
+
+- **Pilot:** 4 tasks, one run of each side, at most $10. The script stops before this.
+- **Main test:** ask the user first, with the cost that the pilot shows.
+- Two runs with one model, or more, can go side by side if their containers fit in 12 GB. A team run needs up to 3 containers, so it runs alone.
+- V4 Pro runs at Alibaba. The account does not allow DeepSeek itself, because it can train on the data. Baidu was too busy: half of the time went into refused calls. Alibaba doubles its price from 01:00 to 04:00 and from 06:00 to 10:00 UTC on working days, so do not start runs then.
+
+## 10. Work and order
 
 | Step | Deliverable | Finish by |
 |---|---|---|
-| Pilot | Real cost and first values. **It uses GPT and up to $6: ask the user before the start.** Then final training, and freeze. | Jan 1 |
-| Main test | 2 blocks, or 3 if they fit | Jan 4 |
+| Pilot on software tasks | Real cost and first values. Then final training, and freeze. | Jan 1 |
+| Main test on software tasks | 20 tasks, each side once. **Ask the user before the start.** | Jan 4 |
 | Fit and analysis | H8, H11 and H12 answered | Jan 6 |
 | Report and slides | Final submission. January 9 and 10 are reserve. | Jan 8 |
 
-**If the work is late,** cut in this order: the third block, the fit of `κ` (then H11 uses only the counts), and the second block. Do not cut the RL team, DeepSeek alone or GPT alone.
+**If the work is late,** cut in this order: V4 Pro alone, the fit of `κ` (then H11 uses only the counts), and some of the 20 tasks. Do not cut the RL team, DeepSeek Flash alone or GPT alone.
 
 ### Left to the builder
 

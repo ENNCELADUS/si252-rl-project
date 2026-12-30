@@ -33,9 +33,11 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
   - Both hold, but the gain of RL is small: 0.3 ± 0.3 points more than the best routine ([results](oi/results.md)).
 - [x] **Review.** Codex reviews the theory and the code once, after the theory, the runner and the simulation.
   - It made 35 findings in two rounds, and the fixes are in `981fb03` and `d824047`. Two limits stay: the disk use of a run has no limit, and the money reserve can be a few tokens too low.
-- [ ] **Pilot.** 12 runs on 4 problems. Then the final training, and the rule is frozen.
-  - Now: GPT alone is done on all 24 problems, with full points on each ([results](oi/results.md#real-runs-gpt-alone)). The runs of DeepSeek alone and the RL team wait for a decision of the user.
-- [ ] **Main test.** 2 or 3 blocks on 20 problems, with scores. GPT runs only in the first one. Settles H12.
+- [x] **GPT on olympiad problems.** GPT alone, once on each of the 24 problems.
+  - It got full points on all of them ([results](oi/results.md#real-runs-gpt-alone)). So the real test moved to [software tasks](oi/design.md#9-real-test-on-software-tasks).
+- [ ] **Pilot on software tasks.** 4 tasks of DeepSWE, each once with GPT, DeepSeek Flash, DeepSeek V4 Pro and the RL team. Then the final training, and the rule is frozen.
+  - Now: the runs are on the WSL computer.
+- [ ] **Main test on software tasks.** 20 tasks, each side once, with scores. Settles H12.
 - [ ] **Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 
 ### Delivery
@@ -54,6 +56,7 @@ Prices are list prices per 1M tokens on 2026-12-24. One attempt is 5K input and 
 |---|---|---|---|---|---|
 | Strong | [GPT-6.1 Sol](https://openai.com/index/introducing-gpt-6-1-sol/) | $2 / $10 | $0.10 | $0.0400 | 1 |
 | Lead | [DeepSeek V4.1 Flash 1017](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017) from DeepInfra (FP8) | $0.098 / $0.294 | $0.0029 | $0.0014 | 29 |
+| Alone | [DeepSeek V4 Pro 0813](https://openrouter.ai/deepseek/deepseek-v4-pro-0813) from Alibaba | $0.581 / $1.742 | $0.0581 | $0.0081 | 5 |
 | Worker | [Gemma 4 26B A4B](https://openrouter.ai/google/gemma-4-26b-a4b-it) from NextBit (FP4) | $0.075 / $0.225 | $0.0375 | $0.0011 | 38 |
 | Worker | [Qwen3.7 Flash](https://openrouter.ai/qwen/qwen3.7-flash) from Alibaba | $0.03 / $0.13 | $0.006 | $0.0005 | 74 |
 
