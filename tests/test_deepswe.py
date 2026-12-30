@@ -150,3 +150,9 @@ def test_the_official_score():
     solution = (deepswe.TASKS / TASK / "solution/solution.patch").read_text()
     assert deepswe.score(TASK, solution)["reward"] == 1
     assert deepswe.score(TASK, "")["reward"] == 0
+
+
+def test_a_program_that_never_ends_gets_no_points(monkeypatch):
+    monkeypatch.setattr(deepswe, "SCORE_SECONDS", 1)
+    result = deepswe.score(TASK, "")
+    assert (result["reward"], result["stopped"]) == (0, 1)

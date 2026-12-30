@@ -32,8 +32,9 @@ PILOT = "pilot 2"  # the runs of the first design have the name "pilot"
 DEEPSWE = "deepswe"  # the start of the phase names of the software tasks
 DEEPSWE_CAPS = {"pilot": 10.0}  # dollars that the user approved for each role
 # The sides of one step, and how many of their runs fit in the memory at the same time.
-# The cheap sides are first, so that a cap stops as few of the other runs as possible.
-DEEPSWE_STEPS = ((("solo",), 3), (("pro",), 3), (("gpt",), 3), (("rl",), 1))
+# The cap can stop the last ones, so the two sides that we need most are first. The
+# expensive sides play one run at a time, because each run reserves its whole limit.
+DEEPSWE_STEPS = (("solo", 3), ("rl", 1), ("gpt", 1), ("pro", 1))
 # What one job uses, from the first real runs. The pilot replaces these numbers.
 ESTIMATES = team.Estimates(**arena.typical_use())
 TABLES = """
@@ -174,10 +175,10 @@ def play_deepswe(role: str, side: str | None, task: str | None) -> None:
         tasks = [r["task"] for r in csv.DictReader(file) if r["role"] == role]
     if task and task not in tasks:
         raise SystemExit(f"{task} is not a {role} task")
-    for sides, parallel in DEEPSWE_STEPS:
-        jobs = [(t, s, 0) for t in tasks for s in sides]
-        jobs = [j for j in jobs if j[0] == (task or j[0]) and j[1] == (side or j[1])]
-        play_all(f"{DEEPSWE} {role}", jobs, parallel)
+    for name, parallel in DEEPSWE_STEPS:
+        if side in (None, name):
+            jobs = [(t, name, 0) for t in tasks if task in (None, t)]
+            play_all(f"{DEEPSWE} {role}", jobs, parallel)
 
 
 def points_of(run: int, phase: str, problem: str, source: str) -> float | None:

@@ -301,6 +301,8 @@ def score(name: str, patch: str) -> dict:
         box.shell("cat > /logs/artifacts/model.patch", data=patch.encode())
         start = time.monotonic()
         text = box.run("bash /tests/test.sh > /logs/out.txt 2>&1", SCORE_SECONDS)
+        if text.startswith("[stopped"):  # for example an endless loop in the program
+            return {"reward": 0, "stopped": 1, "minutes": SCORE_SECONDS / 60}
         try:
             result = json.loads(box.shell("cat /logs/verifier/reward.json"))
         except ValueError:

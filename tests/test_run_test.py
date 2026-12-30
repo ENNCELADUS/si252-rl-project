@@ -141,7 +141,7 @@ def test_the_pilot_of_software_tasks_stops_before_its_own_cap(
     with pytest.raises(SystemExit, match="cap of deepswe pilot"):
         script.main()
     assert script.spent("deepswe pilot") <= 10 and len(set(played)) == len(played)
-    assert played[-1][1] == "rl" and ("m", "solo") not in played
+    assert played[-1][1] == "pro" and ("m", "solo") not in played
     monkeypatch.setitem(script.DEEPSWE_CAPS, "pilot", 20.0)
     script.main()  # goes on where it stopped
     sides = ("solo", "pro", "gpt", "rl")

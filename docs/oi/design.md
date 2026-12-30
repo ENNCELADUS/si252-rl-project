@@ -350,13 +350,13 @@ GPT plays each task at most once, because of its price.
 
 [select_deepswe.py](../../scripts/select_deepswe.py) draws the tasks with a fixed seed: first 4 for the pilot, then 20 for the main test. We drew them before the first run. A task counts only if, on our computer, its reference solution passes and the project without a change fails. The tasks are in [deepswe_tasks.csv](../../data/deepswe_tasks.csv).
 
-The score is the official one: 100 if all hidden tests pass, else 0. It runs in a new container. With 20 tasks, only large differences are clear.
+The score is the official one: 100 if all hidden tests pass, else 0. It runs in a new container. A program that does not end in 30 minutes, the official limit, gets 0. With 20 tasks, only large differences are clear.
 
 ### Money and time
 
 - **Pilot:** 4 tasks, one run of each side, at most $10. The script stops before this.
 - **Main test:** ask the user first, with the cost that the pilot shows.
-- Two runs with one model, or more, can go side by side if their containers fit in 12 GB. A team run needs up to 3 containers, so it runs alone.
+- The order is Flash alone, the team, GPT, V4 Pro. So the cap stops the less important runs first. The runs of Flash can go side by side, because one container has at most 4 GB. A team run needs up to 3 containers, so it runs alone.
 - V4 Pro runs at Alibaba. The account does not allow DeepSeek itself, because it can train on the data. Baidu was too busy: half of the time went into refused calls. Alibaba doubles its price from 01:00 to 04:00 and from 06:00 to 10:00 UTC on working days, so do not start runs then.
 
 ## 10. Work and order
