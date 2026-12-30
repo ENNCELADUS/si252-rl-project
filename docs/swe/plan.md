@@ -69,8 +69,8 @@ RANGES["strong minutes"] = (6, 11)
 def compact_price(price, context) -> Tensor   # price * SIZE[COMPACT] * (0.4 + 0.6 * context / 12_000)
 ```
 
-- [ ] **Remove first.** `RICHER`, the scenes `money … false …`, `win_map` with its part `map` and its figure, `NO_LIMIT`, `STEEP`, `Team.steep` and `View.steep`, the two policies, and with one SQL script all tables `swe_…` of `results/results.sqlite`. `CLIFF` stays only as the unit of the quality loss, so rename it to `LONG`. Check that `sqlite3 results/results.sqlite .tables` still shows `call event program run` and all `sim_…`.
-- [ ] **Tests** in `test_swe_dag.py`:
+- [x] **Remove first.** `RICHER`, the scenes `money … false …`, `win_map` with its part `map` and its figure, `NO_LIMIT`, `STEEP`, `Team.steep` and `View.steep`, the two policies, and with one SQL script all tables `swe_…` of `results/results.sqlite`. `CLIFF` stays only as the unit of the quality loss, so rename it to `LONG`. Check that `sqlite3 results/results.sqlite .tables` still shows `call event program run` and all `sim_…`.
+- [x] **Tests** in `test_swe_dag.py`:
 
 ```python
 def test_teams_have_the_tiers_of_the_design():
@@ -96,10 +96,10 @@ def test_a_compact_pays_for_its_context():
     assert compact_price(torch.tensor(3.0), torch.tensor(60_000.0)) == pytest.approx(1.02)
 ```
 
-- [ ] **Code.** `_POOL = [0, 0, 1, 1, 2, 0, 1, 1, 2, 2, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2]`. Tiers 1 and 2 are specialists (now only the old tier 2 is). A worker has the skill `more_odds(strong, 1 / (odds · gap_z))`. The public score is `−log(odds)` with noise 0.3, without the gap. Use `compact_price` at each place that prices a compact: `World.items`, `World._compact`, `who`, `reach`.
-- [ ] **Code, belief.** The first skill uses the public score and the geometric middle of `GAPS` (1.73, 3.87, 22.4), and no gap for `STRONG`. The first minutes use the mean of a log-uniform range (9.0 for 3–20). The tables for the first guesses get a fourth row for `STRONG`: minutes 6–11, false alarms 0–0.4, find 0.4–0.9.
-- [ ] **Test** in `test_swe_belief.py`: `test_the_first_guess_of_the_skill_is_right_on_average`: for 4,000 projects with 20 workers, the mean first guess of each tier and difficulty is within 0.03 of the mean true skill.
-- [ ] Remove or change the tests of what is gone (`test_the_price_of_a_context_has_a_step`, `test_a_team_can_have_more_money_and_other_false_alarms`, the numbers of `test_cheap_workers_are_much_cheaper…`). Drop the policies from the README. Commit: `feat!: replace the SWE tiers with one price list in dollars`.
+- [x] **Code.** `_POOL = [0, 0, 1, 1, 2, 0, 1, 1, 2, 2, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2]`. Tiers 1 and 2 are specialists (now only the old tier 2 is). A worker has the skill `more_odds(strong, 1 / (odds · gap_z))`. The public score is `−log(odds)` with noise 0.3, without the gap. Use `compact_price` at each place that prices a compact: `World.items`, `World._compact`, `who`, `reach`.
+- [x] **Code, belief.** The first skill uses the public score and the geometric middle of `GAPS` (1.73, 3.87, 22.4), and no gap for `STRONG`. The first minutes use the mean of a log-uniform range (9.0 for 3–20). The tables for the first guesses get a fourth row for `STRONG`: minutes 6–11, false alarms 0–0.4, find 0.4–0.9.
+- [x] **Test** in `test_swe_belief.py`: `test_the_first_guess_of_the_skill_is_right_on_average`: for 4,000 projects with 20 workers, the mean first guess of each tier and difficulty is within 0.03 of the mean true skill.
+- [x] Remove or change the tests of what is gone (`test_the_price_of_a_context_has_a_step`, `test_a_team_can_have_more_money_and_other_false_alarms`, the numbers of `test_cheap_workers_are_much_cheaper…`). Drop the policies from the README. Commit: `feat!: replace the SWE tiers with one price list in dollars`.
 
 ### Task 2: Same limit, no deadline, a stated value of an hour
 
@@ -120,7 +120,7 @@ def points(dollars, minutes, hour) -> Tensor   # (DOLLAR * dollars + hour * minu
 def projects(rng, count, name, limit=None, hour=None) -> tuple[Project, Team]   # None: as drawn
 ```
 
-- [ ] **Tests** in `test_swe_dag.py`:
+- [x] **Tests** in `test_swe_dag.py`:
 
 ```python
 def test_deliver_is_always_possible_and_an_empty_project_is_worth_0():
@@ -143,20 +143,20 @@ def test_a_short_project_does_not_change_a_long_one():
     # the 20-worker runs give the same result alone, and beside runs that deliver at once
 ```
 
-- [ ] **Code, world.** `_advance` ends a run only at the guard. `strong_team` keeps `project.money`. `Result.objective = score − points(money, minutes, hour)`.
-- [ ] **Code, directors.** Replace each price with a share of the deadline by `points(paid, minutes, view.hour)`. The chance that a job ends in time is now `1 − silent`. Remove the settings `margin` and `time`. The index of a job is its gain divided by `points(…) + scarce · paid / money left`, with the new setting `scarce` (0, 0.03, 0.1, 0.3, 1.0).
-- [ ] **Code, policy.** The reward of a step is `−points(Δdollars, Δminutes, hour)`, and the score at the end. In `look`, the inputs of the deadline become: `log(limit)/5`, `money left / limit`, `log(hour)/3`, `log1p(now)/6`, `hour · pace / 60`.
-- [ ] **Code, scenes.** `Failures` starts after 30 minutes. `scene` and `change` stay.
-- [ ] **Change the old tests** of the deadline: the reward test compares the sum with `Result.objective`. The small exact project of `test_ppo_finds_the_best_plan_of_a_small_project` gets `hour = 1` and money for 4 drafts, and its dynamic program uses `points`. Remove the tests whose only subject is the deadline.
-- [ ] **Search** `minutes|deadline|PRICE|NO_LIMIT` in `swe_*.py` and `simulate_swe.py`. What is left is only the length of a job, `Result.minutes` and `now`. Commit: `feat!: give both sides the same limit and a stated value of time`.
+- [x] **Code, world.** `_advance` ends a run only at the guard. `strong_team` keeps `project.money`. `Result.objective = score − points(money, minutes, hour)`.
+- [x] **Code, directors.** Replace each price with a share of the deadline by `points(paid, minutes, view.hour)`. The chance that a job ends in time is now `1 − silent`. Remove the settings `margin` and `time`. The index of a job is its gain divided by `points(…) + scarce · paid / money left`, with the new setting `scarce` (0, 0.03, 0.1, 0.3, 1.0).
+- [x] **Code, policy.** The reward of a step is `−points(Δdollars, Δminutes, hour)`, and the score at the end. In `look`, the inputs of the deadline become: `log(limit)/5`, `money left / limit`, `log(hour)/3`, `log1p(now)/6`, `hour · pace / 60`.
+- [x] **Code, scenes.** `Failures` starts after 30 minutes. `scene` and `change` stay.
+- [x] **Change the old tests** of the deadline: the reward test compares the sum with `Result.objective`. The small exact project of `test_ppo_finds_the_best_plan_of_a_small_project` gets `hour = 1` and money for 4 drafts, and its dynamic program uses `points`. Remove the tests whose only subject is the deadline.
+- [x] **Search** `minutes|deadline|PRICE|NO_LIMIT` in `swe_*.py` and `simulate_swe.py`. What is left is only the length of a job, `Result.minutes` and `now`. Commit: `feat!: give both sides the same limit and a stated value of time`.
 
 ### Task 3: What the belief filter learns
 
 **Files:** modify `swe_belief.py`, `tests/test_swe_belief.py`
 
-- [ ] **Tests.** `test_a_unit_test_without_mocks_says_nothing_about_interface_bugs`: after 50 clean unit tests without mocks, `find[..., INTERFACE]` is the first guess. With mocks, it falls. `test_a_fix_does_not_change_the_skill_of_a_writer`: the skill of the author does not move after the first test of a fix, and moves after the first test of a draft.
-- [ ] **Code.** `_learn` gets the job and the mocks, and leaves out the count of `INTERFACE` for a unit test without mocks. A new table `drafted` [run, M, K] says if the version came from a draft. Only then the skill learns.
-- [ ] `test_the_belief_is_as_right_as_it_says` still passes with the new prices. Commit: `fix: learn testers and writers only from jobs that show them`.
+- [x] **Tests.** `test_a_unit_test_without_mocks_says_nothing_about_interface_bugs`: after 50 clean unit tests without mocks, `find[..., INTERFACE]` is the first guess. With mocks, it falls. `test_a_fix_does_not_change_the_skill_of_a_writer`: the skill of the author does not move after the first test of a fix, and moves after the first test of a draft.
+- [x] **Code.** `_learn` gets the job and the mocks, and leaves out the count of `INTERFACE` for a unit test without mocks. A new table `drafted` [run, M, K] says if the version came from a draft. Only then the skill learns.
+- [x] `test_the_belief_is_as_right_as_it_says` still passes with the new prices. Commit: `fix: learn testers and writers only from jobs that show them`.
 
 ### Task 4: Theory
 
@@ -164,11 +164,11 @@ def test_a_short_project_does_not_change_a_long_one():
 
 **Interfaces.** `compact_threshold(base, reset, jobs, price, read) -> float`. A compact of a context `L` costs `reset + read · L`.
 
-- [ ] **T2.** To compact now is better than never exactly when `L > L* = (k·e·L_0 + R)/(k·e − c)`, if `k·e > c`. Else it never pays. Here `c` is the price of reading one token in the compact. Write the proof, and remove the sentence about the price step.
-- [ ] **Test:** `test_t2_compact_pays_exactly_above_the_threshold` compares both sides of `L*` for `jobs` = 1, 2, 5 with `read > 0`, and `compact_threshold(4000, 0.4, 1, 1e-6, 2e-6) == inf`.
-- [ ] **The formal problem,** a new first section: a partly observed semi-Markov decision process `(S, A, P, τ, r, O)` with no discount. State: the hidden states and values, the jobs with their ends, contexts, money and time. Order: item, worker, message. Time `τ`: 0 for all orders except *wait*. Observation: the `View`. Reward: `−(w_H·Δhours + w_D·Δdollars)`, and `100·score` at *deliver*. Say why the belief filter is only an approximation of the exact belief, and that the critic sees the state in the training only.
-- [ ] **Sources:** Graham (1969) at T4. PPO, GAE, DAgger and asymmetric actor-critic at the formal problem. Find each one with the Zotero or literature tools, and open it before you cite it. Add them to `docs/literature-review.sqlite` as the other notes.
-- [ ] **Numbers.** Compute the examples of T1, T2 and T4 again with the middle of the new ranges. Commit: `docs: define the formal problem and give compact its price in T2`.
+- [x] **T2.** To compact now is better than never exactly when `L > L* = (k·e·L_0 + R)/(k·e − c)`, if `k·e > c`. Else it never pays. Here `c` is the price of reading one token in the compact. Write the proof, and remove the sentence about the price step.
+- [x] **Test:** `test_t2_compact_pays_exactly_above_the_threshold` compares both sides of `L*` for `jobs` = 1, 2, 5 with `read > 0`, and `compact_threshold(4000, 0.4, 1, 1e-6, 2e-6) == inf`.
+- [x] **The formal problem,** a new first section: a partly observed semi-Markov decision process `(S, A, P, τ, r, O)` with no discount. State: the hidden states and values, the jobs with their ends, contexts, money and time. Order: item, worker, message. Time `τ`: 0 for all orders except *wait*. Observation: the `View`. Reward: `−(w_H·Δhours + w_D·Δdollars)`, and `100·score` at *deliver*. Say why the belief filter is only an approximation of the exact belief, and that the critic sees the state in the training only.
+- [x] **Sources:** Graham (1969) at T4. PPO, GAE, DAgger and asymmetric actor-critic at the formal problem. Find each one with the Zotero or literature tools, and open it before you cite it. Add them to `docs/literature-review.sqlite` as the other notes.
+- [x] **Numbers.** Compute the examples of T1, T2 and T4 again with the middle of the new ranges. Commit: `docs: define the formal problem and give compact its price in T2`.
 
 ### Task 5: Fair baselines
 
@@ -186,7 +186,7 @@ def test_a_short_project_does_not_change_a_long_one():
 | `patience` | adaptive | 0, 0.3, 0.6, 0.9, 0.97 |
 | `mocks`: for no module, modules with parents, all | fixed, broadcast | 0, 1, 2 |
 
-- [ ] **Tests:**
+- [x] **Tests:**
 
 ```python
 def test_the_planned_end_stops_new_jobs(name):            # each director, hours = 0.5
@@ -202,9 +202,9 @@ def test_an_edge_that_can_move_is_found():
     assert at_edge("adaptive", {**middle, "hours": 0.25}) == ["hours"]
 ```
 
-- [ ] **Code.** One method `Director.over(view)` in the base class, so that all directors stop in the same way. A failed preparation is not repeated by the fixed workflow.
-- [ ] **Code.** Settings that can grow: `stop`, `patience`, `scarce`, `parallel` (up to 20), `testers`, `rounds`, `compact_at`, `bonus`, `retry`, `path`, `jobs`, `hours` and `spend` only at their low end, and `clean`, `drafts`, `drop`, `tries`, `hold` and `gate`. The others are switches or names.
-- [ ] Commit: `feat: let the baselines plan their end and prepare mocks`.
+- [x] **Code.** One method `Director.over(view)` in the base class, so that all directors stop in the same way. A failed preparation is not repeated by the fixed workflow.
+- [x] **Code.** Settings that can grow: `stop`, `patience`, `scarce`, `parallel` (up to 20), `testers`, `rounds`, `compact_at`, `bonus`, `retry`, `path`, `jobs`, `hours` and `spend` only at their low end, and `clean`, `drafts`, `drop`, `tries`, `hold` and `gate`. The others are switches or names.
+- [x] Commit: `feat: let the baselines plan their end and prepare mocks`.
 
 ### Task 6: Tuning for each case
 
@@ -223,27 +223,27 @@ def reference(case) -> str            # the best of fixed, greedy, adaptive for 
 
 Tables: `swe_tuned(director, team, limit_usd, hour, setting, objective, idle)`, where `idle` is the share of projects without a job. `swe_room` gets the columns `limit_usd` and `hour`.
 
-- [ ] **Tests,** with 2 cases, 2 small rounds and few projects on the processor: each case gets its own setting. The same seed gives the same settings. A case that is tuned alone gives the same setting as in a batch with the other case.
-- [ ] **Code.** All cases of a director and a team go through the same rounds in one batch, on the same projects. `ROUNDS = ((64, 48), (32, 128), (16, 256), (4, 1024))`: settings and projects for each case. Each director gets the same rounds.
-- [ ] **New part `speed`:** for each team at (`$8`, 1), (`$50`, 5) and (`$150`, 1), 256 projects with one middle setting. It prints orders, hours, seconds and the share that the guard cut.
-- [ ] **New part `edges`:** plays one step past each edge that `at_edge` finds, by the rule in [the design](design.md), and stores the gains in `swe_edges`.
-- [ ] Commit: `feat: tune each baseline for each limit and value of time`.
+- [x] **Tests,** with 2 cases, 2 small rounds and few projects on the processor: each case gets its own setting. The same seed gives the same settings. A case that is tuned alone gives the same setting as in a batch with the other case.
+- [x] **Code.** Each case of a director and a team goes through the same rounds by itself, on the same projects. `ROUNDS = ((64, 48), (32, 128), (16, 256), (4, 1024))`: settings and projects for each case. Each director gets the same rounds.
+- [x] **New part `speed`:** for each team at (`$8`, 1), (`$50`, 5) and (`$150`, 1), 256 projects with one middle setting. It prints orders, hours, seconds and the share that the guard cut.
+- [x] **New part `edges`:** plays one step past each edge that `at_edge` finds, by the rule in [the design](design.md), and stores the gains in `swe_edges`.
+- [x] Commit: `feat: tune each baseline for each limit and value of time`.
 
 ### Task 7: Review before the long runs
 
-- [ ] Give Codex (default model) the design, the theory, `swe_*.py`, `simulate_swe.py` and the tests. It reviews the theory (real cases, papers) and the code once. Ask also for: anything that one side gets and the other does not, any old number that is left, and each place where a value of the design and of the code differ.
-- [ ] Fix each finding with a test, or write why not. Commit: `fix: correct the findings of the review of the new setup`.
+- [x] Give Codex (default model) the design, the theory, `swe_*.py`, `simulate_swe.py` and the tests. It reviews the theory (real cases, papers) and the code once. Ask also for: anything that one side gets and the other does not, any old number that is left, and each place where a value of the design and of the code differ.
+- [x] Fix each finding with a test, or write why not. Commit: `fix: correct the findings of the review of the new setup`.
 
 ### Task 8: Tuning run and check of the room
 
 It runs on the WSL computer. **Files:** `results/results.sqlite`. Create `docs/swe/results.md`, with its row in the README.
 
-- [ ] **Speed first.** Run `simulate_swe.py speed`. From these numbers, calculate the time of the full tuning and of one training update, and write both into the roadmap. If the tuning and two trainings do not fit before January 6, make all rounds smaller by the same factor for all directors. The number of cases stays.
-- [ ] **Commit the ranges,** before the tuning starts.
-- [ ] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. After it, run `share`, so that the cases with the same value of an hour compare their settings. For each step that helps, extend its grid by this step and tune that director and team again.
-- [ ] **Check the highest value of an hour.** If `idle` of the best baseline is above 10% at `hour = 15`, for `N` = 10 or for Fable, the highest value becomes 10, and only these cases are tuned again.
-- [ ] **Room.** On the 1,000 room projects: best fixed, broadcast, greedy, adaptive and informed for each team and case. Decide by [section 8](design.md#8-assumptions-to-test) of the design if the world changes once. No project may reach the guard in more than 1% of the runs of any director.
-- [ ] Write the room table and the decision into `results.md`. Check the roadmap items. Commit: `feat: tune the baselines for the new setup and check the room`.
+- [x] **Speed first.** Run `simulate_swe.py speed`. From these numbers, calculate the time of the full tuning and of one training update, and write both into the roadmap. If the tuning and two trainings do not fit before January 6, make all rounds smaller by the same factor for all directors. The number of cases stays.
+- [x] **Commit the ranges,** before the tuning starts.
+- [x] **Tune** all directors for the teams 1, 3, 5, 10, 20, `strong 1` and `strong 3`, in tmux. Then run `edges`. After it, run `share`, so that the cases with the same value of an hour compare their settings. For each step that helps, extend its grid by this step and tune that director and team again.
+- [x] **Check the highest value of an hour.** If `idle` of the best baseline is above 10% at `hour = 15`, for `N` = 10 or for Fable, the highest value becomes 10, and only these cases are tuned again.
+- [x] **Room.** On the 1,000 room projects: best fixed, broadcast, greedy, adaptive and informed for each team and case. Decide by [section 8](design.md#8-assumptions-to-test) of the design if the world changes once. No project may reach the guard in more than 1% of the runs of any director.
+- [x] Write the room table and the decision into `results.md`. Check the roadmap items. Commit: `feat: tune the baselines for the new setup and check the room`.
 
 ### Task 9: Policy for all cases
 
@@ -262,19 +262,19 @@ class Learned(Director):
     # any_worker: the net selects the job, and a random free worker that can do it does it
 ```
 
-- [ ] **Tests:** the limits and hours of `random_teams` cover the training range, and 1 of 8 runs is Fable alone. The teacher gives the order of the tuned director for a team and case of the table. With `any_worker`, each order is allowed, and all free workers that can do the job occur. For limits 6 and 200 and hours 0.7 and 20, all inputs are finite and at most 10 in size. The present tests of masks, places and hidden values still pass.
-- [ ] **Code.** The two seeds use the same teacher: for each team and case, `heuristic(team, case)`. `check` during the training stores the objective, the hours and the share of projects without a job, for the teams 3, 10, 20 and `strong 1`, in the cases ($8, 1), ($50, 5) and ($50, 15).
-- [ ] **Stop rule.** If the share without a job rises above 30% in a case where the teacher has less than 10%, stop the training and find the cause. Do not go on to the results with such a policy.
-- [ ] Commit: `feat: train one policy for all teams, limits and values of time`.
+- [x] **Tests:** the limits and hours of `random_teams` cover the training range, and 1 of 8 runs is Fable alone. The teacher gives the order of the tuned director for a team and case of the table. With `any_worker`, each order is allowed, and all free workers that can do the job occur. For limits 6 and 200 and hours 0.7 and 20, all inputs are finite and at most 10 in size. The present tests of masks, places and hidden values still pass.
+- [x] **Code.** The two seeds use the same teacher: for each team and case, `heuristic(team, case)`. `check` during the training stores the objective, the hours and the share of projects without a job, for the teams 3, 10, 20 and `strong 1`, in the cases ($8, 1), ($50, 5) and ($50, 15).
+- [x] **Stop rule.** If the share without a job rises above 30% in a case where the teacher has less than 10%, stop the training and find the cause. Do not go on to the results with such a policy.
+- [x] Commit: `feat: train one policy for all teams, limits and values of time`.
 
 ### Task 10: Training
 
 It runs on the WSL computer in tmux.
 
-- [ ] A smoke run with 5 updates: no error, and the memory of the card stays below 7.5 GB.
-- [ ] Seed 0, then seed 1, with 600 updates each. Projects are longer than one collection of 96 orders, so the critic estimates the rest. Look at `unexplained`: if it stays above 0.5 after 100 updates, use 192 orders and half as many runs, for both seeds.
-- [ ] Choose between sampled and most likely orders on the tuning projects only, for all cases together.
-- [ ] Copy the two policies and the tables to the repository. Commit: `feat: add the trained policies of the new setup`.
+- [x] A smoke run with 5 updates: no error, and the memory of the card stays below 7.5 GB.
+- [x] Seed 0, then seed 1, with 600 updates each. Projects are longer than one collection of 96 orders, so the critic estimates the rest. Look at `unexplained`: if it stays above 0.5 after 100 updates, use 192 orders and half as many runs, for both seeds.
+- [x] Choose between sampled and most likely orders on the tuning projects only, for all cases together.
+- [x] Copy the two policies and the tables to the repository. Commit: `feat: add the trained policies of the new setup`.
 
 ### Task 11: Outputs
 
@@ -282,24 +282,24 @@ It runs on the WSL computer in tmux.
 
 **Interfaces.** Parts of the script: `compare`, `use`, `checks`, `chart`. All tables have `team`, `limit_usd`, `hour`, `director`.
 
-- [ ] **`compare`:** all teams, cases and directors on the 1,000 projects for the results, with 4 plays. `swe_results`: score, dollars, hours, objective, share without a job, share cut. `swe_gaps`: paired differences with 95% intervals, for each seed and their mean: RL against each baseline for each case and as a mean over the cases (H13, H14), `N` = 10 against 3 (H15), each team against Fable in score, dollars, hours and objective (H16), hours at 1, 5 and 15 (H17). *Fable* is `reference(case)` or the RL policy, whichever has the higher objective on the tuning projects.
-- [ ] **`use`,** for `N` = 10 in ($8, 1) and ($50, 5), and for `N` = 20 only the quality of testers:
+- [x] **`compare`:** all teams, cases and directors on the 1,000 projects for the results, with 4 plays. `swe_results`: score, dollars, hours, objective, share without a job, share cut. `swe_gaps`: paired differences with 95% intervals, for each seed and their mean: RL against each baseline for each case and as a mean over the cases (H13, H14), `N` = 10 against 3 (H15), each team against Fable in score, dollars, hours and objective (H16), hours at 1, 5 and 15 (H17). *Fable* is `reference(case)` or the RL policy, whichever has the higher objective on the tuning projects.
+- [x] **`use`,** for `N` = 10 in ($8, 1) and ($50, 5), and for `N` = 20 only the quality of testers:
   - mean number of jobs at the same time, share of busy minutes, effective number of workers `1/Σ share²`
   - jobs by tier and place (hub, inner module, leaf). A compact has the place `none`.
   - the same policy with only the first 3 workers (the other places get an infinite price), and with `any_worker`: paired differences in the objective
   - quality of the selected tester minus the mean of the free testers of the same tier, for the first and last third of the hours of the project. The first play gives the hours of each project, and a second play with the same seed counts.
-- [ ] **`checks`,** for `N` = 10 in the same two cases: `channel /10`, `posts lose more`, `no messages`, `free memory` and `failures`. Tune the baselines again for each, except for `failures`. RL is not trained again.
-- [ ] **Tests:** with one worker, the effective number of workers is 1. With a project that delivers at once, all shares are 0 and not NaN. Compact is not counted at module 0. The tester measure is 0 on average for a random tester.
-- [ ] **Figures:** `swe-frontier.png` (score against dollars, one panel for each `hour`, hours as labels, points on the frontier marked), `swe-win-map.png` (4 by 3 cells for `N` = 3, 10, 20: difference in score with its interval, dollars, hours), `swe-scaling.png`, `swe-use.png`, `swe-checks.png`, `swe-timeline.png`, `swe-training.png`. Open each picture and look at it.
-- [ ] Commit: `feat: add the outputs of the new setup`.
+- [x] **`checks`,** for `N` = 10 in the same two cases: `channel /10`, `posts lose more`, `no messages`, `free memory` and `failures`. Tune the baselines again for each, except for `failures`. RL is not trained again.
+- [x] **Tests:** with one worker, the effective number of workers is 1. With a project that delivers at once, all shares are 0 and not NaN. Compact is not counted at module 0. The tester measure is 0 on average for a random tester.
+- [x] **Figures:** `swe-frontier.png` (score against dollars, one panel for each `hour`, hours as labels, points on the frontier marked), `swe-win-map.png` (4 by 3 cells for `N` = 3, 10, 20: difference in score with its interval, dollars, hours), `swe-scaling.png`, `swe-use.png`, `swe-checks.png`, `swe-timeline.png`, `swe-training.png`. Open each picture and look at it.
+- [x] Commit: `feat: add the outputs of the new setup`.
 
 ### Task 12: Full run and results
 
-- [ ] Run `compare use checks chart` on the WSL computer. If a share cut by the guard is above 1%, double the guard for all teams and run again.
-- [ ] Write `docs/swe/results.md`: the answers to H13 to H17 first, also where RL or the team does not win, then the three dimensions, the win map, the scaling, how RL uses ten workers, the checks, the training, and how the runs were made. Each number comes from a table of this run.
-- [ ] Update the README (commands, time of a training, results), the research question, and the roadmap with the answers.
-- [ ] Search the documents, the code and the tables for numbers and names of the old setup: `deadline`, `Mini-Pro`, `tier 4`, `19.3`, `27.6`, `$0.94`. Only the pointers to `5bca4db` stay.
-- [ ] Run all checks of the README. Commit: `docs: report the results of the new setup`. Push, and verify the remote commit and CI.
+- [x] Run `compare use checks chart` on the WSL computer. If a share cut by the guard is above 1%, double the guard for all teams and run again.
+- [x] Write `docs/swe/results.md`: the answers to H13 to H17 first, also where RL or the team does not win, then the three dimensions, the win map, the scaling, how RL uses ten workers, the checks, the training, and how the runs were made. Each number comes from a table of this run.
+- [x] Update the README (commands, time of a training, results), the research question, and the roadmap with the answers.
+- [x] Search the documents, the code and the tables for numbers and names of the old setup: `deadline`, `Mini-Pro`, `tier 4`, `19.3`, `27.6`, `$0.94`. Only the pointers to `5bca4db` stay.
+- [x] Run all checks of the README. Commit: `docs: report the results of the new setup`. Push, and verify the remote commit and CI.
 
 ## If the work is late
 

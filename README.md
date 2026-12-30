@@ -50,7 +50,7 @@ uv run --locked python -m pytest -q -rs
 
 ## Simulation
 
-**SWE theory.** With $8, ten small models that an RL policy directs get a higher score than one strong model. With $50 or more, the strong model is better. The policy is better than all tuned workflows and heuristics for ten and twenty small models ([results](docs/swe/results.md)). These commands make all of it again, and need an NVIDIA card:
+**SWE theory.** With $8 and 1 or 5 points for an hour, ten small models that an RL policy directs get a higher score than one strong model. At 15 points for an hour, or with $50 or more, the strong model has the higher score. The policy is better than all tuned workflows and heuristics for ten and twenty small models ([results](docs/swe/results.md)). These commands make all of it again, and need an NVIDIA card:
 
 ```sh
 uv run --locked python scripts/simulate_swe.py tune edges share room

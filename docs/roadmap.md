@@ -17,11 +17,11 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 - [x] **Review.** One review of the changed model by Codex, before the long runs (task 7).
   - It made 23 findings, and 19 of them led to a change, in `aab98d8`. The worst one: a price of 0 for the money switched the heuristics off in 24 of 64 trials. Four rules stay: the random draws of a project depend on its batch, 3 of 10,000 projects have no hub, a job can pass 128K tokens once, and a last test needs money for a fix.
 - [x] **Check of the room.** The speed of long projects, the tuning run, the grid edges, and the share of projects without a job (task 8).
-  - There is room, so the world stays: with ten small models, the adaptive heuristic is 2.9 points better than the best fixed workflow, and the informed one 4.9 ([results](swe/results.md#room-for-a-better-director)). The tunings add up to about 20 hours for one process, and we ran two on one card. A training needs about 3 hours for each seed.
+  - There is room, so the world stays: with ten small models, the adaptive heuristic is 4.2 points better than the best fixed workflow, and the informed one 6.0 ([results](swe/results.md#room-for-a-better-director)). The tunings add up to about 20 hours for one process, and we ran two on one card. A training needs about 3 hours for each seed.
 - [x] **Policy and PPO.** One policy for all teams, limits and values of time, with 2 seeds (tasks 9 and 10).
   - Both trainings ended without a warning: `results/swe_policy_seed_0.pt` and `results/swe_policy_seed_1.pt`, with their checks in `swe_training`.
 - [x] **Full run.** All outputs with the mechanism and stress checks, and the results. Settles H13 to H17 (tasks 11 and 12).
-  - H13 to H17 all hold in simulation ([results](swe/results.md)). RL is 1.9 to 2.8 points better than the best heuristic for ten and twenty small models. Ten small models beat one Fable in score with $8, and lose above $20.
+  - H13 to H17 all hold in simulation ([results](swe/results.md)). RL is 1.6 to 2.6 points better than the best heuristic for ten and twenty small models. Ten small models beat one Fable in score with $8 at 1 and 5 points for an hour, and lose above $20.
 
 ### OI experiment
 
