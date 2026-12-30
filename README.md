@@ -103,7 +103,7 @@ These commands make **paid** calls, except the last one. The script stops before
 uv run --locked --env-file .env python scripts/run_test.py one --side rl --problem "COCI-2025-CONTEST_#4-benzinska"
 uv run --locked --env-file .env python scripts/run_test.py pilot
 uv run --locked --env-file .env python scripts/run_test.py blocks
-uv run --locked --env-file .env python scripts/run_test.py deepswe --role pilot
+uv run --locked --env-file .env python scripts/run_test.py deepswe --role "wave 2"
 uv run --locked python scripts/run_test.py score
 ```
 

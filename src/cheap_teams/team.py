@@ -46,15 +46,14 @@ from cheap_teams.lead import (
 
 GPT = "gpt-6.1-sol"
 LEAD_MODEL = "deepseek/deepseek-v4.1-flash-1017"
-PRO = "deepseek/deepseek-v4-pro-0813"
+# Models of the school. It does not say which versions these names have.
+KIMI, PRO = SCHOOL = ("kimi", "deepseek-pro")
 WORKERS = {"gemma": "google/gemma-4-26b-a4b-it", "qwen": "qwen/qwen3.7-flash"}
-MEMBERS = ("lead", *WORKERS)  # the order of the models in lead.py
 ALONE = {"gpt": GPT, "solo": LEAD_MODEL, "pro": PRO}  # sides with one model
 TEAMS = ("fixed", "lead", "rl")  # sides with all members
 # One fixed provider for each model, because precision and price differ between them.
 PROVIDERS = {
     LEAD_MODEL: "deepinfra/fp8",
-    PRO: "alibaba",
     WORKERS["gemma"]: "nextbit/fp4",
     WORKERS["qwen"]: "alibaba",
 }
@@ -62,9 +61,17 @@ PROVIDERS = {
 PRICES = {
     GPT: (2.0, 0.10, 2.50, 10.0),
     LEAD_MODEL: (0.098, 0.0029, 0.098, 0.294),
+    # The public prices of Kimi K3.1 Pro, and of DeepSeek V4 Pro 0813 at Alibaba.
+    KIMI: (0.30, 0.15, 0.30, 8.0),
     PRO: (0.5808, 0.0581, 0.5808, 1.7424),
     WORKERS["gemma"]: (0.075, 0.0375, 0.075, 0.225),
     WORKERS["qwen"]: (0.03, 0.006, 0.03, 0.13),
+}
+# How to switch on the thoughts of a model, and how to switch them off.
+OPENROUTER = {}, {"reasoning": {"effort": "none"}}
+THOUGHTS = {
+    KIMI: tuple({"chat_template_kwargs": {"thinking": on}} for on in (True, False)),
+    PRO: ({"reasoning_effort": "high"}, {"reasoning_effort": "none"}),
 }
 QWEN_LONG = (0.10, 0.10, 0.10, 0.40)  # for a prompt of more than 32K tokens
 # Waits up to about 8 minutes in total, because the network can drop for minutes.
@@ -221,7 +228,7 @@ class Agent:
             "compaction": {"enabled": False},
             "retry": RETRY,
             # OpenRouter sends signs of life. GPT can think for minutes in silence.
-            "httpIdleTimeoutMs": 600_000 if model == GPT else 120_000,
+            "httpIdleTimeoutMs": 600_000 if model in (GPT, *SCHOOL) else 120_000,
         }
         (self.root / "sessions").mkdir()
         (self.root / "settings.json").write_text(json.dumps(settings))
@@ -238,13 +245,19 @@ class Agent:
 
     def _write_spec(self) -> None:
         run, model, gpt = self.run, self.model, self.model == GPT
-        openrouter = {"only": [PROVIDERS.get(model)], "allow_fallbacks": False}
+        think, quiet = THOUGHTS.get(model, OPENROUTER)
+        if model in PROVIDERS:
+            openrouter = {"only": [PROVIDERS[model]], "allow_fallbacks": False}
+            # Without the tier, a provider can use its cheaper and less reliable one.
+            think = think | {"provider": openrouter, "service_tier": "default"}
+        style = "openrouter" if model in PROVIDERS else "openai"
         spec = {
             "url": f"http://127.0.0.1:{run.server.server_port}/{self.name}/",
             "baseUrl": run.base_url(model),
-            "route": "/response" if gpt else "/chat/completions",
-            # Without the tier, a provider can use its cheaper and less reliable one.
-            "extra": {} if gpt else {"provider": openrouter, "service_tier": "default"},
+            # The address of the school models has the route already.
+            "route": "/response" if gpt else "/chat/completions" * (model in PROVIDERS),
+            "extra": {} if gpt else think,
+            "quiet": quiet,
             # A session of pi keeps its first tools. So the director always has all of
             # them, and `allow` hides those that its job does not use.
             "tools": run.tools + [CHOOSE] * self.directs,
@@ -259,9 +272,11 @@ class Agent:
                 "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
                 "compat": {
                     "supportsDeveloperRole": False,
+                    "supportsStore": False,
+                    "supportsReasoningEffort": model in PROVIDERS,
                     "maxTokensField": "max_tokens",
                 }
-                | ({} if gpt else {"thinkingFormat": "openrouter"}),
+                | ({} if gpt else {"thinkingFormat": style}),
             },
         }
         (self.root / "spec.json").write_text(json.dumps(spec))
@@ -369,6 +384,7 @@ class Run:
     agent = Agent
     rules, solo_rules, team_rules = RULES, SOLO_RULES, TEAM_RULES
     jobs, preparation, tools = JOBS, PREPARATION, TOOLS
+    workers = WORKERS  # in the order of lead.py
     kinds = KITS  # the prepared files of each worker
     about = {
         "slow.cpp": "a slow program that should be right",
@@ -422,10 +438,18 @@ class Run:
     def base_url(self, model: str) -> str:
         if model == GPT:
             return os.environ["GATEWAY_API_BASE"]
+        if model in SCHOOL:
+            return os.environ["LLM_API_BASE"]
         return "https://openrouter.ai/api/v1"
 
     def key(self, model: str) -> str:
+        if model in SCHOOL:
+            return os.environ["LLM_API_KEY"]
         return os.environ["GATEWAY_API_KEY" if model == GPT else "OPENROUTER_API_KEY"]
+
+    @property
+    def members(self) -> tuple[str, ...]:
+        return ("lead", *self.workers)
 
     # Limits
 
@@ -474,7 +498,9 @@ class Run:
             # A worker that thought in circles until its limit often does it again.
             circles = agent.cut_off and agent.member != LEAD
             answer["think"] = not agent.last and not circles
-            if agent.member == QWEN:  # its provider refuses a budget above the limit
+            if (
+                agent.model == WORKERS["qwen"]
+            ):  # its provider refuses a budget above the limit
                 answer["budget"] = min(QWEN_THOUGHTS, limit // 2)
             return answer
 
@@ -584,7 +610,9 @@ class Run:
                     agent.saved = True
                     return {"ok": True, "text": "The program stays the same."}
                 raise ValueError("this is already the current program")
-            self.programs.append({"author": MEMBERS[agent.member], "source": source})
+            self.programs.append(
+                {"author": self.members[agent.member], "source": source}
+            )
             agent.saved = True
             self.log("program", number=len(self.programs))
         return {"ok": True, "text": f"Saved as program {len(self.programs)}."}
@@ -705,8 +733,8 @@ class Run:
         if member == LEAD:
             agent = self.lead
         else:
-            name = f"{MEMBERS[member]}-{len(self.agents)}"
-            model = WORKERS[MEMBERS[member]]
+            name = f"{self.members[member]}-{len(self.agents)}"
+            model = self.workers[self.members[member]]
             rules = self.rules + self.team_rules
             agent = self.agent(self, name, member, model, rules)
             with self.lock:
@@ -777,7 +805,7 @@ class Run:
             self.log(
                 "job",
                 agent=agent.name,
-                member=MEMBERS[member],
+                member=self.members[member],
                 job=job,
                 calls=agent.calls,
                 minutes=agent.took,

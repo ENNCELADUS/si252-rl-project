@@ -36,7 +36,7 @@ The [design](swe/design.md) of 2026-12-28 replaces an earlier setup, and everyth
 - [x] **GPT on olympiad problems.** GPT alone, once on each of the 24 problems.
   - It got full points on all of them ([results](oi/results.md#real-runs-gpt-alone)). So the real test moved to [software tasks](oi/design.md#9-real-test-on-software-tasks).
 - [ ] **Pilot on software tasks.** 4 tasks of DeepSWE, each once with GPT, DeepSeek Flash, DeepSeek V4 Pro and the RL team. Then the final training, and the rule is frozen.
-  - Now: GPT, Flash and the team are done, V4 Pro has 2 of 4 runs ([results](oi/results.md#pilot-on-software-tasks)). Next are the call limits, the members of the team and the training of the rule.
+  - Now: the 4 tasks are played, V4 Pro has only 2 runs ([results](oi/results.md#pilot-on-software-tasks)). Wave 2 plays 6 new tasks with more calls and with Kimi as a tester. Then comes the training of the rule.
 - [ ] **Main test on software tasks.** 20 tasks, each side once, with scores. Settles H12.
 - [ ] **Fit and analysis.** First show on simulated logs which values the fit can find. Then the model against the real runs. Settles H8 and H11.
 
@@ -50,7 +50,7 @@ The API cost of all real tests together is at most **$100**, at the list prices 
 
 ## Models
 
-Prices are list prices per 1M tokens on 2026-12-24. One attempt is 5K input and 3K output tokens, with thinking included.
+The [design](oi/design.md#money-and-time) tells which models play in which test. Prices are list prices per 1M tokens on 2026-12-24. One attempt is 5K input and 3K output tokens, with thinking included.
 
 | Role | Model | Input / output | Cached input | Per attempt | Price ratio `r` |
 |---|---|---|---|---|---|
@@ -59,5 +59,7 @@ Prices are list prices per 1M tokens on 2026-12-24. One attempt is 5K input and 
 | Alone | [DeepSeek V4 Pro 0813](https://openrouter.ai/deepseek/deepseek-v4-pro-0813) from Alibaba | $0.581 / $1.742 | $0.0581 | $0.0081 | 5 |
 | Worker | [Gemma 4 26B A4B](https://openrouter.ai/google/gemma-4-26b-a4b-it) from NextBit (FP4) | $0.075 / $0.225 | $0.0375 | $0.0011 | 38 |
 | Worker | [Qwen3.7 Flash](https://openrouter.ai/qwen/qwen3.7-flash) from Alibaba | $0.03 / $0.13 | $0.006 | $0.0005 | 74 |
+
+`kimi` from the gateway of the school counts at the public price of [Kimi K3.1 Pro](https://openrouter.ai/moonshotai/kimi-k3.1-pro): $0.30 / $8.00, cached input $0.15.
 
 Qwen costs more if a prompt has more than 32K tokens: $0.10 / $0.40.

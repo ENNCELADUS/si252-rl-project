@@ -4,7 +4,7 @@
         --problem COCI-2025-CONTEST_#5-autobus
     uv run --locked --env-file .env python scripts/run_test.py pilot
     uv run --locked --env-file .env python scripts/run_test.py blocks
-    uv run --locked --env-file .env python scripts/run_test.py deepswe --role pilot
+    uv run --locked --env-file .env python scripts/run_test.py deepswe --role "wave 2"
     uv run --locked python scripts/run_test.py score
 """
 
@@ -30,7 +30,8 @@ SIDES = (*team.ALONE, *team.TEAMS)  # for `one`
 MAIN_SIDES = ("gpt", "solo", "rl")  # for the pilot and the blocks
 PILOT = "pilot 2"  # the runs of the first design have the name "pilot"
 DEEPSWE = "deepswe"  # the start of the phase names of the software tasks
-DEEPSWE_CAPS = {"pilot": 10.0}  # dollars that the user approved for each role
+# Dollars for each role, with the models of the school at public prices.
+DEEPSWE_CAPS = {"pilot": 10.0, "wave 2": 25.0}
 # The sides of one step, and how many of their runs fit in the memory at the same time.
 # The cap can stop the last ones, so the two sides that we need most are first. The
 # expensive sides play one run at a time, because each run reserves its whole limit.
@@ -81,7 +82,7 @@ def play(phase: str, problem: str, side: str, repeat: int) -> str:
         rule = ppo.rule(ppo.load_rule(ROOT / "results/rule.npz"))
         fixed = arena.WORKER_ROUTINES[arena.FIXED]
         director = {"controller": rule if side == "rl" else fixed, "rule": rule}
-        director["estimates"] = ESTIMATES
+        director["estimates"] = deepswe.estimates() if software else ESTIMATES
     kind = deepswe.Run if software else team.Run
     # The limit of the class, because the run starts its clock when it is made.
     most = team.MONEY * (kind.scale[0] if software else 1)

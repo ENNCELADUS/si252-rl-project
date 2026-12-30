@@ -49,20 +49,35 @@ def start(tmp_path, side="solo", *steps):
     return deepswe.Run(task, side, tmp_path / side, **extra).go()
 
 
-def running() -> set:
-    listing = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True)
-    return set(listing.stdout.split())
+@pytest.fixture
+def made(monkeypatch):
+    """The containers of a test. After it, none of them runs."""
+    names = []
+
+    class Container(deepswe.Container):
+        def __init__(self, image):
+            super().__init__(image)
+            names.append(self.id)
+
+    monkeypatch.setattr(deepswe, "Container", Container)
+    yield names
+    command = ["docker", "ps", "--quiet", "--no-trunc"]
+    listing = subprocess.run(command, capture_output=True, text=True).stdout
+    assert names and not set(names) & set(listing.split())
 
 
-def test_a_model_alone_saves_a_patch_of_all_changes(provider, tmp_path):
+def test_a_model_alone_saves_a_patch_of_all_changes(provider, tmp_path, made):
     script, seen = provider
-    before = running()
     commit = "git checkout -qb x && git add -A && git -c user.name=a -c user.email=a"
     for side, model in team.ALONE.items():
         script[model] = [MAKE, bash(f"{commit} commit -qm x; echo 3 > late.txt")]
         script[model] += [SAVE, post()]
         result = start(tmp_path, side)
         assert (result["end"], result["error"]) == ("submitted", None)
+        body = seen[-1][2]
+        assert "provider" in body or model != team.LEAD_MODEL
+        if model == team.PRO:
+            assert body["reasoning_effort"] == "high" and "provider" not in body
         patch = result["programs"][-1]["source"]
         # With a commit or without one, and only the files that the model changed.
         files = ["README.md", "late.txt", "new.txt"]
@@ -70,17 +85,15 @@ def test_a_model_alone_saves_a_patch_of_all_changes(provider, tmp_path):
     for _, _, body in seen:
         names = sorted(t.get("function", t)["name"] for t in body["tools"])
         assert names == ["bash", "post", "save"]
-    assert running() == before
 
 
-def test_a_team_with_all_jobs(provider, tmp_path):
+def test_a_team_with_all_jobs(provider, tmp_path, made):
     script, seen = provider
-    before = running()
     fix = bash("echo fixed > new.txt")
     script[team.LEAD_MODEL] = [MAKE, SAVE, post(), fix, SAVE, post()]
     look = bash("cat /team/check.sh /team/map.md new.txt; git show --stat HEAD")
     bug = post("bug", input="cat new.txt", expected="fixed", actual="one")
-    script[team.WORKERS["qwen"]] = [
+    script[team.KIMI] = [
         [bash("echo 'echo ok' > /work/check.sh"), tool("save", file="check.sh")],
         post(),
         look,
@@ -107,17 +120,18 @@ def test_a_team_with_all_jobs(provider, tmp_path):
     assert state[1]["slow"] and state[1]["inputs"]
     assert state[2]["bug"] == [0, 0, 1] and state[2]["no_bug"] == [0, 1, 0]
     # The rule sees the share that is left, in the units of the olympiad runs.
-    calls = 80 - len(seen) / 4
+    calls = 80 - len(seen) / 8
     assert state[-1]["calls_left"] == pytest.approx(calls)
-    qwen = [b for _, _, b in seen if b["model"] == team.WORKERS["qwen"]]
-    shown = last_text(qwen[3])
+    kimi = [b for _, _, b in seen if b["model"] == team.KIMI]
+    assert all(b["chat_template_kwargs"] == {"thinking": True} for b in kimi)
+    assert not any("reasoning" in b or "provider" in b for b in kimi)
+    shown = last_text(kimi[3])
     assert all(x in shown for x in ("echo ok", "places", "one", "README.md"))
-    assert running() == before
 
 
 def test_the_limits_are_larger_than_in_an_olympiad_run(tmp_path):
     run = deepswe.Run(deepswe.load(TASK), "solo", tmp_path / "x")
-    assert (run.money, run.minutes, run.turns) == (2.0, 180, 320)
+    assert (run.money, run.minutes, run.turns) == (2.0, 180, 640)
 
 
 def test_commands_have_limits(box):

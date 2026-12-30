@@ -330,8 +330,8 @@ GPT cannot get more than full points, so the olympiad problems cannot show if a 
 |---|---|---|
 | **GPT alone** | GPT-6.1 Sol | Does the team win against it? |
 | **DeepSeek Flash alone** | The lead of the team | Does the teamwork help? |
-| **DeepSeek V4 Pro alone** | DeepSeek V4 Pro 0813 | Is a larger model better than a team? Added by the user. |
-| **Team, RL directs** | Flash, Gemma, Qwen | |
+| **DeepSeek Pro alone** | Pilot: DeepSeek V4 Pro 0813. Wave 2: `deepseek-pro` of the school | Is a larger model better than a team? Added by the user. |
+| **Team, RL directs** | Flash, Gemma, and a third model. Pilot: Qwen. Wave 2: Kimi | |
 
 GPT plays each task at most once, because of its price.
 
@@ -342,22 +342,24 @@ GPT plays each task at most once, because of its price.
 - **Place.** Each agent has its own container without network, from the official image of the task, with 2 processors and 4 GB of memory. The project is in `/app`. A worker gets a new container for each job.
 - **Tools.** Only `bash`, `save` and `post`, on all sides. The models read and change files with commands. The [official runs](https://github.com/datacurve-ai/deep-swe) also give only `bash`. One command has at most 180 seconds and shows 10,000 characters.
 - **Program.** A saved program is a patch with all changes of `/app`. A tester gets it as the last commit. If the tester changes a file of the project, its verdict is refused, and it gets the right project again.
-- **Prepared files.** Qwen writes `check.sh`, which tests each requirement. Gemma writes `checklist.md` with the requirements, and `map.md` with the important files and the commands to build and to test.
-- **Limits.** One run has $2, 180 minutes and 320 calls, equal for all sides. The call limit of each job is 4 times larger too. The 180 minutes are the limit of the benchmark.
-- **RL rule.** The pilot uses the rule of the olympiad simulation. It sees the shares of the limits that are left, as in its training. After the pilot, we train it again with the measured ranges.
+- **Prepared files.** Qwen or Kimi writes `check.sh`, which tests each requirement. Gemma writes `checklist.md` with the requirements, and `map.md` with the important files and the commands to build and to test.
+- **Limits.** One run has $2, 180 minutes and 640 calls, equal for all sides. The call limit of each job is 8 times larger than in section 6. The 180 minutes are the limit of the benchmark. The pilot had 320 calls, and jobs 4 times larger.
+- **RL rule.** The pilot uses the rule of the olympiad simulation. It sees the shares of the limits that are left, as in its training. In wave 2, it also sees the job costs of the pilot, with Kimi's price. Before the main test, we train it again with the measured ranges.
 
 ### Tasks and score
 
-[select_deepswe.py](../../scripts/select_deepswe.py) draws the tasks with a fixed seed: first 4 for the pilot, then 20 for the main test. We drew them before the first run. A task counts only if, on our computer, its reference solution passes and the project without a change fails. The tasks are in [deepswe_tasks.csv](../../data/deepswe_tasks.csv).
+[select_deepswe.py](../../scripts/select_deepswe.py) draws the tasks with a fixed seed: first 4 for the pilot, then 20 for the main test, then 6 for wave 2. The order was fixed before the first run. A task counts only if, on our computer, its reference solution passes and the project without a change fails. The tasks are in [deepswe_tasks.csv](../../data/deepswe_tasks.csv).
 
 The score is the official one: 100 if all hidden tests pass, else 0. It runs in a new container. A program that does not end in 30 minutes, the official limit, gets 0. With 20 tasks, only large differences are clear.
 
 ### Money and time
 
 - **Pilot:** 4 tasks, one run of each side, at most $10. The script stops before this.
+- **Wave 2:** 6 new tasks, one run of each side, at most $25 at public prices. The [pilot](results.md#pilot-on-software-tasks) gave two changes: twice as many calls for all sides, and Kimi in the place of Qwen, because the testers approved wrong code.
 - **Main test:** ask the user first, with the cost that the pilot shows.
 - The order is Flash alone, the team, GPT, V4 Pro. So the cap stops the less important runs first. The runs of Flash can go side by side, because one container has at most 4 GB. A team run needs up to 3 containers, so it runs alone.
-- V4 Pro runs at Alibaba. The account does not allow DeepSeek itself, because it can train on the data. Baidu was too busy: half of the time went into refused calls. Alibaba doubles its price from 01:00 to 04:00 and from 06:00 to 10:00 UTC on working days, so do not start runs then.
+- **Models of the school.** `kimi` and `deepseek-pro` come from the gateway of the school. It does not say which versions they are. An error message of `deepseek-pro` names DeepSeek V4.1, so we do not mix it with the V4 Pro runs of the pilot. We count Kimi at the public price of Kimi K3.1 Pro, and `deepseek-pro` at the price of V4 Pro.
+- In the pilot, V4 Pro ran at Alibaba. The account does not allow DeepSeek itself, because it can train on the data. Baidu was too busy: half of the time went into refused calls. Alibaba doubles its price from 01:00 to 04:00 and from 06:00 to 10:00 UTC on working days, so do not start runs then.
 
 ## 10. Work and order
 

@@ -16,7 +16,7 @@ from cheap_teams import deepswe
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/datacurve-ai/deep-swe"
 COMMIT = "0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea"
-SEED, ROLES = 0, ("pilot",) * 4 + ("main",) * 20
+SEED, ROLES = 0, ("pilot",) * 4 + ("main",) * 20 + ("wave 2",) * 6
 PARALLEL = 3  # each check can use 4 GB of memory
 
 

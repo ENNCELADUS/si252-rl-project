@@ -14,7 +14,9 @@ import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
-from cheap_teams import team
+import numpy as np
+
+from cheap_teams import arena, team
 from cheap_teams.lead import FULL, GEMMA, LEAD, QWEN, READ, SHORT, TEST, WRITE
 
 TASKS = Path(__file__).resolve().parents[2] / "data/deepswe/tasks"
@@ -87,6 +89,7 @@ old tests of the parts that changed. Use the other files of the team, if there a
 any, but they can be wrong. Post your verdict.""",
 }
 JOBS |= {FULL: JOBS[SHORT], READ: JOBS[TEST]}
+WORKERS = {"gemma": team.WORKERS["gemma"], "kimi": team.KIMI}
 KINDS = {GEMMA: ("checklist.md", "map.md"), QWEN: ("check.sh",)}
 PREPARATION = {
     QWEN: """\
@@ -108,6 +111,11 @@ SAVE = team._tool(
     "Store your work: project for all changes in /app, or a file in /work.",
     file=team.TEXT,
 )
+
+
+# Dollars for one job: write, fix, prepare, test. The jobs of the pilot give the values,
+# with the tokens of Qwen at the price of Kimi. The workers never write or fix.
+JOB_COSTS = [[0.055, 0.022, 0.022, 0.022], [0.028] * 4, [0.26] * 4]
 
 
 class Task(NamedTuple):
@@ -236,7 +244,7 @@ class Run(team.Run):
     agent = Agent
     rules, team_rules, jobs, preparation = RULES, TEAM_RULES, JOBS, PREPARATION
     tools = [team.BASH, SAVE, team.POST]
-    kinds = KINDS
+    workers, kinds = WORKERS, KINDS
     about = {
         "check.sh": "tests the requirements, start it with bash /team/check.sh",
         "checklist.md": "the requirements, to test one by one",
@@ -245,7 +253,7 @@ class Run(team.Run):
     main, tested, fallback = "project", "the project in /app", None
     context = 256_000  # the shortest one, of Gemma
     options = ("--no-builtin-tools",)  # they would use the computer, not the container
-    scale = (4, 3, 4)  # $2, 180 minutes as in the benchmark, 320 calls
+    scale = (4, 3, 8)  # $2, 180 minutes as in the benchmark, 640 calls
 
     @property
     def solo_rules(self) -> str:
@@ -281,6 +289,12 @@ class Run(team.Run):
         for agent in self.agents.values():
             if agent.member != LEAD:  # each job of a worker has a new container
                 agent.box.close()
+
+
+def estimates() -> team.Estimates:
+    """What a job uses, in the units of lead.py."""
+    use = arena.typical_use() | {"cost": np.array(JOB_COSTS) / Run.scale[0]}
+    return team.Estimates(**use)
 
 
 def apply(box: Container, patch: str) -> None:

@@ -60,7 +60,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		// A model can think in circles until its limit.
 		if (answer.budget) next.reasoning = { max_tokens: answer.budget };
-		if (!answer.think && next.messages) next.reasoning = { effort: "none" };
+		if (!answer.think && next.messages) Object.assign(next, spec.quiet);
 		return next;
 	});
 	pi.on("message_end", async (event) => {
