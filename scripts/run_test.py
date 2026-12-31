@@ -171,14 +171,16 @@ def problems(role: str) -> list[str]:
 
 
 def play_deepswe(role: str, side: str | None, task: str | None) -> None:
-    """Every side once on each task of a role, or only the given side or task."""
+    """Every side once on each task of a role, or only the given side. A given task
+    can have another role: wave 2 plays the tasks of the pilot again."""
     with (ROOT / "data/deepswe_tasks.csv").open() as file:
-        tasks = [r["task"] for r in csv.DictReader(file) if r["role"] == role]
-    if task and task not in tasks:
-        raise SystemExit(f"{task} is not a {role} task")
+        roles = {r["task"]: r["role"] for r in csv.DictReader(file)}
+    if task and task not in roles:
+        raise SystemExit(f"{task} is not in deepswe_tasks.csv")
+    tasks = [task] if task else [t for t in roles if roles[t] == role]
     for name, parallel in DEEPSWE_STEPS:
         if side in (None, name):
-            jobs = [(t, name, 0) for t in tasks if task in (None, t)]
+            jobs = [(t, name, 0) for t in tasks]
             play_all(f"{DEEPSWE} {role}", jobs, parallel)
 
 

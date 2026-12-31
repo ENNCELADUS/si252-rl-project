@@ -355,7 +355,7 @@ The score is the official one: 100 if all hidden tests pass, else 0. It runs in 
 ### Money and time
 
 - **Pilot:** 4 tasks, one run of each side, at most $10. The script stops before this.
-- **Wave 2:** 6 new tasks, one run of each side, at most $25 at public prices. The [pilot](results.md#pilot-on-software-tasks) gave two changes: twice as many calls for all sides, and Kimi in the place of Qwen, because the testers approved wrong code.
+- **Wave 2:** 6 new tasks, one run of each side, at most $25 at public prices. The [pilot](results.md#pilot-on-software-tasks) gave two changes: twice as many calls for all sides, and Kimi in the place of Qwen, because the testers approved wrong code. The user then added the new team on the 4 pilot tasks, in the same $25.
 - **Main test:** ask the user first, with the cost that the pilot shows.
 - The order is Flash alone, the team, GPT, V4 Pro. So the cap stops the less important runs first. The runs of Flash can go side by side, because one container has at most 4 GB. A team run needs up to 3 containers, so it runs alone.
 - **Models of the school.** `kimi` and `deepseek-pro` come from the gateway of the school. It does not say which versions they are. An error message of `deepseek-pro` names DeepSeek V4.1, so we do not mix it with the V4 Pro runs of the pilot. We count Kimi at the public price of Kimi K3.1 Pro, and `deepseek-pro` at the price of V4 Pro.

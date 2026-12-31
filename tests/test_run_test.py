@@ -146,3 +146,9 @@ def test_the_pilot_of_software_tasks_stops_before_its_own_cap(
     script.main()  # goes on where it stopped
     sides = ("solo", "pro", "gpt", "rl")
     assert sorted(played) == sorted((f"t{n}", s) for n in range(4) for s in sides)
+    # Another role plays one of these tasks again, with one side.
+    options = ["--role", "wave 2", "--side", "rl", "--problem", "t1"]
+    monkeypatch.setattr("sys.argv", ["run_test.py", "deepswe", *options])
+    script.main()
+    query = "SELECT problem, side FROM run WHERE phase = 'deepswe wave 2'"
+    assert script.connect().execute(query).fetchall() == [("t1", "rl")]
