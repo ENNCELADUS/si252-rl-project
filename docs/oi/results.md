@@ -1,6 +1,6 @@
 # OI results
 
-What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the real runs ([olympiad problems](#real-runs-gpt-alone), [software tasks](#pilot-on-software-tasks)) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the real runs ([olympiad problems](#real-runs-gpt-alone), software tasks: [pilot](#pilot-on-software-tasks) and [wave 2](#wave-2-on-software-tasks)) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
@@ -43,6 +43,28 @@ Four tasks of [DeepSWE](design.md#9-real-test-on-software-tasks), one run of eac
 - **The workers approve wrong code.** In each of the 3 tasks that the team did not solve, a worker gave the verdict "no bug" on the final program.
 - **The workers cost more than the lead:** 72% of the money of the team.
 - V4 Pro has only 2 runs. We stopped its other runs, because of a busy provider or because of the price.
+
+## Wave 2 on software tasks
+
+Six new tasks, one run of each side, on December 31, 2026 (runs 69 to 92). All sides have 640 calls, and Kimi is in the team in the place of Qwen ([design](design.md#money-and-time)).
+
+| Task | Flash alone | RL team | GPT-6.1 Sol | `deepseek-pro` |
+|---|---|---|---|---|
+| csstree-shorthand-expansion-compression | no | **solved** | **solved** | **solved** |
+| helm-array-merge-strategies | **solved** | no | no | no |
+| task-task-graph-export | **solved** | **solved** | **solved** | no |
+| awilix-async-container-initialization | no | **solved** | no | no |
+| httpx-multipart-response-parsing | no | no | **solved** | no |
+| mashumaro-flattened-dataclass-fields | **solved** | **solved** | **solved** | **solved** |
+| **Solved** | 3 of 6 | 4 of 6 | 4 of 6 | 2 of 6 |
+| Money, mean | $0.06 | $1.22 | $0.58 | $0.58 |
+| Minutes, mean | 16 | 47 | 12 | 6 |
+
+- **The testers changed no result.** In all 4 tasks that the team solved, the first program of the lead was already right. In the other 2, no repair made it right. So the extra task against Flash alone comes from the first program of the lead, not from the teamwork.
+- **Kimi cannot tell right programs from wrong ones.** It reported a bug in 12 of 13 tests of right programs, and in 3 of 5 tests of wrong programs. Its reports name special cases that the hidden tests do not check. Each report starts one more repair.
+- **Gemma approves almost all programs:** 7 of 9 right ones and 3 of 4 wrong ones.
+- **Kimi has 78% of the money of the team,** the lead has 8%. The team costs 20 times more than Flash alone, and 2 times more than GPT.
+- The call limit does not hold the lead back now. It used 71 to 150 of its 160 calls to write.
 
 ## Controllers
 
