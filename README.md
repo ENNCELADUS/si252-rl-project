@@ -98,13 +98,22 @@ uv run --locked python scripts/run_test.py play --role pilot
 uv run --locked python scripts/run_test.py score
 ```
 
-Use `--role main --repeats 3` for the main test, after its plans are made.
+The teams of the main test use policies and settings from a [new simulator](docs/swe/real.md#9-the-simulator-with-the-values-of-the-pilot), which has the values of the pilot. These commands make them on a GPU, in about 2 hours for each seed:
+
+```sh
+uv run --locked python scripts/train_pilot.py tune
+uv run --locked python scripts/train_pilot.py train --seed 0
+uv run --locked python scripts/train_pilot.py train --seed 1
+```
+
+Then `play --role pilot --phase "pilot 2" --side rl` tests the new policies on the pilot tasks. Use `--role main --repeats 3` for the main test, after its plans are made.
 
 ## Layout
 
 - `src/cheap_teams/swe_rules.py`: the formulas T1 to T4 of the SWE theory
 - `src/cheap_teams/swe_dag.py`, `swe_belief.py`: the simulator of a software project, and what a director can know
 - `src/cheap_teams/swe_directors.py`, `swe_ppo.py`: the handcrafted directors, and the policy with its training
+- `src/cheap_teams/swe_pilot.py`: the values of the pilot for the simulator and the belief, and the reward for a whole project
 - `src/cheap_teams/swe_scenes.py`: other versions of the world, for the experiments
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
@@ -113,5 +122,5 @@ Use `--role main --repeats 3` for the main test, after its plans are made.
 - `src/cheap_teams/deepswe.py`: the containers of a software task, its patches and its official score
 - `scripts/`: programs that make the results
 - `data/deepswe_tasks.csv`: the selected software tasks. `data/deepswe/` has the benchmark, and Git ignores it.
-- `results/results.sqlite`: simulation results and real runs. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.
+- `results/results.sqlite`: simulation results and real runs. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory. `results/swe_pilot_policy_seed_*.pt`: the same two, trained further with the values of the pilot.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the texts of the tasks.

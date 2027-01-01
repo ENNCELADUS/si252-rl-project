@@ -77,6 +77,8 @@ The command `calibrate` measures these values on the tasks of the pilot. A worke
 | **gpt** | GPT-6.1 Sol alone, once for each task | Does the team beat a strong model? |
 | **flash** | DeepSeek V4.1 Flash alone | Does the teamwork help? |
 
+The pilot has a fifth side, **fixed**: the same team and plan with a plain workflow. Each module gets a draft, a unit test by another worker and up to 2 repairs, and then it is integrated. It shows what complete team runs cost and how often they are right. The new simulator uses this.
+
 All sides have the same limit of real money and the same 180 minutes, and the same tools: `bash`, `save` and `post`. A model alone sees after each command what is left.
 
 ## 6. Tasks and score
@@ -100,36 +102,52 @@ With 17 tasks and 3 repeats, a difference of about 24 to 33 points in solved tas
 3. **If the simulation is clearly different from the pilot:** fit its values and its final reward to the pilot tasks only, and train the two policies further in the new simulation with some random variation. The real runs are never used for training.
 4. **Main test:** 17 tasks, 4 sides, 3 repeats, and GPT once. Nothing changes after its first run.
 
-## 8. Measured so far
+## 8. Results of the pilot
 
-From the 5 pilot tasks, on 2027-01-01 (runs 1 to 10 in `results/results.sqlite`). The pilot itself has no finished run yet, because the credit at OpenRouter ended.
+5 tasks, each side once, on 2027-01-02 (phase `pilot`, runs 36 to 63 in `results/results.sqlite`). The policies and the greedy settings came from the old simulator.
 
-**Units.** A first draft of Flash costs $0.0147, so `u` = $0.136 and the limit of each side is **$1.09**.
+**Units.** A first draft costs $0.0097, so `u` = $0.0899 and the limit of each side is **$0.72**.
 
-| | DeepSeek V4.1 Flash | MiMo V2.6 Flash | Hy4 Flash |
-|---|---|---|---|
-| Price of a draft in the simulation: real, and the range of its tier | $0.12, $0.08–0.20 | $0.025, $0.05–0.075 | $0.088, $0.018–0.027 |
-| Minutes of a draft, median | 3.9 | 16.7 at Xiaomi | 4.4 |
-| Jobs without a result | 1 of 16 | 10 of 22 at Xiaomi | 0 of 17 |
+| Side | Solved | Mean share of new tests | Mean cost | Mean minutes |
+|---|---|---|---|---|
+| flash, alone | 5 of 5 | 100% | $0.058 | 9 |
+| gpt, alone | 4 of 5 | 100% | $0.562 | 13 |
+| fixed, team | 4 of 5 | 100% | $0.264 | 38 |
+| greedy, team | 1 of 5 | 60% | $0.305 | 32 |
+| rl, team | 0 of 5 | 17% | $0.060 | 5 |
 
-MiMo was slow because of its provider, with 36 tokens for each second. It now runs at Venice, which gave 72 tokens for each second in a short test. Its price above is the price there.
+The two failures of gpt and fixed are on the same task. Both fail the same two strict old tests there, and a second scoring gave the same result.
 
-**Plans.** They cost $0.02 to $0.04 and 3 to 7 minutes each, and have 10 to 15 modules in 3 to 5 layers. They name 50 of the 58 old files that the reference solutions change. The 8 missed files have 48 of the 3,150 new lines, and a worker can still change them. So Flash stays the planner. Only the team runs can show if its interfaces are good.
+**The four questions**
 
-**Waiting.** With at most 5 commands at the same time, jobs waited 5.4% of their time, and 11% on one Go project. So the limit is now 8.
+1. **The plan is good enough.** The plans name 49 of the 58 old files that the reference solutions change. The fixed workflow solves 4 of 5 tasks with them. So Flash stays the planner.
+2. **The minutes agree after a correction.** A job takes 1.5 to 3 minutes, and the old simulator had 3 to 20. Jobs waited 0.1% of their time for the computer. The real bottleneck is the school service, with about 48 requests for each minute. So at most two teams play at the same time.
+3. **The policy leaves modules out.** It integrated 26 of 61 modules, made almost no tests and then delivered. The old reward pays for each right module, but a real task is solved only if everything is right.
+4. **One Flash agent is enough for these tasks.** It solves all 5 and costs a tenth of GPT and a quarter of the fixed team. The main test must show if this is also true for the 17 larger tasks.
 
-**Real small models are better than the simulated ones.** In one calibration run, only 10 of 15 modules of `helm-array-merge-strategies` were integrated. 64% of the new hidden tests passed already, but the last module broke 8% of the old tests. In the other run, 6 of 13 modules of `dynamodb-toolbox-lazy-recursive-schemas` gave 0%.
+## 9. The simulator with the values of the pilot
 
-**The policies leave modules out, also in the simulation.** Ten small models, modules of equal value, 400 to 1,000 projects:
+[swe_pilot.py](../../src/cheap_teams/swe_pilot.py) changes the values of the simulator and of the belief. Only the 5 pilot tasks gave them, and the ranges are wider than the measurements.
 
-| Director, limit, value of an hour | Modules delivered | All modules delivered | All modules right |
-|---|---|---|---|
-| Policy, $8, 5 points | 46% | 1.5% | 0% |
-| Policy, $50, 5 points | 47% | 2.8% | 0% |
-| Policy, $8, 1 point | 71% | 18.2% | 0% |
-| Greedy, $8, 1 point | 41% | 0% | 0% |
-| Greedy, $50, 5 points | 43% | 0% | 0% |
+| | Old simulator | New simulator |
+|---|---|---|
+| Team | 2 to 20 workers of three tiers | 3 equal workers |
+| Right first draft: easy, medium, hard | 90–98%, 32–75%, 1–13% | 96–99.8%, 92–99.5%, 84–98.5% |
+| Minutes of a draft | 3–20 | 1–5 |
+| False alarms, found bugs | 10–30%, 20–50% | 1–10%, 50–95% |
+| Price of a job | the list price | 0.3 to 3 times the list price, different for each project. The director sees it when the job ends. |
+| Limit, hour | $6–200, 0.7–20 points | $6–9, 3–8 points |
+| Longest time | 24 hours | 175 minutes |
+| Final reward | points for each right module | points only if all modules are right |
 
-The simulation pays for each right module, but a real task is solved only if everything is right. Equal values do not repair this, and more money does not either. So step 3 of the [order](#7-order) needs a new final reward: points for the whole project.
+The fixed workflow in both worlds:
 
-**Claude Fable 5.2 cannot run from here.** OpenRouter refuses it: "This model is not available in your region."
+| | New simulator | Pilot |
+|---|---|---|
+| Cost, in dollars of the simulation | 3.97 | 2.94 |
+| Minutes | 40 | 38 |
+| Modules delivered | 97% | 100% |
+| Tests that report a bug | 8% | 12% |
+| Solved | 52% | 4 of 5 |
+
+[train_pilot.py](../../scripts/train_pilot.py) tunes the heuristics and trains both policies further in this simulator.

@@ -17,7 +17,7 @@ from statistics import mean, median
 
 import torch
 
-from cheap_teams import deepswe, swe_real
+from cheap_teams import deepswe, swe_pilot, swe_real
 from cheap_teams.swe_directors import DIRECTORS, LEVELS
 from cheap_teams.swe_ppo import Learned, load
 from cheap_teams.team import FLASH, GPT, Run
@@ -31,10 +31,11 @@ PLANNER = "flash"  # its plan is used by both teams
 # In the simulation: the money limit that the real one must match, the price of the best
 # small model, and the share of its price and the tokens of the first draft of a worker.
 LIMIT, PRICE, FIRST, TOKENS = 8.0, 0.12, 0.9, 18_000
-POLICY = "results/swe_policy_seed_{}.pt"
-GREEDY = {"tries": 0.0, "bonus": 0.75, "hold": 0.0, "gate": 1e4, "path": 0.0}
-GREEDY |= {"scarce": 0.1, "stop": 0.3, "parallel": 2.0, "patience": 0.0, "jobs": 1.0}
-GREEDY |= {"retry": 0.8, "hours": 0.5, "spend": 1.0, "finish": 0.0}
+POLICY = "results/swe_pilot_policy_seed_{}.pt"
+# The best settings in the new simulator (table swe_pilot_tuned).
+GREEDY = {"tries": 0.0, "bonus": 0.25, "hold": 0.5, "gate": 1e4, "path": 0.0}
+GREEDY |= {"scarce": 0.1, "stop": 0.3, "parallel": 5.0, "patience": 0.0, "jobs": 2.0}
+GREEDY |= {"retry": 0.0, "hours": 5.0, "spend": 1.0, "finish": 0.0}
 # A workflow that finishes each module: after its parents, with a unit test by another
 # worker and up to 2 repairs. It shows how often a complete project is right.
 FIXED = {"testers": 1, "clean": 1, "majority": 0, "message": LEVELS["full newest 1"]}
@@ -264,6 +265,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "calibrate", "play", "score"))
     parser.add_argument("--role", choices=("pilot", "main"))
+    parser.add_argument("--phase", help="name of the runs, if it is not the role")
     parser.add_argument("--task", action="append", help="only these tasks")
     parser.add_argument("--side", action="append", help="only these sides or models")
     parser.add_argument("--repeats", type=int, default=1)
@@ -288,7 +290,8 @@ def main() -> None:
             parser.error("play needs --role")
         if not {*tasks} <= {*tasks_of(args.role)}:
             parser.error(f"only {args.role} tasks")
-        return play_all(args.role, jobs, play, args.parallel)
+        swe_pilot.fit()  # the belief of the teams needs the values of the pilot
+        return play_all(args.phase or args.role, jobs, play, args.parallel)
     if args.command == "calibrate" and not {*tasks} <= {*tasks_of("pilot")}:
         parser.error("only pilot tasks can set the units")
     start = plan if args.command == "plan" else calibrate

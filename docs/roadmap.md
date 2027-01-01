@@ -44,9 +44,10 @@ The [design](swe/real.md) lets the trained policies direct three real small mode
 
 - [x] **Runner.** The simulated world with real jobs, the plan, the calibration, four sides, and the score after each integration.
   - [RealWorld](../src/cheap_teams/swe_real.py) is a subclass of the simulated world. The [tests](../tests/test_deepswe.py) play a whole team with real containers and a fake provider.
-- [ ] **Pilot.** Plans and units, then 4 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
-  - Now: the plans and the units are [measured](swe/real.md#8-measured-so-far). The user then chose three DeepSeek V4.1 Flash against GPT-6.1 Sol, both from the school. New plans and units for this team are running.
+- [x] **Pilot.** Plans and units, then 5 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
+  - The old policies finish no project and solve 0 of 5 tasks. A plain workflow with the same team solves 4, GPT-6.1 Sol 4, and one DeepSeek V4.1 Flash alone all 5 ([results](swe/real.md#8-results-of-the-pilot)).
 - [ ] **New simulation, if the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
+  - Now: the [new simulator](swe/real.md#9-the-simulator-with-the-values-of-the-pilot) is ready, and both seeds are in training. Then the new policies play the pilot tasks again.
 - [ ] **Main test.** 17 tasks, 3 repeats, 4 sides.
 
 ### Delivery

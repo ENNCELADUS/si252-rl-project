@@ -134,7 +134,7 @@ def train_policy(options) -> None:
 
     check(0)
     runs = Runs(partial(swe_pilot.teams, rng), options.runs)
-    plan = Settings(updates=options.updates, rate=1e-4, last_rate=1e-5)
+    plan = Settings(updates=options.updates, entropy=options.entropy)
     train(net, critic, runs, rng, plan, after)
     save(net, RESULTS / AFTER.format(seed))
 
@@ -143,8 +143,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("tune", "train"))
     parser.add_argument("--seed", type=int, choices=(0, 1), default=0)
-    parser.add_argument("--updates", type=int, default=300)
+    parser.add_argument("--updates", type=int, default=400)
     parser.add_argument("--runs", type=int, default=1024)
+    parser.add_argument("--entropy", type=float, default=0.01)
     options = parser.parse_args()
     swe_pilot.fit()
     {"tune": tune, "train": train_policy}[options.command](options)
