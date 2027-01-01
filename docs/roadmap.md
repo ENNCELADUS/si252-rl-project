@@ -47,7 +47,7 @@ The [design](swe/real.md) lets the trained policies direct three real small mode
 - [x] **Pilot.** Plans and units, then 5 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
   - The old policies finish no project and solve 0 of 5 tasks. A plain workflow with the same team solves 4, GPT-6.1 Sol 4, and one DeepSeek V4.1 Flash alone all 5 ([results](swe/real.md#8-results-of-the-pilot)).
 - [ ] **New simulation, if the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
-  - Now: the [new simulator](swe/real.md#9-the-simulator-with-the-values-of-the-pilot) is ready, and both seeds are in training. Then the new policies play the pilot tasks again.
+  - Now: the [new simulator](swe/real.md#9-the-simulator-with-the-values-of-the-pilot) is ready and both seeds are trained. They solve 76% and 77% of the simulated projects, and 21% and 41% before. The tuned greedy director solves 67%. Now seed 0 and greedy play the pilot tasks again.
 - [ ] **Main test.** 17 tasks, 3 repeats, 4 sides.
 
 ### Delivery

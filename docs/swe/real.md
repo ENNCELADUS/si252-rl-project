@@ -151,3 +151,15 @@ The fixed workflow in both worlds:
 | Solved | 52% | 4 of 5 |
 
 [train_pilot.py](../../scripts/train_pilot.py) tunes the heuristics and trains both policies further in this simulator.
+
+Results on 2,000 new simulated projects (tables `swe_pilot_training` and `swe_pilot_tuned`):
+
+| Director | Objective | Solved | Cost | Minutes |
+|---|---|---|---|---|
+| RL, seed 0: before, after | 0.38, **0.69** | 41%, **77%** | $2.9, $6.5 | 25, 88 |
+| RL, seed 1: before, after | 0.19, **0.69** | 21%, **76%** | $2.7, $6.4 | 26, 80 |
+| Greedy, tuned | 0.59 | 67% | $5.7 | 84 |
+| Adaptive, tuned | 0.56 | 66% | $5.7 | 103 |
+| Fixed, tuned | 0.44 | 48% | $3.2 | 39 |
+
+A first training with a small learning rate and little exploration stayed at 0.49, because its policy almost never tested.
