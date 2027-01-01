@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
+from test_swe_real import Crew, world
 
+from cheap_teams.swe_dag import DRAFT, UNIT
 from cheap_teams.team import FLASH
 
 PATH = Path(__file__).parents[1] / "scripts/run_test.py"
@@ -115,9 +117,11 @@ def test_each_side_has_the_same_limit_and_the_plan_counts(script, monkeypatch):
         return str(most)
 
     monkeypatch.setattr(script, "store", keep)
-    assert {script.play("pilot", "t", side, 0) for side in script.SIDES} == {"1.6"}
+    assert {
+        script.play("pilot", "t", side, 0) for side in (*script.SIDES, "fixed")
+    } == {"1.6"}
     assert made["gpt"].money == made["flash"].money == pytest.approx(1.6)
-    for side in ("rl", "greedy"):
+    for side in script.TEAMS:
         world = made[side].world
         assert made[side].money == pytest.approx(1.5) and world.guard == 178
         assert float(world.money) == pytest.approx(7.5)
@@ -145,3 +149,12 @@ def test_only_finished_runs_of_the_test_get_a_score(script, monkeypatch):
     ]
     rows = script.query("SELECT number, f2p FROM program WHERE run = 2")
     assert rows == [(1, 0.5), (2, 1.0)]
+
+
+def test_the_workflow_finishes_each_module(script):
+    crew = Crew("draft", *["no_bug", "draft"] * 20)
+    w, director = world(crew, workers=3), script.director_of("fixed", 0)
+    while not bool(w.done):
+        w.step(*director(w.view()))
+    assert not bool(w.cut) and len(crew.shared[-1]) == 8
+    assert sorted(job for _, job, *_ in crew.jobs) == [DRAFT] * 8 + [UNIT] * 8

@@ -18,14 +18,15 @@ from statistics import mean, median
 import torch
 
 from cheap_teams import deepswe, swe_real
-from cheap_teams.swe_directors import DIRECTORS
+from cheap_teams.swe_directors import DIRECTORS, LEVELS
 from cheap_teams.swe_ppo import Learned, load
 from cheap_teams.team import FLASH, GPT, Run
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
 MODELS = {"gpt": GPT, "flash": FLASH}
-SIDES = {"rl": None, "greedy": None} | MODELS
+SIDES = ("rl", "greedy", "gpt", "flash")  # of the main test
+TEAMS = ("rl", "greedy", "fixed")
 PLANNER = "flash"  # its plan is used by both teams
 # In the simulation: the money limit that the real one must match, the price of the best
 # small model, and the share of its price and the tokens of the first draft of a worker.
@@ -34,6 +35,12 @@ POLICY = "results/swe_policy_seed_{}.pt"
 GREEDY = {"tries": 0.0, "bonus": 0.75, "hold": 0.0, "gate": 1e4, "path": 0.0}
 GREEDY |= {"scarce": 0.1, "stop": 0.3, "parallel": 2.0, "patience": 0.0, "jobs": 1.0}
 GREEDY |= {"retry": 0.8, "hours": 0.5, "spend": 1.0, "finish": 0.0}
+# A workflow that finishes each module: after its parents, with a unit test by another
+# worker and up to 2 repairs. It shows how often a complete project is right.
+FIXED = {"testers": 1, "clean": 1, "majority": 0, "message": LEVELS["full newest 1"]}
+FIXED |= {"read_tests": 0, "gate": 1, "drafts": 1, "rounds": 2, "recheck": 1}
+FIXED |= {"compact_at": 32_000, "by_value": 0, "drop": 0.0, "writers": 20, "choose": 0}
+FIXED |= {"mocks": 0, "hours": 24, "spend": 1.0, "finish": 1}
 TABLES = """
 CREATE TABLE IF NOT EXISTS run(
   id INTEGER PRIMARY KEY, phase TEXT, task TEXT, side TEXT, repeat INTEGER,
@@ -187,8 +194,9 @@ def scale_of(phase: str) -> swe_real.Scale:
 
 
 def director_of(side: str, repeat: int):
-    if side == "greedy":
-        return DIRECTORS["greedy"]({k: torch.tensor([v]) for k, v in GREEDY.items()})
+    if side != "rl":
+        setting = {"greedy": GREEDY, "fixed": FIXED}[side]
+        return DIRECTORS[side]({k: torch.tensor([v]) for k, v in setting.items()})
     path = ROOT / POLICY.format(repeat % 2)  # the two seeds take turns
     return Learned(load(path, torch.device("cpu")), seed=repeat)
 
@@ -198,8 +206,8 @@ def play(phase: str, task: str, side: str, repeat: int) -> str:
     most = LIMIT * scale.dollar
 
     def make(logs):
-        if SIDES[side]:
-            return Run(deepswe.load(task), side, SIDES[side], logs, most)
+        if side in MODELS:
+            return Run(deepswe.load(task), side, MODELS[side], logs, most)
         modules, paid, minutes = plan_of(task)
         director = director_of(side, repeat)
         given = {"paid": paid, "minutes": minutes}
@@ -267,7 +275,7 @@ def main() -> None:
     tasks = args.task or (tasks_of(args.role) if args.role else [])
     if not tasks:
         parser.error("give --role or --task")
-    known = {"plan": MODELS, "calibrate": ("team",), "play": SIDES}
+    known = {"plan": MODELS, "calibrate": ("team",), "play": (*TEAMS, *MODELS)}
     usual = {"plan": [PLANNER], "calibrate": ["team"], "play": [*SIDES]}
     tasks = [*dict.fromkeys(tasks)]
     sides = [*dict.fromkeys(args.side or usual[args.command])]
