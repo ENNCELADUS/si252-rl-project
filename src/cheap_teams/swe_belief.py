@@ -54,15 +54,23 @@ def _log_mean(pair):
     return (pair[1] - pair[0]) / math.log(pair[1] / pair[0])
 
 
-MIDDLE = {
-    name: _middle(pair) for name, pair in RANGES.items() if not isinstance(pair, list)
-}
-# The ranges of all tiers: the small ones, then the strong model.
-FIRST = {
-    name: [*TIERS[name], RANGES[f"strong {name}"]]
-    for name in ("minutes", "false", "find")
-}
-FIRST["silent"] = [RANGES["silent"]] * 3 + [RANGES["strong silent"]]
+def middles() -> tuple[dict, dict]:
+    """The middle of each range, and the ranges of all tiers: the small ones, then the
+    strong model."""
+    middle = {
+        name: _middle(pair)
+        for name, pair in RANGES.items()
+        if not isinstance(pair, list)
+    }
+    first = {
+        name: [*TIERS[name], RANGES[f"strong {name}"]]
+        for name in ("minutes", "false", "find")
+    }
+    first["silent"] = [RANGES["silent"]] * 3 + [RANGES["strong silent"]]
+    return middle, first
+
+
+MIDDLE, FIRST = middles()
 # How many jobs the first guess about the minutes and the failures is worth: the noise
 # of one job against the width of the range.
 WEIGHT = 10.0
