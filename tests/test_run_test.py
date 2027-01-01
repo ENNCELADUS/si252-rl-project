@@ -73,7 +73,10 @@ def test_gpt_plays_a_task_only_once(script, monkeypatch):
     monkeypatch.setattr(script, "tasks_of", lambda role: ["t"])
     command = ["x", "play", "--role", "main", "--repeats", "3"]
     monkeypatch.setattr(script.argparse._sys, "argv", command)
+    fits = []  # the real one changes the simulator of the whole process
+    monkeypatch.setattr(script.swe_pilot, "fit", lambda: fits.append(True))
     script.main()
+    assert fits == [True]
     sides = [side for _, side, _ in asked]
     assert sides.count("gpt") == 1 and sides.count("rl") == sides.count("flash") == 3
 
