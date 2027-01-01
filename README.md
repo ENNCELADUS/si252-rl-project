@@ -4,7 +4,7 @@ Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*
 
 The **SWE theory** is the main part of the project. It asks when many small models can build one software project better than one strong model with the same money limit. It is a simulation, and it reports score, dollars and hours separately.
 
-The **SWE real test** lets the trained policies direct ten real small models on real open-source projects with hidden tests. The other sides are the same team with a greedy rule, Claude Fable 5.2 alone, and DeepSeek V4.1 Flash alone.
+The **SWE real test** lets the trained policies direct three real DeepSeek V4.1 Flash models on real open-source projects with hidden tests. The other sides are the same team with a greedy rule, GPT-6.1 Sol alone, and DeepSeek V4.1 Flash alone.
 
 The **OI experiment** is a smaller theory and simulation, for one program: one cheap lead with two cheap testers against GPT-6.1 Sol.
 
@@ -83,18 +83,18 @@ sudo apt install bubblewrap
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
 ```
 
-Put `OPENROUTER_API_KEY` in `.env`. This command gets the tasks of [DeepSWE](https://github.com/datacurve-ai/deep-swe), and selects and checks the large ones. It makes no paid call:
+Both models run on gateways of the school. Export `LLM_API_BASE` and `LLM_API_KEY` for DeepSeek, and `GATEWAY_API_BASE` and `GATEWAY_API_KEY` for GPT. This command gets the tasks of [DeepSWE](https://github.com/datacurve-ai/deep-swe), and selects and checks the large ones. It makes no model call:
 
 ```sh
 uv run --locked python scripts/select_deepswe.py
 ```
 
-These commands make **paid** calls, except the last one. Start them in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows). A command that starts again does only the runs that are not finished.
+These commands call the models, except the last one. Start them in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows). A command that starts again does only the runs that are not finished.
 
 ```sh
-uv run --locked --env-file .env python scripts/run_test.py plan --role pilot
-uv run --locked --env-file .env python scripts/run_test.py calibrate --role pilot
-uv run --locked --env-file .env python scripts/run_test.py play --role pilot
+uv run --locked python scripts/run_test.py plan --role pilot
+uv run --locked python scripts/run_test.py calibrate --role pilot
+uv run --locked python scripts/run_test.py play --role pilot
 uv run --locked python scripts/run_test.py score
 ```
 

@@ -28,7 +28,7 @@ from cheap_teams.swe_dag import (
     UNIT,
     WAIT,
 )
-from cheap_teams.team import FLASH, HY4, MIMO
+from cheap_teams.team import FLASH
 
 TASK = "helm-array-merge-strategies"
 QUICK = "dynamodb-toolbox-lazy-recursive-schemas"  # its tests take seconds
@@ -146,7 +146,7 @@ def test_a_model_writes_the_plan(provider, tmp_path):
 
 
 NOTHING = (*torch.zeros((2, 1)).long(), None)
-SCALE = swe_real.Scale(0.1, 0.1, {FLASH: 0.12, MIMO: 0.06, HY4: 0.02})
+SCALE = swe_real.Scale(0.1, 0.1, 0.12)
 
 
 def director(*orders):
@@ -180,20 +180,22 @@ def test_a_team_with_all_jobs(provider, tmp_path):
         save,  # refused, because m1.txt belongs to another module
         bash("rm m1.txt"),
         [save, post()],
-        bash("cat m0.txt; echo two > m0.txt"),
-        [save, post()],
-        post(text="Build it with make."),
-        [bash("cat m0.txt forgotten.txt; echo three > m3.txt"), save, post()],
-    ]
-    script[MIMO] = [
+        # the tests of worker 2
         bash("echo 'echo ok' > /work/check.sh"),
         [save, post()],
         bash("bash /team/check.sh; echo bad > m0.txt"),
         bug,  # refused, because it changed the project
         post("bug"),  # refused, because it has no proof
         bug,
+        # the integration test of worker 1
+        bash("cat m0.txt"),
+        post("no_bug"),
+        # worker 0 again
+        bash("cat m0.txt; echo two > m0.txt"),
+        [save, post()],
+        post(text="Build it with make."),
+        [bash("cat m0.txt forgotten.txt; echo three > m3.txt"), save, post()],
     ]
-    script[HY4] = [bash("cat m0.txt"), post("no_bug")]
     team = crew(
         tmp_path,
         director(
@@ -201,7 +203,7 @@ def test_a_team_with_all_jobs(provider, tmp_path):
             (PREPARE, 0, 2, None),
             (UNIT, 0, 2, None),
             (INTEGRATE, 0, 0, None),
-            (JOIN, 0, 4, None),
+            (JOIN, 0, 1, None),
             (FIX, 0, 0, (FULL, "all")),
             (INTEGRATE, 0, 0, None),
             (COMPACT, 0, 0, None),
@@ -225,22 +227,20 @@ def test_a_team_with_all_jobs(provider, tmp_path):
     ]
     assert all(j["ok"] and not j["error"] for j in jobs)
     assert jobs[2]["verdict"] == "bug" and jobs[3]["verdict"] == "no_bug"
-    bodies = {m: [b for *_, b in seen if b["model"] == m] for m in (FLASH, MIMO, HY4)}
-    flash = bodies[FLASH]
+    flash = [body for *_, body in seen]
     assert "belong to other modules: m1.txt (m1)" in last_text(flash[2])
     first = last_text(flash[0])
     assert "## m7" in first and "turns]" in last_text(flash[1])
-    fix = last_text(flash[4])
+    fix = last_text(flash[12])
     assert "expected:\\ntwo" in fix and "My idea." in fix and "## m7" not in fix
-    assert "one" in last_text(flash[5])
+    assert "one" in last_text(flash[13])
     # After the compact, a new history starts with the plan and the notes.
-    again = flash[7]["messages"]
-    assert len(again) == 2 and "Build it with make." in last_text(flash[7])
-    assert "## m7" in last_text(flash[7])
-    mimo = bodies[MIMO]
-    assert "ok" in last_text(mimo[3]) and "changed files" in last_text(mimo[4])
-    assert "bug needs" in last_text(mimo[5])
-    assert "one" in last_text(bodies[HY4][1])
+    again = flash[15]["messages"]
+    assert len(again) == 2 and "Build it with make." in last_text(flash[15])
+    assert "## m7" in last_text(flash[15])
+    assert "ok" in last_text(flash[7]) and "changed files" in last_text(flash[8])
+    assert "bug needs" in last_text(flash[9])
+    assert "one" in last_text(flash[11])
     spent = sum(call["cost"] for call in result["calls"])
     assert result["money"] == pytest.approx(spent)
     # The director sees the real price in its own units.

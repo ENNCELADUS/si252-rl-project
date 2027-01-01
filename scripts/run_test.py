@@ -1,8 +1,8 @@
 """The real test on software tasks. Every command except `score` makes paid API calls.
 
-uv run --locked --env-file .env python scripts/run_test.py plan --role pilot
-uv run --locked --env-file .env python scripts/run_test.py calibrate --task TASK
-uv run --locked --env-file .env python scripts/run_test.py play --role pilot
+uv run --locked python scripts/run_test.py plan --role pilot
+uv run --locked python scripts/run_test.py calibrate --task TASK
+uv run --locked python scripts/run_test.py play --role pilot
 uv run --locked python scripts/run_test.py score
 """
 
@@ -20,12 +20,12 @@ import torch
 from cheap_teams import deepswe, swe_real
 from cheap_teams.swe_directors import DIRECTORS
 from cheap_teams.swe_ppo import Learned, load
-from cheap_teams.team import FABLE, FLASH, HY4, MIMO, Run, price
+from cheap_teams.team import FLASH, GPT, Run
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
-SIDES = {"rl": None, "greedy": None, "fable": FABLE, "flash": FLASH}
-MODELS = {"flash": FLASH, "mimo": MIMO, "hy4": HY4, "fable": FABLE}
+MODELS = {"gpt": GPT, "flash": FLASH}
+SIDES = {"rl": None, "greedy": None} | MODELS
 PLANNER = "flash"  # its plan is used by both teams
 # In the simulation: the money limit that the real one must match, the price of the best
 # small model, and the share of its price and the tokens of the first draft of a worker.
@@ -110,9 +110,11 @@ def store(phase, task, side, repeat, most, make) -> str:
 
 
 def play_all(phase: str, jobs: list[tuple], start, parallel: int) -> None:
-    """Run what is not finished yet. A failed run is tried again up to two times."""
+    """Run what is not finished yet. A failed run is tried again up to two times, but
+    GPT plays each task only once, also if its run failed."""
     for attempt in range(4):
-        rows = "SELECT task, side, repeat FROM run WHERE phase = ? AND end != 'failed'"
+        rows = "SELECT task, side, repeat FROM run WHERE phase = ? AND "
+        rows += "(end != 'failed' OR side = 'gpt')"
         done = set(query(rows, phase))
         left = [job for job in jobs if job not in done]
         if left and attempt == 3:
@@ -133,11 +135,11 @@ def plan(phase: str, task: str, side: str, repeat: int, most: float) -> str:
 
 
 def plan_of(task: str) -> tuple[list, float, float]:
-    """The modules, and what the plan cost: dollars and minutes."""
+    """The modules of the newest plan, and what it cost: dollars and minutes."""
     rows = query(
         "SELECT p.source, r.money + r.wasted, r.minutes FROM run r JOIN program p ON "
         "p.run = r.id WHERE r.phase = 'plan' AND r.task = ? AND r.side = ? AND r.end "
-        "!= 'failed' ORDER BY r.id, p.number DESC LIMIT 1",
+        "!= 'failed' ORDER BY r.id DESC, p.number DESC LIMIT 1",
         task,
         PLANNER,
     )
@@ -150,17 +152,14 @@ def plan_of(task: str) -> tuple[list, float, float]:
 
 
 def calibrate(phase: str, task: str, side: str, repeat: int, most: float) -> str:
-    """A fixed order of jobs, to measure them. Small models also test and repair."""
-    small = side == "small"
-    models = swe_real.TEN if small else (MODELS[side],) * 3
-    # Any scale is right here, if the money is enough.
-    scale = swe_real.Scale(1.0, 0.1, dict.fromkeys(models, 0.02 if small else 0.5))
+    """A fixed order of jobs, to measure them."""
+    scale = swe_real.Scale(1.0, 0.1, 0.02)  # any is right, if the money is enough
 
     def make(logs):
         modules, *_ = plan_of(task)
-        director = swe_real.Script(small)
+        director = swe_real.Script(True)
         return swe_real.Crew(
-            deepswe.load(task), side, logs, most, modules, director, scale, models
+            deepswe.load(task), side, logs, most, modules, director, scale
         )
 
     return store(phase, task, side, repeat, most, make)
@@ -168,36 +167,20 @@ def calibrate(phase: str, task: str, side: str, repeat: int, most: float) -> str
 
 def scale_of(phase: str) -> swe_real.Scale:
     """Real dollars and tokens in the units of the simulation, from the calibrations
-    before the first run of this phase. So all its runs have the same limit."""
-    runs = (
-        "JOIN run r ON r.id = run WHERE r.phase = 'calibrate' AND r.end != 'failed' "
-        "AND r.id < (SELECT coalesce(min(id), 1e9) FROM run WHERE phase = ?)"
+    before the first valid run of this phase. So all its runs have the same limit."""
+    rows = query(
+        "SELECT detail FROM event JOIN run r ON r.id = run WHERE kind = 'job' AND "
+        "r.phase = 'calibrate' AND r.end != 'failed' AND r.id < (SELECT "
+        "coalesce(min(id), 1e9) FROM run WHERE phase = ? AND end != 'failed')",
+        phase,
     )
-    rows = query(f"SELECT detail FROM event {runs} AND kind = 'job'", phase)
     jobs = [json.loads(detail) for (detail,) in rows]
-    drafts = [job for job in jobs if job["job"] == "draft" and job["ok"]]
-    dollars = {
-        model: mean([j["dollars"] for j in drafts if j["model"] == model] or [0])
-        for model in MODELS.values()
-    }
-    # Another provider can have another price. The same tokens count at the present one.
-    names = ("input", "cacheRead", "cacheWrite", "output")
-    for model in MODELS.values():
-        *tokens, paid = query(
-            "SELECT total(input), total(cached), total(cache_write), total(output), "
-            f"total(cost) FROM call {runs} AND model = ? AND reason != 'stopped'",
-            phase,
-            model,
-        )[0]
-        if paid:
-            dollars[model] *= price(model, dict(zip(names, tokens, strict=True))) / paid
-    missing = [model for model in (FLASH, MIMO, HY4) if not dollars[model]]
-    if missing:
-        raise SystemExit(f"no drafts of {missing}, use the command calibrate")
-    dollar, first = dollars[FLASH] / (PRICE * FIRST), dollars[FLASH] / PRICE
-    tokens = median(j["tokens"] for j in drafts if j["model"] != FABLE)
-    prices = {model: paid / first for model, paid in dollars.items() if paid}
-    return swe_real.Scale(dollar, TOKENS / tokens, prices)
+    drafts = [j for j in jobs if (j["job"], j["model"], j["ok"]) == ("draft", FLASH, 1)]
+    if not drafts:
+        raise SystemExit(f"no drafts of {FLASH}, use the command calibrate")
+    dollar = mean(job["dollars"] for job in drafts) / (PRICE * FIRST)
+    tokens = median(job["tokens"] for job in drafts)
+    return swe_real.Scale(dollar, TOKENS / tokens, PRICE)
 
 
 # The sides
@@ -284,13 +267,14 @@ def main() -> None:
     tasks = args.task or (tasks_of(args.role) if args.role else [])
     if not tasks:
         parser.error("give --role or --task")
-    known = {"plan": MODELS, "calibrate": ("small", *MODELS), "play": SIDES}
-    usual = {"plan": [PLANNER], "calibrate": ["small"], "play": [*SIDES]}
+    known = {"plan": MODELS, "calibrate": ("team",), "play": SIDES}
+    usual = {"plan": [PLANNER], "calibrate": ["team"], "play": [*SIDES]}
     tasks = [*dict.fromkeys(tasks)]
     sides = [*dict.fromkeys(args.side or usual[args.command])]
     if not {*sides} <= {*known[args.command]}:
         parser.error(f"--side is one of {', '.join(known[args.command])}")
     jobs = [(t, s, n) for n in range(args.repeats) for s in sides for t in tasks]
+    jobs = [job for job in jobs if job[1] != "gpt" or job[2] == 0]  # once for a task
     if args.command == "play":
         if not args.role:
             parser.error("play needs --role")

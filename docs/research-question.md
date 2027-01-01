@@ -12,7 +12,7 @@ The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md
 
 ## SWE real test
 
-> Does a policy that learned only in simulation direct ten real small models better than a greedy rule? Is the team better than one strong model, or one small model alone, with the same money and time?
+> Does a policy that learned only in simulation direct three real small models better than a greedy rule? Is the team better than one strong model, or one small model alone, with the same money and time?
 
 Each side changes the same open-source projects, and hidden tests decide. A task is solved only if all of them pass. The [design](swe/real.md) joins each part of the simulation to the real task, and says what would make this part fail.
 

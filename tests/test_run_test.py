@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cheap_teams.team import FABLE, FLASH, HY4, MIMO
+from cheap_teams.team import FLASH
 
 PATH = Path(__file__).parents[1] / "scripts/run_test.py"
 
@@ -59,28 +59,39 @@ def test_failed_runs_are_repeated(script):
         script.play_all("main", jobs, start(fake(*["failed"] * 3)), 1)
 
 
+def test_gpt_plays_a_task_only_once(script, monkeypatch):
+    def start(*job):
+        return script.store(*job, 1, fake("failed"))
+
+    script.play_all("main", [("t", "gpt", 0)], start, 1)
+    script.play_all("main", [("t", "gpt", 0)], start, 1)
+    assert len(script.query("SELECT id FROM run")) == 1
+    asked = []
+    monkeypatch.setattr(script, "play_all", lambda phase, jobs, *_: asked.extend(jobs))
+    monkeypatch.setattr(script, "tasks_of", lambda role: ["t"])
+    command = ["x", "play", "--role", "main", "--repeats", "3"]
+    monkeypatch.setattr(script.argparse._sys, "argv", command)
+    script.main()
+    sides = [side for _, side, _ in asked]
+    assert sides.count("gpt") == 1 and sides.count("rl") == sides.count("flash") == 3
+
+
 def test_the_units_come_from_the_calibration(script):
-    def job(model, dollars, tokens, name="draft", ok=True):
+    def job(dollars, tokens, name="draft", ok=True, model=FLASH):
         event = {"minute": 1, "kind": "job", "job": name, "model": model}
         return event | {"dollars": dollars, "tokens": tokens, "ok": ok}
 
+    script.store("pilot", "t", "rl", 0, 1, fake("failed"))  # it changes nothing
     with pytest.raises(SystemExit, match="no drafts"):
         script.scale_of("pilot")
-    events = [job(FLASH, 0.02, 40_000), job(FLASH, 0.04, 60_000)]
-    events += [job(MIMO, 0.01, 60_000), job(HY4, 0.005, 80_000), job(FABLE, 0.6, 10)]
-    events += [job(FLASH, 9, 9, ok=False), job(FLASH, 9, 9, "fix")]
-    script.store("calibrate", "t", "small", 0, 1, fake("submitted", events=events))
-    with script.connect() as database:  # MiMo cost two times its present price
-        row = (1, "x", MIMO, 10**6, 0, 0, 0, 0, 1, "stop", 0.14, 0)
-        database.execute(f"INSERT INTO call VALUES({','.join('?' * 12)})", row)
+    events = [job(0.02, 40_000), job(0.04, 80_000), job(9, 9, model="old")]
+    events += [job(9, 9, ok=False), job(9, 9, "fix")]
+    script.store("calibrate", "t", "team", 0, 1, fake("submitted", events=events))
     script.store("pilot", "t", "rl", 0, 1, fake("submitted"))
-    events = [job(FLASH, 9, 9)]  # too late for the pilot
-    script.store("calibrate", "u", "small", 0, 1, fake("submitted", events=events))
+    events = [job(9, 9)]  # too late for the pilot
+    script.store("calibrate", "u", "team", 0, 1, fake("submitted", events=events))
     scale = script.scale_of("pilot")
-    assert scale.dollar == pytest.approx(0.03 / 0.108)
-    assert scale.token == pytest.approx(0.3)
-    prices = {FLASH: 0.12, MIMO: 0.02, HY4: 0.02, FABLE: 2.4}
-    assert scale.drafts == pytest.approx(prices)
+    assert scale == pytest.approx((0.03 / 0.108, 0.3, 0.12))
 
 
 def test_each_side_has_the_same_limit_and_the_plan_counts(script, monkeypatch):
@@ -92,9 +103,9 @@ def test_each_side_has_the_same_limit_and_the_plan_counts(script, monkeypatch):
     text = json.dumps({"modules": modules})
     with pytest.raises(SystemExit, match="no plan"):
         script.plan_of("t")
-    script.store("plan", "t", "flash", 0, 1, fake("submitted", sources=("old", text)))
-    drafts = {FLASH: 0.12, MIMO: 0.04, HY4: 0.02}
-    scale = script.swe_real.Scale(0.2, 0.2, drafts)
+    script.store("plan", "t", "flash", 0, 1, fake("submitted"))
+    script.store("plan", "t", "flash", 1, 1, fake("submitted", sources=("old", text)))
+    scale = script.swe_real.Scale(0.2, 0.2, 0.12)
     monkeypatch.setattr(script, "scale_of", lambda phase: scale)
     monkeypatch.setattr(script.deepswe, "load", lambda name: None)
     made = {}
@@ -105,7 +116,7 @@ def test_each_side_has_the_same_limit_and_the_plan_counts(script, monkeypatch):
 
     monkeypatch.setattr(script, "store", keep)
     assert {script.play("pilot", "t", side, 0) for side in script.SIDES} == {"1.6"}
-    assert made["fable"].money == made["flash"].money == pytest.approx(1.6)
+    assert made["gpt"].money == made["flash"].money == pytest.approx(1.6)
     for side in ("rl", "greedy"):
         world = made[side].world
         assert made[side].money == pytest.approx(1.5) and world.guard == 178

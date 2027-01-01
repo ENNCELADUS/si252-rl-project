@@ -19,23 +19,10 @@ from pathlib import Path
 from cheap_teams import sandbox
 from cheap_teams.deepswe import SECONDS, Failed, Task, Workspace
 
-FLASH = "deepseek/deepseek-v4.1-flash-1017"
-MIMO, HY4 = "xiaomi/mimo-v2.6-flash", "tencent/hy4-flash"
-FABLE = "anthropic/claude-fable-5.2"
-# One fixed provider for each model, because precision and price differ between them.
-PROVIDERS = {
-    FLASH: "deepinfra/fp8",
-    MIMO: "venice/fp8",  # almost twice as fast as Xiaomi, at half the price
-    HY4: "deepinfra/fp8",
-    FABLE: "anthropic",
-}
-# Dollars for 1M tokens: input, cached input, cache write, output.
-PRICES = {
-    FLASH: (0.098, 0.0029, 0.098, 0.294),
-    MIMO: (0.07, 0.0014, 0.07, 0.14),
-    HY4: (0.07, 0.003, 0.07, 0.281),
-    FABLE: (8.0, 0.20, 10.0, 40.0),
-}
+# Both models run on gateways of the school.
+FLASH, GPT = "deepseek-v4.1-flash", "gpt-6.1-sol"
+# Public prices, in dollars for 1M tokens: input, cached input, cache write, output.
+PRICES = {FLASH: (0.098, 0.0029, 0.098, 0.294), GPT: (2.0, 0.10, 2.50, 10.0)}
 MINUTES = 180  # the limit of the benchmark, for all sides
 # Waits up to about 8 minutes in total, because the network can drop for minutes.
 RETRY = {"maxRetries": 12, "maxAgentDelayMs": 60_000}
@@ -122,7 +109,7 @@ class Agent:
         settings = {
             "compaction": {"enabled": False},
             "retry": RETRY,
-            "httpIdleTimeoutMs": 300_000,  # OpenRouter sends signs of life
+            "httpIdleTimeoutMs": 600_000,  # a model can think for minutes in silence
         }
         (self.root / "settings.json").write_text(json.dumps(settings))
         (self.root / "rules.md").write_text(rules)
@@ -150,20 +137,17 @@ class Agent:
         return min(self.run.time_left(), self.until - time.monotonic())
 
     def _write_spec(self) -> None:
-        run, model = self.run, self.model
-        openrouter = {"only": [PROVIDERS[model]], "allow_fallbacks": False}
-        anthropic = {"cacheControlFormat": "anthropic"} if model == FABLE else {}
+        run, model, gpt = self.run, self.model, self.model == GPT
         spec = {
             "url": f"http://127.0.0.1:{run.server.server_port}/{self.name}/{self.talks}/",
-            "baseUrl": run.base_url,
-            # Without the tier, a provider can use its cheaper and less reliable one.
-            "extra": {"provider": openrouter, "service_tier": "default"},
-            "quiet": {"reasoning": {"effort": "none"}},
+            "address": run.address(model),
+            "extra": {} if gpt else {"reasoning_effort": "high"},
+            "quiet": {} if gpt else {"reasoning_effort": "none"},
             "tools": run.tools,
             "model": {
                 "id": model,
                 "name": model,
-                "api": "openai-completions",
+                "api": "openai-responses" if gpt else "openai-completions",
                 "reasoning": True,
                 "input": ["text"],
                 "contextWindow": CONTEXT,
@@ -172,11 +156,9 @@ class Agent:
                 "compat": {
                     "supportsDeveloperRole": False,
                     "supportsStore": False,
-                    "supportsReasoningEffort": True,
+                    "supportsReasoningEffort": False,
                     "maxTokensField": "max_tokens",
-                    "thinkingFormat": "openrouter",
-                }
-                | anthropic,
+                },
             },
         }
         (self.root / "spec.json").write_text(json.dumps(spec))
@@ -201,7 +183,7 @@ class Agent:
             "TMPDIR": str(self.root),
             "PI_CODING_AGENT_DIR": str(self.root),
             "TEAM_SPEC": str(self.root / "spec.json"),
-            "TEAM_API_KEY": self.run.key,
+            "TEAM_API_KEY": self.run.key(self.model),
         }
         log = self.root / "pi.log"
         with log.open("ab") as output:
@@ -255,8 +237,6 @@ class Run:
     """The state of one run with one model alone. `money` is the limit in dollars."""
 
     tools = TOOLS
-    base_url = "https://openrouter.ai/api/v1"
-
     minutes = MINUTES
 
     def __init__(self, task: Task, side: str, model: str, logs: Path, money: float):
@@ -270,9 +250,14 @@ class Run:
         self.submitted, self.failure = False, None
         self.agents: dict[str, Agent] = {}
 
-    @property
-    def key(self) -> str:
-        return os.environ["OPENROUTER_API_KEY"]
+    def address(self, model: str) -> str:
+        """The full address of the calls. The gateways have their own routes."""
+        if model == GPT:
+            return os.environ["GATEWAY_API_BASE"].rstrip("/") + "/response"
+        return os.environ["LLM_API_BASE"]
+
+    def key(self, model: str) -> str:
+        return os.environ["GATEWAY_API_KEY" if model == GPT else "LLM_API_KEY"]
 
     # Limits
 

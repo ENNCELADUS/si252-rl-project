@@ -38,7 +38,6 @@ from cheap_teams.swe_dag import (
     PREPARE,
     RANGES,
     RIGHT,
-    STRONG,
     SUMMARY,
     UNIT,
     WAIT,
@@ -49,7 +48,7 @@ from cheap_teams.swe_dag import (
     chosen_posts,
     tables,
 )
-from cheap_teams.team import FABLE, FLASH, HY4, MIMO, MINUTES, PLACE, Agent, Run
+from cheap_teams.team import FLASH, MINUTES, PLACE, Agent, Run
 
 LEAST, MOST = 8, M  # modules of a plan
 LAYERS, PARENTS = 6, 3
@@ -57,12 +56,7 @@ HARD = ("easy", "medium", "hard")
 NAMES = ("draft", "prepare", "integration test", "unit test", "fix", "compact")
 # Of each job: calls, and minutes for a draft. The others have their LENGTH of it.
 CALLS, DRAFT_MINUTES = (60, 30, 30, 30, 40, 2), 24
-# Tier, family and public score of a model, as in the simulation: the middle of the
-# range of its tier, as log odds against the best small model.
-KIND = {FLASH: (0, 0, 0.0), MIMO: (1, 1, -0.55), HY4: (2, 2, -0.92)}
-KIND |= {FABLE: (STRONG, 3, 0.0)}
-# The same tiers in the same places as the ten workers of the simulation.
-TEN = (FLASH, FLASH, MIMO, MIMO, HY4, FLASH, MIMO, MIMO, HY4, HY4)
+TEAM = (FLASH,) * 3
 
 
 class Scale(NamedTuple):
@@ -70,7 +64,7 @@ class Scale(NamedTuple):
 
     dollar: float  # real dollars for a dollar of the simulation
     token: float  # tokens of the simulation for a real token in a context
-    drafts: dict  # dollars of the simulation for a draft of each model
+    draft: float  # dollars of the simulation for a draft of a worker
 
 
 class Module(NamedTuple):
@@ -90,7 +84,7 @@ You do not change the project. You only write the plan for a team, as one JSON f
 names them: repair them and save again. post ends your work, with verdict none.
 """
 PLAN = f"""\
-Split this task into modules for a team of ten programmers who work at the same time. \
+Split this task into modules for three programmers who work at the same time. \
 First read the parts of the project that the task touches. Find every file that must \
 change, also exports, types, generated lists, command line options and the places that \
 call the changed code. Then write /work/plan.json:
@@ -253,15 +247,14 @@ def project_of(plan: list[Module], money: float, hour: float) -> Project:
     )
 
 
-def team_of(models, scale: Scale) -> Team:
-    """The public values of the workers. Nobody knows the hidden ones."""
-    count = len(models)
-    tier, family, rating = zip(*(KIND[model] for model in models), strict=True)
+def team_of(count: int, scale: Scale) -> Team:
+    """The public values of equal workers: the best small model of the simulation, with
+    the middle of its scores. Nobody knows the hidden values."""
     return Team(
-        tier=torch.tensor([tier]),
-        family=torch.tensor([family]),
-        price=torch.tensor([[float(scale.drafts[model]) for model in models]]),
-        rating=torch.tensor([rating]),
+        tier=torch.zeros((1, count), dtype=torch.long),
+        family=torch.zeros((1, count), dtype=torch.long),
+        price=torch.full((1, count), float(scale.draft)),
+        rating=torch.zeros((1, count)),
         skill=torch.full((1, count, 3), 0.5),
         find=torch.full((1, count, 6), 0.5),
         silent=torch.zeros((1, count)),
@@ -486,7 +479,7 @@ class Script:
 
 
 class Crew(Run):
-    """Ten workers, a plan and a director. Each worker is one agent with its history."""
+    """The workers, a plan and a director. Each worker is one agent with its history."""
 
     def __init__(
         self,
@@ -497,7 +490,7 @@ class Crew(Run):
         plan: list[Module],
         director,
         scale: Scale,
-        models=TEN,
+        models=TEAM,
         paid: float = 0.0,
         minutes: float = 0.0,
         hour: float = 5.0,
@@ -511,7 +504,7 @@ class Crew(Run):
         self.finished: queue.Queue[Done] = queue.Queue()
         self.threads = []
         project = project_of(plan, self.money / scale.dollar, hour)
-        team = team_of(models, scale)
+        team = team_of(len(models), scale)
         self.world = RealWorld(project, team, self, scale, self.minutes)
 
     def lost(self, agent: Agent, error: str) -> None:
@@ -697,8 +690,7 @@ class Crew(Run):
         rules = TEAM_RULES.format(count=len(self.models))
         self.crew = []
         for w, model in enumerate(self.models):
-            name = re.sub(r"\W+", "-", model.split("/")[1].split("-v")[0])
-            self.crew.append(self.agent(f"{w}-{name}", model, rules))
+            self.crew.append(self.agent(f"worker-{w}", model, rules))
             self.crew[w].memory = ""
         try:
             self._direct()

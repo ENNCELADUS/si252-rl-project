@@ -40,12 +40,12 @@ The earlier real runs on software tasks, with one lead and two testers, are in G
 
 ### SWE real test
 
-The [design](swe/real.md) lets the trained policies direct ten real small models.
+The [design](swe/real.md) lets the trained policies direct three real small models.
 
 - [x] **Runner.** The simulated world with real jobs, the plan, the calibration, four sides, and the score after each integration.
   - [RealWorld](../src/cheap_teams/swe_real.py) is a subclass of the simulated world. The [tests](../tests/test_deepswe.py) play a whole team with real containers and a fake provider.
 - [ ] **Pilot.** Plans and units, then 4 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
-  - Now: the plans and the units are [measured](swe/real.md#8-measured-so-far). No pilot run is finished: the credit at OpenRouter ended, and Claude Fable 5.2 is not available in our region.
+  - Now: the plans and the units are [measured](swe/real.md#8-measured-so-far). The user then chose three DeepSeek V4.1 Flash against GPT-6.1 Sol, both from the school. New plans and units for this team are running.
 - [ ] **New simulation, if the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
 - [ ] **Main test.** 17 tasks, 3 repeats, 4 sides.
 
@@ -59,11 +59,9 @@ The user removed the limit of $100 for all real tests on 2027-01-01. Each run ha
 
 ## Models
 
-List prices on OpenRouter per 1M tokens, read on 2027-01-01. Each model has one fixed provider.
+Both run on gateways of the school. We count public prices per 1M tokens, read on OpenRouter on 2027-01-01. For DeepSeek, it is the price of DeepInfra.
 
-| Role | Model | Provider | Input / output | Cached input |
-|---|---|---|---|---|
-| Strong | [Claude Fable 5.2](https://openrouter.ai/anthropic/claude-fable-5.2) | Anthropic | $8 / $40 | $0.20, and $10 to write the cache |
-| Tier 1, and alone | [DeepSeek V4.1 Flash 1017](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017) | DeepInfra (FP8) | $0.098 / $0.294 | $0.0029 |
-| Tier 2 | [MiMo V2.6 Flash](https://openrouter.ai/xiaomi/mimo-v2.6-flash) | Venice (FP8) | $0.07 / $0.14 | $0.0014 |
-| Tier 3 | [Hy4 Flash](https://openrouter.ai/tencent/hy4-flash) | DeepInfra (FP8) | $0.07 / $0.281 | $0.003 |
+| Role | Model | Input / output | Cached input |
+|---|---|---|---|
+| Strong | [GPT-6.1 Sol](https://openai.com/index/introducing-gpt-6-1-sol/) | $2 / $10 | $0.10, and $2.50 to write the cache |
+| Team of three, and alone | [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) | $0.098 / $0.294 | $0.0029 |

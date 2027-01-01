@@ -29,11 +29,7 @@ from cheap_teams.swe_ppo import Learned, load
 from cheap_teams.swe_real import Done, RealWorld, Scale, project_of, read_plan, team_of
 
 ROOT = swe_real.Path(__file__).resolve().parents[1]
-SCALE = Scale(
-    dollar=0.2,
-    token=0.1,
-    drafts={swe_real.FLASH: 0.12, swe_real.MIMO: 0.06, swe_real.HY4: 0.022},
-)
+SCALE = Scale(dollar=0.2, token=0.1, draft=0.12)
 
 
 def row(name, *parents, files=None, difficulty="easy"):
@@ -113,7 +109,7 @@ class Crew:
 
 
 def world(crew, money=8.0):
-    team = team_of(swe_real.TEN, SCALE)
+    team = team_of(10, SCALE)
     return RealWorld(project_of(plan_of(rows()), money, 5.0), team, crew, SCALE)
 
 

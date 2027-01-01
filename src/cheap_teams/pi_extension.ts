@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { Type } from "typebox";
 
 export default function (pi: ExtensionAPI) {
@@ -21,10 +22,13 @@ export default function (pi: ExtensionAPI) {
 			call.on("error", fail).end(JSON.stringify(body));
 		});
 
+	// The gateways of the school have their own routes, so the address is fixed here.
+	const route: typeof fetch = (_input, init) => fetch(spec.address, init);
 	pi.registerProvider("team", {
-		baseUrl: spec.baseUrl,
+		baseUrl: spec.address,
 		apiKey: "$TEAM_API_KEY",
 		api: spec.model.api,
+		streamSimple: (model, context, options) => streamSimple(model, context, { ...options, fetch: route }),
 		models: [spec.model],
 	});
 
@@ -33,15 +37,22 @@ export default function (pi: ExtensionAPI) {
 		const payload = event.payload as Record<string, any>;
 		// The runner knows the tokens of the model's own answers, so count only other text.
 		const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-		const own = payload.messages.filter((item: any) => item.role === "assistant");
+		const list = payload.messages ? "messages" : "input"; // the two APIs
+		const own = payload[list].filter(
+			(item: any) => item.role === "assistant" || ["reasoning", "function_call"].includes(item.type),
+		);
 		const answer = await post("request", { size: bytes(payload) - bytes(own) });
 		if (answer.stop) ctx.abort();
-		const next = { ...payload, ...spec.extra, max_tokens: Math.max(answer.max_tokens ?? 0, 16) } as any;
+		const limit = payload.messages ? "max_tokens" : "max_output_tokens";
+		const next = { ...payload, ...spec.extra, [limit]: Math.max(answer.max_tokens ?? 0, 16) } as any;
 		if (answer.only) {
-			next.tools = next.tools.filter((tool: any) => answer.only.includes(tool.function.name));
+			next.tools = next.tools.filter((tool: any) => answer.only.includes(tool.function?.name ?? tool.name));
 			next.tool_choice = "required";
 		}
-		if (answer.text) next.messages = [...next.messages, { role: "user", content: answer.text }];
+		if (answer.text) {
+			const content = payload.messages ? answer.text : [{ type: "input_text", text: answer.text }];
+			next[list] = [...next[list], { role: "user", content }];
+		}
 		if (!answer.think) Object.assign(next, spec.quiet);
 		return next;
 	});

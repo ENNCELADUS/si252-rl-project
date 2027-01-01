@@ -1,6 +1,6 @@
 # SWE real test: the trained policies direct real models
 
-Approved on 2027-01-01. The trained policies of the [SWE simulation](design.md) direct ten real small models on real software tasks. The world is the same code as in the simulation. Only three things are real: what a job gives, how long it takes and what it costs.
+Approved on 2027-01-01. The trained policies of the [SWE simulation](design.md) direct three real small models on real software tasks. The world is the same code as in the simulation. Only three things are real: what a job gives, how long it takes and what it costs.
 
 ## 1. Purpose
 
@@ -30,7 +30,7 @@ Approved on 2027-01-01. The trained policies of the [SWE simulation](design.md) 
 | Project | One task of [DeepSWE](https://github.com/datacurve-ai/deep-swe): a change of an open-source project, with hidden tests |
 | Module graph | A plan that one model writes before the run, see [section 3](#3-the-plan) |
 | Value of a module | The same for all modules, because the official result needs all of them |
-| Worker | One agent with its own history: 3 DeepSeek V4.1 Flash, 4 MiMo V2.6 Flash and 3 Hy4 Flash, in the places of the three tiers |
+| Worker | One of three agents with DeepSeek V4.1 Flash, each with its own history. Three is a team size of the training, and the model is tier 1. |
 | Candidate | A patch of the files of one module. A module has at most 3. |
 | Draft, fix | The worker changes `/app`, and saves the patch |
 | Prepare | The worker writes `check.sh`: tests of one module, with stand-ins for the modules that it needs |
@@ -64,7 +64,7 @@ The policy learned with a limit of $6 to $200 in the dollars of the simulation, 
 
 - **Time** is one to one. An hour costs 5 points, which is inside the range of the training (0.7 to 20).
 - **Context.** One real token counts so that a first real draft leaves as much in the history as in the simulation, 22,000 tokens.
-- **Prices** of the workers are the measured prices of their drafts, divided by `u`.
+- **Price.** The workers have the price of the best small model in the simulation, because `u` comes from their drafts.
 
 The command `calibrate` measures these values on the tasks of the pilot. A worker writes one module, others test it alone and integrated, and repair it.
 
@@ -74,7 +74,7 @@ The command `calibrate` measures these values on the tasks of the pilot. A worke
 |---|---|---|
 | **rl** | The team, directed by the trained policy. The two seeds take turns. | |
 | **greedy** | The same team and plan, directed by the best heuristic of the simulation | Does RL help? |
-| **fable** | Claude Fable 5.2 alone | Does the team beat a strong model? |
+| **gpt** | GPT-6.1 Sol alone, once for each task | Does the team beat a strong model? |
 | **flash** | DeepSeek V4.1 Flash alone | Does the teamwork help? |
 
 All sides have the same limit of real money and the same 180 minutes, and the same tools: `bash`, `save` and `post`. A model alone sees after each command what is left.
@@ -96,9 +96,9 @@ With 17 tasks and 3 repeats, a difference of about 24 to 33 points in solved tas
    1. Is the plan good enough? If it misses files that the task needs, a better model writes all plans.
    2. Do the minutes agree with the simulation, and do the workers wait for the computer?
    3. Does the policy leave modules out, and so lose the whole task?
-   4. What are the real prices of Fable and Flash, and how many tasks does Flash alone solve?
+   4. What are the real prices of GPT and Flash, and how many tasks does Flash alone solve?
 3. **If the simulation is clearly different from the pilot:** fit its values and its final reward to the pilot tasks only, and train the two policies further in the new simulation with some random variation. The real runs are never used for training.
-4. **Main test:** 17 tasks, 3 repeats, 4 sides. Nothing changes after its first run.
+4. **Main test:** 17 tasks, 4 sides, 3 repeats, and GPT once. Nothing changes after its first run.
 
 ## 8. Measured so far
 
