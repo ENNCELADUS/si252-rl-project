@@ -17,7 +17,8 @@ from typing import NamedTuple
 
 TASKS = Path(__file__).resolve().parents[2] / "data/deepswe/tasks"
 MEMORY, CPUS = "4g", "2"  # of each container. One reference solution needs 3.5 GB.
-COMMANDS, FREE_MB = 5, 5_000  # the gate for the commands of all containers
+# The gate for the commands of all containers. Most need less than 1.5 GB.
+COMMANDS, FREE_MB = 8, 5_000
 SECONDS, OUTPUT = 180, 10_000  # limits of one command
 SCORE_SECONDS = 1800  # the official limit
 PATCH_BYTES = 2_000_000

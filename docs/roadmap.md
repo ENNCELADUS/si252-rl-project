@@ -65,5 +65,5 @@ List prices on OpenRouter per 1M tokens, read on 2027-01-01. Each model has one 
 |---|---|---|---|---|
 | Strong | [Claude Fable 5.2](https://openrouter.ai/anthropic/claude-fable-5.2) | Anthropic | $8 / $40 | $0.20, and $10 to write the cache |
 | Tier 1, and alone | [DeepSeek V4.1 Flash 1017](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017) | DeepInfra (FP8) | $0.098 / $0.294 | $0.0029 |
-| Tier 2 | [MiMo V2.6 Flash](https://openrouter.ai/xiaomi/mimo-v2.6-flash) | Xiaomi (FP8) | $0.14 / $0.28 | $0.0028 |
+| Tier 2 | [MiMo V2.6 Flash](https://openrouter.ai/xiaomi/mimo-v2.6-flash) | Venice (FP8) | $0.07 / $0.14 | $0.0014 |
 | Tier 3 | [Hy4 Flash](https://openrouter.ai/tencent/hy4-flash) | DeepInfra (FP8) | $0.07 / $0.281 | $0.003 |

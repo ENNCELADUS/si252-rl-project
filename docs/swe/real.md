@@ -50,7 +50,7 @@ Approved on 2027-01-01. The trained policies of the [SWE simulation](design.md) 
 - A file belongs to one module. A worker cannot save a change of a file of another module. A file that no module has belongs to the first module that changes it, and the run logs it as missed by the plan.
 - A verdict is refused if the worker changed the project, or if a bug has no proof.
 - A job without a saved patch or without a verdict gives no result, as in the simulation. A lost call also ends only its job.
-- At most 5 commands run at the same time, for the memory of the computer. The run logs how long each job waited.
+- At most 8 commands run at the same time, and only while 5 GB of memory are free. The run logs how long each job waited.
 
 ## 3. The plan
 
@@ -60,10 +60,10 @@ It never sees the reference solution or the hidden tests. Afterwards we compare 
 
 ## 4. Units
 
-The policy learned with a limit of $6 to $200 in the dollars of the simulation, where a draft of the best small model costs $0.12. So one dollar of the simulation is `u` = (the real price of a draft of DeepSeek Flash) / 0.12 real dollars. **The real limit is 8·`u`**, as tight as $8 in the simulation, and the policy sees $8.
+The policy learned with a limit of $6 to $200 in the dollars of the simulation, where the first draft of the best small model costs $0.108. So one dollar of the simulation is `u` = (the real price of a first draft of DeepSeek Flash) / 0.108 real dollars. **The real limit is 8·`u`**, as tight as $8 in the simulation, and the policy sees $8.
 
 - **Time** is one to one. An hour costs 5 points, which is inside the range of the training (0.7 to 20).
-- **Context.** One real token counts so that a real draft adds as much as in the simulation, 12,000 tokens.
+- **Context.** One real token counts so that a first real draft leaves as much in the history as in the simulation, 22,000 tokens.
 - **Prices** of the workers are the measured prices of their drafts, divided by `u`.
 
 The command `calibrate` measures these values on the tasks of the pilot. A worker writes one module, others test it alone and integrated, and repair it.

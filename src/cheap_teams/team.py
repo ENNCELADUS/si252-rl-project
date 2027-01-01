@@ -25,14 +25,14 @@ FABLE = "anthropic/claude-fable-5.2"
 # One fixed provider for each model, because precision and price differ between them.
 PROVIDERS = {
     FLASH: "deepinfra/fp8",
-    MIMO: "xiaomi/fp8",
+    MIMO: "venice/fp8",  # almost twice as fast as Xiaomi, at half the price
     HY4: "deepinfra/fp8",
     FABLE: "anthropic",
 }
 # Dollars for 1M tokens: input, cached input, cache write, output.
 PRICES = {
     FLASH: (0.098, 0.0029, 0.098, 0.294),
-    MIMO: (0.14, 0.0028, 0.14, 0.28),
+    MIMO: (0.07, 0.0014, 0.07, 0.14),
     HY4: (0.07, 0.003, 0.07, 0.281),
     FABLE: (8.0, 0.20, 10.0, 40.0),
 }

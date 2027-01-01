@@ -70,12 +70,16 @@ def test_the_units_come_from_the_calibration(script):
     events += [job(MIMO, 0.01, 60_000), job(HY4, 0.005, 80_000), job(FABLE, 0.6, 10)]
     events += [job(FLASH, 9, 9, ok=False), job(FLASH, 9, 9, "fix")]
     script.store("calibrate", "t", "small", 0, 1, fake("submitted", events=events))
+    with script.connect() as database:  # MiMo cost two times its present price
+        row = (1, "x", MIMO, 10**6, 0, 0, 0, 0, 1, "stop", 0.14, 0)
+        database.execute(f"INSERT INTO call VALUES({','.join('?' * 12)})", row)
     script.store("pilot", "t", "rl", 0, 1, fake("submitted"))
     events = [job(FLASH, 9, 9)]  # too late for the pilot
     script.store("calibrate", "u", "small", 0, 1, fake("submitted", events=events))
     scale = script.scale_of("pilot")
-    assert scale.dollar == pytest.approx(0.25) and scale.token == pytest.approx(0.2)
-    prices = {FLASH: 0.12, MIMO: 0.04, HY4: 0.02, FABLE: 2.4}
+    assert scale.dollar == pytest.approx(0.03 / 0.108)
+    assert scale.token == pytest.approx(0.3)
+    prices = {FLASH: 0.12, MIMO: 0.02, HY4: 0.02, FABLE: 2.4}
     assert scale.drafts == pytest.approx(prices)
 
 

@@ -20,17 +20,16 @@ import torch
 from cheap_teams import deepswe, swe_real
 from cheap_teams.swe_directors import DIRECTORS
 from cheap_teams.swe_ppo import Learned, load
-from cheap_teams.team import FABLE, FLASH, HY4, MIMO, Run
+from cheap_teams.team import FABLE, FLASH, HY4, MIMO, Run, price
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
 SIDES = {"rl": None, "greedy": None, "fable": FABLE, "flash": FLASH}
 MODELS = {"flash": FLASH, "mimo": MIMO, "hy4": HY4, "fable": FABLE}
 PLANNER = "flash"  # its plan is used by both teams
-# The money limit of the simulation that the real limit must match, and what a draft of
-# the best small model costs there.
-LIMIT, DRAFT = 8.0, 0.12
-DRAFT_TOKENS = 12_000  # of the simulation: what a draft adds to a history
+# In the simulation: the money limit that the real one must match, the price of the best
+# small model, and the share of its price and the tokens of the first draft of a worker.
+LIMIT, PRICE, FIRST, TOKENS = 8.0, 0.12, 0.9, 18_000
 POLICY = "results/swe_policy_seed_{}.pt"
 GREEDY = {"tries": 0.0, "bonus": 0.75, "hold": 0.0, "gate": 1e4, "path": 0.0}
 GREEDY |= {"scarce": 0.1, "stop": 0.3, "parallel": 2.0, "patience": 0.0, "jobs": 1.0}
@@ -170,25 +169,35 @@ def calibrate(phase: str, task: str, side: str, repeat: int, most: float) -> str
 def scale_of(phase: str) -> swe_real.Scale:
     """Real dollars and tokens in the units of the simulation, from the calibrations
     before the first run of this phase. So all its runs have the same limit."""
-    rows = query(
-        "SELECT e.detail FROM event e JOIN run r ON r.id = e.run WHERE r.phase = "
-        "'calibrate' AND e.kind = 'job' AND r.end != 'failed' AND r.id < "
-        "(SELECT coalesce(min(id), 1e9) FROM run WHERE phase = ?)",
-        phase,
+    runs = (
+        "JOIN run r ON r.id = run WHERE r.phase = 'calibrate' AND r.end != 'failed' "
+        "AND r.id < (SELECT coalesce(min(id), 1e9) FROM run WHERE phase = ?)"
     )
+    rows = query(f"SELECT detail FROM event {runs} AND kind = 'job'", phase)
     jobs = [json.loads(detail) for (detail,) in rows]
     drafts = [job for job in jobs if job["job"] == "draft" and job["ok"]]
     dollars = {
         model: mean([j["dollars"] for j in drafts if j["model"] == model] or [0])
         for model in MODELS.values()
     }
+    # Another provider can have another price. The same tokens count at the present one.
+    names = ("input", "cacheRead", "cacheWrite", "output")
+    for model in MODELS.values():
+        *tokens, paid = query(
+            "SELECT total(input), total(cached), total(cache_write), total(output), "
+            f"total(cost) FROM call {runs} AND model = ? AND reason != 'stopped'",
+            phase,
+            model,
+        )[0]
+        if paid:
+            dollars[model] *= price(model, dict(zip(names, tokens, strict=True))) / paid
     missing = [model for model in (FLASH, MIMO, HY4) if not dollars[model]]
     if missing:
         raise SystemExit(f"no drafts of {missing}, use the command calibrate")
-    dollar = dollars[FLASH] / DRAFT
+    dollar, first = dollars[FLASH] / (PRICE * FIRST), dollars[FLASH] / PRICE
     tokens = median(j["tokens"] for j in drafts if j["model"] != FABLE)
-    prices = {model: price / dollar for model, price in dollars.items() if price}
-    return swe_real.Scale(dollar, DRAFT_TOKENS / tokens, prices)
+    prices = {model: paid / first for model, paid in dollars.items() if paid}
+    return swe_real.Scale(dollar, TOKENS / tokens, prices)
 
 
 # The sides
