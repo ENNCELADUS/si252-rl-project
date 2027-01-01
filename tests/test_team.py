@@ -184,15 +184,26 @@ def test_a_model_alone(provider, tmp_path, model):
     assert any((tmp_path / "log/alone").rglob("*.jsonl"))
 
 
-def test_the_last_turns_can_only_save_and_post(provider, tmp_path):
+@pytest.mark.parametrize("model, money", [(team.GPT, 0.05), (team.FLASH, 0.003)])
+def test_the_last_turns_can_only_save_and_post(provider, tmp_path, model, money):
     """Near the money limit."""
     script, seen = provider
-    script[team.GPT] = [WRITE, WRITE, SAVE, post()]
-    result = start(tmp_path, team.GPT, 0.05)
+
+    def answer(body):
+        return [SAVE, post()] if "last turns" in last_text(body) else WRITE
+
+    script[model] = answer
+    result = start(tmp_path, model, money)
     assert result["end"] == "submitted" and len(result["programs"]) == 1
     last = seen[-1][2]
-    assert names(last) == ["post", "save"]
-    assert last["tool_choice"] == "required" and "last turns" in last_text(last)
+    assert "last turns" in last_text(last)
+    if model == team.GPT:  # the same tools as before, so that its cache stays
+        assert names(last) == ["bash", "post", "save"]
+        choice = last["tool_choice"]
+        assert (choice["type"], choice["mode"]) == ("allowed_tools", "required")
+        assert [tool["name"] for tool in choice["tools"]] == ["save", "post"]
+    else:
+        assert names(last) == ["post", "save"] and last["tool_choice"] == "required"
 
 
 def test_the_money_limit_ends_the_run(provider, tmp_path):

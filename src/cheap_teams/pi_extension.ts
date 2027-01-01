@@ -45,9 +45,13 @@ export default function (pi: ExtensionAPI) {
 		if (answer.stop) ctx.abort();
 		const limit = payload.messages ? "max_tokens" : "max_output_tokens";
 		const next = { ...payload, ...spec.extra, [limit]: Math.max(answer.max_tokens ?? 0, 16) } as any;
-		if (answer.only) {
-			next.tools = next.tools.filter((tool: any) => answer.only.includes(tool.function?.name ?? tool.name));
+		if (answer.only && payload.messages) {
+			next.tools = next.tools.filter((tool: any) => answer.only.includes(tool.function.name));
 			next.tool_choice = "required";
+		} else if (answer.only) {
+			// Another list of tools would empty the cache of GPT, and it pays its whole history again.
+			const tools = answer.only.map((name: string) => ({ type: "function", name }));
+			next.tool_choice = { type: "allowed_tools", mode: "required", tools };
 		}
 		if (answer.text) {
 			const content = payload.messages ? answer.text : [{ type: "input_text", text: answer.text }];
