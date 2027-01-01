@@ -459,7 +459,10 @@ class Script:
     def _orders(self):
         view = yield
         count, plain = view.price.shape[1], (None, None)
-        modules = range(min(count, int(view.real.sum())))
+        # Spread over the plan, because its first modules are the easiest.
+        real = int(view.real.sum())
+        count = min(count, real)
+        modules = [(2 * w + 1) * real // (2 * count) for w in range(count)]
 
         def bugs(m):
             return bool(view.verdicts[0, m, 0, :, BUG].sum())
@@ -469,10 +472,10 @@ class Script:
             rounds += [(UNIT, plain), (INTEGRATE, plain), (JOIN, plain)]
             rounds += [(FIX, (FULL, "newest 1"))]
         for number, (job, message) in enumerate(rounds):
-            for m in modules:
+            for w, m in enumerate(modules):
                 if not view.items[0, ITEM[job, m, 0]] or (job == FIX and not bugs(m)):
                     continue
-                view = yield job, m, (m + number) % count, message
+                view = yield job, m, (w + number) % count, message
             while (view.job[0] >= 0).any():
                 view = yield WAIT, 0, 0, plain
         yield DELIVER, 0, 0, plain

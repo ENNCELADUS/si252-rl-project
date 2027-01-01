@@ -108,8 +108,8 @@ class Crew:
         self.shared.append(dict(shared))
 
 
-def world(crew, money=8.0):
-    team = team_of(10, SCALE)
+def world(crew, money=8.0, workers=10):
+    team = team_of(workers, SCALE)
     return RealWorld(project_of(plan_of(rows()), money, 5.0), team, crew, SCALE)
 
 
@@ -244,3 +244,12 @@ def test_the_directors_of_the_simulation_finish_a_real_project(seed):
         assert bool(w.items()[0, chosen[0]]), t.job[chosen[0]]
         w.step(*chosen)
     assert bool(w.done) and crew.shared
+
+
+def test_the_script_measures_modules_of_the_whole_plan():
+    crew = Crew(*["draft"] * 3)
+    w, director = world(crew, workers=3), swe_real.Script(False)
+    while not bool(w.done):
+        w.step(*director(w.view()))
+    # Worker, job and module of each order. The plan has 8 modules.
+    assert [(job[0], job[2]) for job in crew.jobs] == [(0, 1), (1, 4), (2, 6)]
