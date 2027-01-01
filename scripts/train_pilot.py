@@ -53,6 +53,10 @@ def measure(director, seed: int, count: int, copies: int = 1) -> torch.Tensor:
     parts, left = [], []
 
     class Seen(swe_pilot.Whole):
+        def __init__(self, *parts):
+            super().__init__(*parts)
+            self.paid = world.paid[rows]  # the same for each copy
+
         def result(self):  # `play` asks for it when half of the runs are done
             real = self.project.real
             right, live = self.live_state == RIGHT, self.live >= 0

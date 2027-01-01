@@ -31,26 +31,44 @@ assert abs(belief.false.mean() - team.find[..., RIGHT].mean()) < 0.01
 """)
 
 
-def test_a_job_costs_the_hidden_price_of_its_project():
+def test_a_job_costs_the_hidden_price_of_its_project_when_it_ends():
     run("""
-from cheap_teams.swe_dag import ITEM, DRAFT
-before, listed = world.money.clone(), world.cost()[:, 0, 0]
-item = torch.full((2000,), ITEM[DRAFT, 0, 0])
-world.step(item, torch.zeros(2000, dtype=torch.long))
-ratio = (before - world.money) / listed
-assert torch.allclose(ratio, world.paid, rtol=1e-3)
-assert ratio.min() < 0.5 and ratio.max() > 2.5 and world.money.min() >= 0
+from cheap_teams.swe_dag import COMPACT, DRAFT, ITEM, WAIT
+world.team.silent[:] = 0
+world.keep(torch.arange(1999, -1, -2))  # some runs end earlier than others
+worker = torch.zeros(1000, dtype=torch.long)
+for job in DRAFT, COMPACT:
+    before = world.money.clone()
+    world.step(torch.full((1000,), ITEM[job, 0, 0]), worker)
+    listed = before - world.money
+    world.step(torch.full((1000,), ITEM[WAIT, 0, 0]), worker)
+    ratio = (before - world.money) / listed
+    assert torch.allclose(ratio, world.paid, rtol=1e-2)
+assert ratio.min() < 0.4 and ratio.max() > 2.5
 """)
 
 
-def test_half_of_the_score_needs_the_whole_project():
+def test_a_job_without_enough_money_gives_nothing():
+    run("""
+from cheap_teams.swe_dag import DRAFT, EMPTY, ITEM, WAIT
+world.team.silent[:], world.money[:] = 0, 0.2
+worker = torch.zeros(2000, dtype=torch.long)
+real = world.cost()[:, 0, 0] * world.paid
+world.step(torch.full((2000,), ITEM[DRAFT, 0, 0]), worker)
+world.step(torch.full((2000,), ITEM[WAIT, 0, 0]), worker)
+empty = world.state[:, 0, 0] == EMPTY
+assert empty[real > 0.2].all() and not empty[real < 0.2].any()
+assert world.money.min() == 0
+""")
+
+
+def test_only_a_complete_right_project_pays():
     run("""
 real = world.project.real
 world.live_state = torch.where(real, RIGHT, world.live_state)
-assert torch.allclose(world.result().score, torch.ones(2000))
-world.live_state[:, 0] = -1  # the first module has no parents, but children
-score = world.result().score
-assert score.max() < 0.5 and score.min() >= 0
 result = world.result()
+assert torch.allclose(result.score, torch.ones(2000))
 assert torch.allclose(result.score, result.objective)  # nothing was spent
+world.live_state[:, 0] = -1
+assert not world.result().score.any()
 """)
