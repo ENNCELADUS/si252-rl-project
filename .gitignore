@@ -21,3 +21,4 @@ data/liveoibench/
 runs/
 graphify-out/
 data/deepswe/
+results/rule.npz

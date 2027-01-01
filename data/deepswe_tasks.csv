@@ -1,31 +1,23 @@
 task,role,language
-wasmi-trap-coredumps,pilot,rust
-kea-atomic-signal-selectors,pilot,typescript
-testem-bail-on-test-failure,pilot,javascript
-koota-composite-trait-aspects,pilot,typescript
-anko-default-function-arguments,main,go
-go-genai-streamed-function-args,main,go
-numba-stencil-boundary-modes,main,python
-mnamer-daemon-watch-lifecycle,main,python
-kombu-single-active-consumer-priority,main,python
-textual-richlog-follow-state,main,python
-happy-dom-deterministic-intersectionobserver,main,typescript
-meriyah-explicit-resource-declarations,main,typescript
-ink-grid-box-layout,main,typescript
-oxvg-structural-selector-preservation,main,rust
+drizzle-orm-window-function-builders,main,typescript
+dynamodb-toolbox-conditional-attribute-requirements,main,typescript
 expr-try-catch-errors,main,go
+koota-composite-trait-aspects,main,typescript
+koota-pair-relation-tracking,main,typescript
+koota-query-predicates,main,typescript
+kysely-window-grouping-helpers,main,typescript
 narwhals-rolling-window-suite,main,python
-cliffy-config-file-parsing,main,typescript
-gql-incremental-graphql-delivery,main,python
-termenv-preserve-ansi-resets,main,go
-bandit-structured-nosec-directives,main,python
-prometheus-typed-label-sorting,main,go
-go-critic-doc-link-checker,main,go
-obsidian-linter-scoped-ignore-markers,main,typescript
-pest-character-class-coalescing,main,rust
-csstree-shorthand-expansion-compression,wave 2,javascript
-helm-array-merge-strategies,wave 2,go
-task-task-graph-export,wave 2,go
-awilix-async-container-initialization,wave 2,typescript
-httpx-multipart-response-parsing,wave 2,python
-mashumaro-flattened-dataclass-fields,wave 2,python
+participle-grammar-conflict-analysis,main,go
+prometheus-transactional-reload-status,main,typescript
+python-statemachine-state-data-scoping,main,python
+scc-bounded-memory-spilling,main,go
+scriggo-method-declarations,main,go
+sqlfmt-create-table-ddl-formatting,main,python
+updo-policy-alerting,main,go
+valibot-recursive-schema-composition,main,typescript
+wasmi-trap-coredumps,main,rust
+arcane-drift-detection-baselines,pilot,go
+dynamodb-toolbox-lazy-recursive-schemas,pilot,typescript
+helm-array-merge-strategies,pilot,go
+helm-unified-manifest-stream,pilot,go
+sql-formatter-bigquery-pipe-formatting,pilot,typescript

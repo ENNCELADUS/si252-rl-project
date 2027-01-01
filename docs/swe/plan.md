@@ -12,7 +12,7 @@
 
 ## Rules for all tasks
 
-- The files of the OI experiment do not change (`lead.py`, `arena.py`, `ppo.py`, `team.py`, `sandbox.py`, `scorer.py`, `scripts/run_test.py`, `scripts/simulate.py`, `data/problems.csv`, `results/rule.npz`), and all their tests pass. The tables without `swe_` in `results/results.sqlite` stay.
+- The files of the OI experiment do not change (`lead.py`, `arena.py`, `ppo.py`, `scripts/simulate.py`), and all their tests pass. The tables without `swe_` in `results/results.sqlite` stay.
 - One setup only. No switch, default or file selects the old one. No old number goes into a new result.
 - No director gets a value that [section 5](design.md#5-what-the-controller-sees) does not list.
 - Small teams and Fable have the same limit, end and guard. There is no limit on the number of orders.

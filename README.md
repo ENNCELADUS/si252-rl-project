@@ -4,7 +4,9 @@ Course project for SI252 Reinforcement Learning (*Networked Model Collaboration*
 
 The **SWE theory** is the main part of the project. It asks when many small models can build one software project better than one strong model with the same money limit. It is a simulation, and it reports score, dollars and hours separately.
 
-The **OI experiment** uses olympiad problems. DeepSeek V4.1 Flash works with two small models, Gemma 4 26B and Qwen3.7 Flash. They solve hard problems against GPT-6.1 Sol, which works alone. GPT solved all olympiad problems, so the real test now uses software tasks. Nobody sees the official score before the end, as in an exam. We study when the workers help, when communication pays, and if a rule learned by RL can direct the team.
+The **SWE real test** lets the trained policies direct ten real small models on real open-source projects with hidden tests. The other sides are the same team with a greedy rule, Claude Fable 5.2 alone, and DeepSeek V4.1 Flash alone.
+
+The **OI experiment** is a smaller theory and simulation, for one program: one cheap lead with two cheap testers against GPT-6.1 Sol.
 
 **Status:** see the check boxes in the [roadmap](docs/roadmap.md#work-items).
 
@@ -18,10 +20,11 @@ Read them in this order.
 | [SWE theory](docs/swe/theory.md) | When to wait, what to read, how many drafts, and when a large team wins? |
 | [SWE design](docs/swe/design.md) | How do up to 20 small models build one software project in simulation? |
 | [SWE results](docs/swe/results.md) | What did the simulation of the software project show? |
+| [SWE real test](docs/swe/real.md) | How do the trained policies direct real models on real projects? |
 | [SWE plan](docs/swe/plan.md) | How did we change the simulation to the present design, and run everything again? |
 | [OI theory](docs/oi/theory.md) | What is the problem in math, what follows from it, and why is it true? |
-| [OI design](docs/oi/design.md) | How do we simulate it, and how do we test real models? |
-| [OI results](docs/oi/results.md) | What did the simulation and the real runs show? |
+| [OI design](docs/oi/design.md) | How do we simulate it? |
+| [OI results](docs/oi/results.md) | What did the simulation show? |
 | [Roadmap](docs/roadmap.md) | What work is left? |
 | [Literature review](docs/literature-review.md) | What is known already? |
 | [Project brief](docs/project-brief.md) | What does the course require? |
@@ -73,41 +76,29 @@ On Linux with an NVIDIA card, add `--group gpu` after `--locked`. Then the train
 
 ## Real test
 
-It needs Linux (we use Ubuntu 26.04 under WSL), `g++`, [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox, and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
+It needs Linux (we use Ubuntu 26.04 under WSL), Docker with about 40 GB for the images, [bubblewrap](https://github.com/containers/bubblewrap) for the sandbox, and [pi](https://github.com/earendil-works/pi), the coding agent that runs each model:
 
 ```sh
-sudo apt install g++ bubblewrap time
+sudo apt install bubblewrap
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
 ```
 
-Put `OPENROUTER_API_KEY`, `GATEWAY_API_KEY` and `GATEWAY_API_BASE` in `.env`. The last two are for GPT-6.1 Sol on the school gateway. Get the benchmark once (23 GB):
-
-```sh
-mkdir -p data/liveoibench
-base=https://huggingface.co/datasets/LiveOIBench
-curl -L -o data/liveoibench/problems.parquet $base/LiveOIBench/resolve/main/data/liveoibench_v1.parquet
-for year in 2024 2025; do
-  curl -L -C - -o data/liveoibench/tests_$year.parquet $base/LiveOIBench_tests/resolve/main/liveoibench_testcases_v1_$year.parquet
-done
-```
-
-The software tasks need Docker, and about 30 GB for the images. This command gets the tasks of [DeepSWE](https://github.com/datacurve-ai/deep-swe), and checks the 24 that we use. It makes no paid call:
+Put `OPENROUTER_API_KEY` in `.env`. This command gets the tasks of [DeepSWE](https://github.com/datacurve-ai/deep-swe), and selects and checks the large ones. It makes no paid call:
 
 ```sh
 uv run --locked python scripts/select_deepswe.py
 ```
 
-These commands make **paid** calls, except the last one. The script stops before $100 in total. Start it in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows).
+These commands make **paid** calls, except the last one. Start them in `tmux`, and turn off the sleep mode of the computer (under WSL: of Windows). A command that starts again does only the runs that are not finished.
 
 ```sh
-uv run --locked --env-file .env python scripts/run_test.py one --side rl --problem "COCI-2025-CONTEST_#4-benzinska"
-uv run --locked --env-file .env python scripts/run_test.py pilot
-uv run --locked --env-file .env python scripts/run_test.py blocks
-uv run --locked --env-file .env python scripts/run_test.py deepswe --role "wave 2"
+uv run --locked --env-file .env python scripts/run_test.py plan --role pilot
+uv run --locked --env-file .env python scripts/run_test.py calibrate --role pilot
+uv run --locked --env-file .env python scripts/run_test.py play --role pilot
 uv run --locked python scripts/run_test.py score
 ```
 
-Run `score` only when nothing else uses the processor. Beside other heavy work, right programs get too slow for the time limits and lose points.
+Use `--role main --repeats 3` for the main test, after its plans are made.
 
 ## Layout
 
@@ -117,11 +108,10 @@ Run `score` only when nothing else uses the processor. Beside other heavy work, 
 - `src/cheap_teams/swe_scenes.py`: other versions of the world, for the experiments
 - `src/cheap_teams/lead.py`: the math model, the actions and their rules, the best plan and the formulas
 - `src/cheap_teams/arena.py`, `ppo.py`: the simulator and the RL rule
-- `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: jobs, limits and posts
-- `src/cheap_teams/deepswe.py`: a real run on a software task, in containers, and its official score
-- `src/cheap_teams/scorer.py`: the official score of an olympiad program
-- `src/cheap_teams/statement.py`: corrections of the problem statements
+- `src/cheap_teams/swe_real.py`: the simulated world with real jobs: the plan, the units and the workers
+- `src/cheap_teams/team.py`, `pi_extension.ts`, `sandbox.py`: one real run with pi: agents, limits, tools and the log
+- `src/cheap_teams/deepswe.py`: the containers of a software task, its patches and its official score
 - `scripts/`: programs that make the results
-- `data/problems.csv`, `data/deepswe_tasks.csv`: the selected problems and software tasks. `data/liveoibench/` and `data/deepswe/` have the benchmarks, and Git ignores them.
-- `results/results.sqlite`: simulation results and real runs. `results/rule.npz`: the trained rule of the OI experiment. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.
-- `runs/`: full messages of the real runs. Git ignores them, because they contain the problem statements.
+- `data/deepswe_tasks.csv`: the selected software tasks. `data/deepswe/` has the benchmark, and Git ignores it.
+- `results/results.sqlite`: simulation results and real runs. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory.
+- `runs/`: full messages of the real runs. Git ignores them, because they contain the texts of the tasks.

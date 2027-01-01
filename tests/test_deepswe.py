@@ -1,18 +1,37 @@
-"""Runs on a real software task, with real containers and a fake provider."""
+"""Real containers of one software task, and a whole team with a fake provider."""
 
 import json
+import re
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import torch
 from test_sandbox import works
-from test_team import ESTIMATES, events, last_text, plan, post, tool
+from test_team import bash, last_text, post, tool
 from test_team import provider as provider  # a fixture
 
-from cheap_teams import deepswe, team
-from cheap_teams.lead import FULL, PREPARE, REST, TEST, WRITE
+from cheap_teams import deepswe, swe_real
+from cheap_teams.swe_dag import (
+    COMPACT,
+    DELIVER,
+    DRAFT,
+    FIX,
+    FULL,
+    INTEGRATE,
+    ITEM,
+    JOIN,
+    MESSAGE,
+    PREPARE,
+    UNIT,
+    WAIT,
+)
+from cheap_teams.team import FLASH, HY4, MIMO
 
-TASK = "wasmi-trap-coredumps"
+TASK = "helm-array-merge-strategies"
+QUICK = "dynamodb-toolbox-lazy-recursive-schemas"  # its tests take seconds
 
 
 def ready() -> bool:
@@ -27,111 +46,11 @@ def ready() -> bool:
 pytestmark = pytest.mark.skipif(not ready(), reason="needs pi, Docker and the task")
 
 
-def bash(command):
-    return tool("bash", command=command)
-
-
-SAVE = tool("save", file="project")
-MAKE = bash("echo one > new.txt && echo two >> README.md")
-
-
 @pytest.fixture
 def box():
-    box = deepswe.Container(deepswe.load(TASK).image)
+    box = deepswe.Workspace(deepswe.load(TASK))
     yield box
     box.close()
-
-
-def start(tmp_path, side="solo", *steps):
-    task, extra = deepswe.load(TASK), {}
-    if side in team.TEAMS:
-        extra = {"controller": plan(*steps), "estimates": ESTIMATES}
-    return deepswe.Run(task, side, tmp_path / side, **extra).go()
-
-
-@pytest.fixture
-def made(monkeypatch):
-    """The containers of a test. After it, none of them runs."""
-    names = []
-
-    class Container(deepswe.Container):
-        def __init__(self, image):
-            super().__init__(image)
-            names.append(self.id)
-
-    monkeypatch.setattr(deepswe, "Container", Container)
-    yield names
-    command = ["docker", "ps", "--quiet", "--no-trunc"]
-    listing = subprocess.run(command, capture_output=True, text=True).stdout
-    assert names and not set(names) & set(listing.split())
-
-
-def test_a_model_alone_saves_a_patch_of_all_changes(provider, tmp_path, made):
-    script, seen = provider
-    commit = "git checkout -qb x && git add -A && git -c user.name=a -c user.email=a"
-    for side, model in team.ALONE.items():
-        script[model] = [MAKE, bash(f"{commit} commit -qm x; echo 3 > late.txt")]
-        script[model] += [SAVE, post()]
-        result = start(tmp_path, side)
-        assert (result["end"], result["error"]) == ("submitted", None)
-        body = seen[-1][2]
-        assert "provider" in body or model != team.LEAD_MODEL
-        if model == team.PRO:
-            assert body["reasoning_effort"] == "high" and "provider" not in body
-        patch = result["programs"][-1]["source"]
-        # With a commit or without one, and only the files that the model changed.
-        files = ["README.md", "late.txt", "new.txt"]
-        assert [x.split(" b/")[1] for x in patch.split("\n") if "diff --" in x] == files
-    for _, _, body in seen:
-        names = sorted(t.get("function", t)["name"] for t in body["tools"])
-        assert names == ["bash", "post", "save"]
-
-
-def test_a_team_with_all_jobs(provider, tmp_path, made):
-    script, seen = provider
-    fix = bash("echo fixed > new.txt")
-    script[team.LEAD_MODEL] = [MAKE, SAVE, post(), fix, SAVE, post()]
-    look = bash("cat /team/check.sh /team/map.md new.txt; git show --stat HEAD")
-    bug = post("bug", input="cat new.txt", expected="fixed", actual="one")
-    script[team.KIMI] = [
-        [bash("echo 'echo ok' > /work/check.sh"), tool("save", file="check.sh")],
-        post(),
-        look,
-        bug,
-        post("no_bug"),
-    ]
-    script[team.WORKERS["gemma"]] = [
-        bash("echo list > /work/checklist.md; echo places > /work/map.md"),
-        [tool("save", file="/work/checklist.md"), tool("save", file="map.md")],
-        post(),
-        bash("echo bad > README.md"),
-        post("no_bug"),  # refused, because it changed the project
-        post("no_bug"),
-        post("no_bug"),
-    ]
-    steps = [(WRITE, PREPARE, PREPARE), (REST, TEST, TEST), (FULL, REST, REST)]
-    result = start(tmp_path, "rl", *steps, (REST, TEST, TEST))
-    assert (result["end"], result["error"]) == ("submitted", None)
-    assert ["+one" in p["source"] for p in result["programs"]] == [True, False]
-    jobs = events(result, "job")
-    assert [j["post"]["verdict"] for j in jobs[3:5]] == ["no_bug", "bug"]
-    assert "changed files" in jobs[3]["refused"]
-    state = [e["state"] for e in events(result, "decision")]
-    assert state[1]["slow"] and state[1]["inputs"]
-    assert state[2]["bug"] == [0, 0, 1] and state[2]["no_bug"] == [0, 1, 0]
-    # The rule sees the share that is left, in the units of the olympiad runs.
-    calls = 80 - len(seen) / 8
-    assert state[-1]["calls_left"] == pytest.approx(calls)
-    kimi = [b for _, _, b in seen if b["model"] == team.KIMI]
-    assert all(b["chat_template_kwargs"] == {"thinking": True} for b in kimi)
-    assert not any("reasoning" in b or "provider" in b for b in kimi)
-    shown = last_text(kimi[3])
-    assert all(x in shown for x in ("echo ok", "places", "one", "README.md"))
-
-
-def test_the_limits_are_larger_than_in_an_olympiad_run(tmp_path):
-    run = deepswe.Run(deepswe.load(TASK), "solo", tmp_path / "x")
-    assert (run.money, run.minutes, run.turns) == (2.0, 180, 640)
 
 
 def test_commands_have_limits(box):
@@ -142,31 +61,208 @@ def test_commands_have_limits(box):
     assert "exit code 0" not in box.run("curl -sm 3 https://1.1.1.1", 9)
 
 
-def test_mistakes_when_saving_get_a_message(provider, tmp_path):
-    script, seen = provider
-    script[team.LEAD_MODEL] = [
-        SAVE,
-        tool("save", file="none.md"),
-        [bash("head -c 3000000 /dev/zero | tr '\\0' a > big.txt"), SAVE],
-        [bash("rm big.txt; printf '\\xff\\n' > odd.txt"), SAVE],
-        [bash("rm odd.txt; echo 1 > good.txt"), SAVE, post()],
-    ]
-    result = start(tmp_path)
-    assert result["end"] == "submitted" and len(result["programs"]) == 1
-    texts = [json.dumps(body["messages"][-1]) for _, _, body in seen]
-    for text, part in zip(
-        texts[1:], ("no change", "no file", "too large", "not UTF-8"), strict=True
-    ):
-        assert part in text
+def test_patches_of_modules_fit_together(box):
+    box.run("echo one > a.txt; echo two >> README.md; git add -A", 9)
+    box.run("git -c user.name=a -c user.email=a commit -qm x; echo 3 > 'b c.txt'", 9)
+    now = box.snapshot()
+    assert box.changed(box.original, now) == ["README.md", "a.txt", "b c.txt"]
+    one, two = box.patch(["a.txt"], now), box.patch(["README.md", "b c.txt"], now)
+    assert "+one" in one and "README" not in one
+    other = deepswe.Workspace(box.task, [one, two])
+    try:
+        assert other.changed(now, other.begins) == []
+        assert other.same()
+        other.run("echo new > test.txt", 9)
+        assert other.same()  # new files are allowed
+        other.run("echo bad > README.md", 9)
+        assert not other.same()
+        other.reset()
+        assert other.same() and "+one" in other.patch(["a.txt"], other.snapshot())
+    finally:
+        other.close()
 
 
-def test_the_official_score():
-    solution = (deepswe.TASKS / TASK / "solution/solution.patch").read_text()
-    assert deepswe.score(TASK, solution)["reward"] == 1
-    assert deepswe.score(TASK, "")["reward"] == 0
+def test_a_bad_change_gets_a_message(box):
+    box.run("head -c 3000000 /dev/zero | tr '\\0' a > big.txt", 20)
+    with pytest.raises(ValueError, match="too large"):
+        box.patch(["big.txt"], box.snapshot())
+    box.run("rm big.txt; printf '\\xff\\n' > odd.txt", 9)
+    with pytest.raises(ValueError, match="not UTF-8"):
+        box.patch(["odd.txt"], box.snapshot())
 
 
-def test_a_program_that_never_ends_gets_no_points(monkeypatch):
+def test_the_official_score(monkeypatch):
+    solution = (deepswe.TASKS / QUICK / "solution/solution.patch").read_text()
+    with ThreadPoolExecutor() as pool:
+        right, empty = pool.map(lambda p: deepswe.score(QUICK, p), (solution, ""))
+    assert (right["reward"], empty["reward"]) == (1, 0)
+    # A program that never ends gets no points.
     monkeypatch.setattr(deepswe, "SCORE_SECONDS", 1)
-    result = deepswe.score(TASK, "")
+    result = deepswe.score(QUICK, "")
     assert (result["reward"], result["stopped"]) == (0, 1)
+
+
+def test_the_gate_lets_only_some_commands_run():
+    gate = deepswe.Gate(most=2, free_mb=0)
+    assert gate.enter() < 0.1 and gate.enter() < 0.1
+    waited = []
+    thread = threading.Thread(target=lambda: waited.append(gate.enter()))
+    thread.start()
+    thread.join(0.3)
+    assert not waited
+    gate.leave()
+    thread.join(5)
+    assert waited[0] >= 0.25
+
+
+# A whole team
+
+
+def module(n, *parents):
+    return {
+        "name": f"m{n}",
+        "files": [f"m{n}.txt"],
+        "task": f"Write m{n}.",
+        "interface": f"The file m{n}.txt.",
+        "parents": [f"m{p}" for p in parents],
+        "difficulty": "easy",
+    }
+
+
+PLAN = {"modules": [module(0), *(module(n, 0) for n in range(1, 8))]}
+
+
+def test_a_model_writes_the_plan(provider, tmp_path):
+    script, seen = provider
+    bad = json.dumps({"modules": PLAN["modules"][:3]})
+    make = "cat > /work/plan.json <<'E'\n{}\nE"
+    script[FLASH] = [tool("save"), bash(make.format(bad)), tool("save")]
+    script[FLASH] += [bash(make.format(json.dumps(PLAN))), tool("save"), post()]
+    run = swe_real.Planning(deepswe.load(TASK), "flash", FLASH, tmp_path / "log", 1.0)
+    result = run.go()
+    assert (result["end"], result["error"]) == ("submitted", None)
+    assert len(swe_real.read_plan(result["programs"][-1]["source"])) == 8
+    assert "no file" in last_text(seen[1][2]) and "3 modules" in last_text(seen[3][2])
+
+
+NOTHING = (*torch.zeros((2, 1)).long(), None)
+SCALE = swe_real.Scale(0.1, 0.1, {FLASH: 0.12, MIMO: 0.06, HY4: 0.02})
+
+
+def director(*orders):
+    """One job at a time, so that the answers of the provider have a fixed order."""
+    left = [*orders, (DELIVER, 0, 0, None)]
+
+    def choose(view):
+        if (view.job[0] >= 0).any():
+            return torch.tensor([ITEM[WAIT, 0, 0]]), *NOTHING
+        job, m, worker, message = left.pop(0)
+        item, message = ITEM[job, m, 0], MESSAGE[message or (None, None)]
+        assert view.items[0, item], (job, m)
+        item, message = torch.tensor([item]), torch.tensor([message])
+        return item, torch.tensor([worker]), message, None
+
+    return choose
+
+
+def crew(tmp_path, choose, **extra):
+    plan = swe_real.read_plan(json.dumps(PLAN))
+    args = (deepswe.load(TASK), "x", tmp_path / "log", 0.8, plan, choose, SCALE)
+    return swe_real.Crew(*args, **extra)
+
+
+def test_a_team_with_all_jobs(provider, tmp_path):
+    script, seen = provider
+    save = tool("save")
+    bug = post("bug", input="cat m0.txt", expected="two", actual="one")
+    script[FLASH] = [
+        bash("echo one > m0.txt; echo x > forgotten.txt; echo y > m1.txt"),
+        save,  # refused, because m1.txt belongs to another module
+        bash("rm m1.txt"),
+        [save, post()],
+        bash("cat m0.txt; echo two > m0.txt"),
+        [save, post()],
+        post(text="Build it with make."),
+        [bash("cat m0.txt forgotten.txt; echo three > m3.txt"), save, post()],
+    ]
+    script[MIMO] = [
+        bash("echo 'echo ok' > /work/check.sh"),
+        [save, post()],
+        bash("bash /team/check.sh; echo bad > m0.txt"),
+        bug,  # refused, because it changed the project
+        post("bug"),  # refused, because it has no proof
+        bug,
+    ]
+    script[HY4] = [bash("cat m0.txt"), post("no_bug")]
+    team = crew(
+        tmp_path,
+        director(
+            (DRAFT, 0, 0, None),
+            (PREPARE, 0, 2, None),
+            (UNIT, 0, 2, None),
+            (INTEGRATE, 0, 0, None),
+            (JOIN, 0, 4, None),
+            (FIX, 0, 0, (FULL, "all")),
+            (INTEGRATE, 0, 0, None),
+            (COMPACT, 0, 0, None),
+            (DRAFT, 3, 0, None),
+            (INTEGRATE, 3, 0, None),
+        ),
+        paid=0.1,
+    )
+    result = team.go()
+    assert (result["end"], result["error"]) == ("submitted", None)
+    last = result["programs"][-1]["source"]
+    added = re.findall(r"^\+(\w+)$", last, re.M)
+    assert sorted(added) == ["three", "two", "x"]
+    assert team.claimed == {"forgotten.txt": 0}
+    jobs = [e for e in result["events"] if e["kind"] == "job"]
+    assert [j["job"] for j in jobs] == ["draft", "prepare", "unit test"] + [
+        "integration test",
+        "fix",
+        "compact",
+        "draft",
+    ]
+    assert all(j["ok"] and not j["error"] for j in jobs)
+    assert jobs[2]["verdict"] == "bug" and jobs[3]["verdict"] == "no_bug"
+    bodies = {m: [b for *_, b in seen if b["model"] == m] for m in (FLASH, MIMO, HY4)}
+    flash = bodies[FLASH]
+    assert "belong to other modules: m1.txt (m1)" in last_text(flash[2])
+    first = last_text(flash[0])
+    assert "## m7" in first and "turns]" in last_text(flash[1])
+    fix = last_text(flash[4])
+    assert "expected:\\ntwo" in fix and "My idea." in fix and "## m7" not in fix
+    assert "one" in last_text(flash[5])
+    # After the compact, a new history starts with the plan and the notes.
+    again = flash[7]["messages"]
+    assert len(again) == 2 and "Build it with make." in last_text(flash[7])
+    assert "## m7" in last_text(flash[7])
+    mimo = bodies[MIMO]
+    assert "ok" in last_text(mimo[3]) and "changed files" in last_text(mimo[4])
+    assert "bug needs" in last_text(mimo[5])
+    assert "one" in last_text(bodies[HY4][1])
+    spent = sum(call["cost"] for call in result["calls"])
+    assert result["money"] == pytest.approx(spent)
+    # The director sees the real price in its own units.
+    left = float(team.world.money)
+    assert left == pytest.approx((0.7 - spent) / 0.1, rel=1e-4)
+
+
+def test_an_unfinished_job_is_lost_at_the_end(provider, tmp_path):
+    script, _ = provider
+    script[FLASH] = [bash("sleep 60")]
+
+    def choose(view):
+        job = DELIVER if (view.job[0] >= 0).any() else DRAFT
+        return torch.tensor([ITEM[job, 0, 0]]), *NOTHING
+
+    result = crew(tmp_path, choose).go()
+    assert result["end"] == "submitted" and not result["programs"]
+    assert result["minutes"] < 0.9
+
+
+def test_a_wrong_key_stops_the_team(provider, tmp_path):
+    script, _ = provider
+    script[FLASH] = [401]
+    result = crew(tmp_path, swe_real.Script(False), models=(FLASH,)).go()
+    assert result["end"] == "failed" and "401" in result["error"]

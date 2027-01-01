@@ -1,14 +1,14 @@
-"""The money cap, complete blocks and scoring of scripts/run_test.py, without calls."""
+"""The storage, the units and the score of scripts/run_test.py, without calls."""
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
 
-from cheap_teams.lead import allowed
+from cheap_teams.team import FABLE, FLASH, HY4, MIMO
 
 PATH = Path(__file__).parents[1] / "scripts/run_test.py"
-PROGRAM = {"author": "lead", "source": "code"}
 
 
 @pytest.fixture
@@ -17,138 +17,116 @@ def script(tmp_path, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "DATABASE", tmp_path / "results.sqlite")
-    monkeypatch.setattr(module, "load", lambda problem: None)
     return module
 
 
-def fake_run(ends, money=0.1):
-    """Each run takes the next end. "crash" stops the runner in the middle."""
+def fake(*ends, events=(), sources=("one", "two")):
+    """Each run takes the next end. "crash" stops the program in the middle."""
+    ends = [*ends]
 
     class Run:
-        def __init__(self, *args, **director):
+        def __init__(self, logs):
             pass
 
         def go(self):
             end = ends.pop(0)
             if end == "crash":
                 raise KeyError("crash")
-            result = {"end": end, "error": None, "money": money, "wasted": 0.0}
-            result |= {"minutes": 1.0, "calls": [], "events": []}
-            return result | {"programs": [dict(PROGRAM)]}
+            programs = [{"author": "a", "minute": 1, "source": s} for s in sources]
+            result = {"end": end, "error": None, "money": 0.1, "wasted": 0.0}
+            result |= {"minutes": 2.0, "calls": [], "programs": programs}
+            return result | {"events": [dict(event) for event in events]}
 
     return Run
 
 
-def test_a_crash_counts_its_highest_price_and_the_cap_holds(script, monkeypatch):
-    monkeypatch.setattr(script.team, "Run", fake_run(["crash", "submitted"]))
+def test_a_crash_counts_its_highest_price(script):
     with pytest.raises(KeyError):
-        script.play("one", "p", "solo", 0)
-    assert script.spent() == script.team.MONEY
-    monkeypatch.setattr(script, "CAP", 1.05)
-    script.play("one", "p", "solo", 0)
-    with pytest.raises(SystemExit, match="before the cap"):
-        script.play("one", "p", "solo", 0)
+        script.store("pilot", "t", "rl", 0, 1.5, fake("crash"))
+    script.store("pilot", "t", "rl", 0, 1.5, fake("submitted"))
+    rows = script.query("SELECT end, money + wasted, most FROM run")
+    assert rows == [("failed", 1.5, 1.5), ("submitted", 0.1, 1.5)]
 
 
-def test_failed_runs_are_repeated_and_an_incomplete_block_stops(script, monkeypatch):
-    jobs = [("p", "solo", 1)]
-    monkeypatch.setattr(script.team, "Run", fake_run(["failed", "submitted"]))
-    script.play_all("block 1", jobs)
-    script.play_all("block 1", jobs)  # nothing is left, so there is no new run
-    monkeypatch.setattr(script.team, "Run", fake_run(["failed"] * 3))
+def test_failed_runs_are_repeated(script):
+    def start(run):
+        return lambda *job: script.store(*job, 1, run)
+
+    jobs = [("t", "rl", 0)]
+    script.play_all("pilot", jobs, start(fake("failed", "submitted")), 1)
+    script.play_all("pilot", jobs, start(fake()), 1)  # nothing is left
     with pytest.raises(SystemExit, match="not complete"):
-        script.play_all("block 2", jobs)
+        script.play_all("main", jobs, start(fake(*["failed"] * 3)), 1)
 
 
-def test_gpt_runs_only_once_for_each_problem(script, monkeypatch):
-    """Its calls are expensive, so a failed run is not repeated either."""
-    names, played = [f"p{n}" for n in range(20)], []
-    monkeypatch.setattr(script, "problems", lambda role: names)
-    monkeypatch.setattr("sys.argv", ["run_test.py", "blocks"])
+def test_the_units_come_from_the_calibration(script):
+    def job(model, dollars, tokens, name="draft", ok=True):
+        event = {"minute": 1, "kind": "job", "job": name, "model": model}
+        return event | {"dollars": dollars, "tokens": tokens, "ok": ok}
 
-    def play(phase, problem, side, repeat):
-        end = "failed" if (problem, side) == ("p0", "gpt") else "submitted"
-        with script.connect() as database:
-            database.execute(
-                "INSERT INTO run VALUES(NULL,?,?,?,?,'',?,NULL,0.1,0,1,NULL)",
-                (phase, problem, side, repeat, end),
-            )
-        played.append((problem, side))
-
-    monkeypatch.setattr(script, "play", play)
-    script.main()
-    script.main()  # a new start does not repeat it
-    for side in script.MAIN_SIDES:
-        runs = 1 if side == "gpt" else script.BLOCKS
-        assert all(played.count((name, side)) == runs for name in names)
+    with pytest.raises(SystemExit, match="no drafts"):
+        script.scale_of("pilot")
+    events = [job(FLASH, 0.02, 40_000), job(FLASH, 0.04, 60_000)]
+    events += [job(MIMO, 0.01, 60_000), job(HY4, 0.005, 80_000), job(FABLE, 0.6, 10)]
+    events += [job(FLASH, 9, 9, ok=False), job(FLASH, 9, 9, "fix")]
+    script.store("calibrate", "t", "small", 0, 1, fake("submitted", events=events))
+    script.store("pilot", "t", "rl", 0, 1, fake("submitted"))
+    events = [job(FLASH, 9, 9)]  # too late for the pilot
+    script.store("calibrate", "u", "small", 0, 1, fake("submitted", events=events))
+    scale = script.scale_of("pilot")
+    assert scale.dollar == pytest.approx(0.25) and scale.token == pytest.approx(0.2)
+    prices = {FLASH: 0.12, MIMO: 0.04, HY4: 0.02, FABLE: 2.4}
+    assert scale.drafts == pytest.approx(prices)
 
 
-def test_each_side_gets_its_director(script, monkeypatch, tmp_path):
-    """The stored rule and the routine must know the actions of the real runner."""
-    real, runs = script.team.Run, {}
+def test_each_side_has_the_same_limit_and_the_plan_counts(script, monkeypatch):
+    modules = [
+        {"name": f"m{n}", "files": [f"{n}.py"], "task": "t", "interface": "i"}
+        | {"parents": [], "difficulty": "easy"}
+        for n in range(8)
+    ]
+    text = json.dumps({"modules": modules})
+    with pytest.raises(SystemExit, match="no plan"):
+        script.plan_of("t")
+    script.store("plan", "t", "flash", 0, 1, fake("submitted", sources=("old", text)))
+    drafts = {FLASH: 0.12, MIMO: 0.04, HY4: 0.02}
+    scale = script.swe_real.Scale(0.2, 0.2, drafts)
+    monkeypatch.setattr(script, "scale_of", lambda phase: scale)
+    monkeypatch.setattr(script.deepswe, "load", lambda name: None)
+    made = {}
 
-    class Run(fake_run(["submitted"] * len(script.SIDES))):
-        def __init__(self, problem, side, logs, **director):
-            runs[side] = director
+    def keep(phase, task, side, repeat, most, make):
+        made[side] = make(script.DATABASE.parent / side)
+        return str(most)
 
-    monkeypatch.setattr(script.team, "Run", Run)
-    for side in script.SIDES:
-        script.play("one", "p", side, 0)
-    assert runs["gpt"] == runs["solo"] == {}
-    for side in ("fixed", "lead", "rl"):
-        run = real(None, side, tmp_path / side, **runs[side])
-        view = run.view()
-        for director in (run.controller, run.rule):
-            assert allowed(view)[0, director(view)[0]]
-    assert runs["fixed"]["controller"] == runs["lead"]["controller"]
-    assert runs["rl"]["controller"] == runs["rl"]["rule"]
-
-
-def test_only_finished_runs_get_a_score(script, monkeypatch, tmp_path):
-    monkeypatch.setattr(script.team, "Run", fake_run(["failed", "submitted"]))
-    script.play("one", "p", "solo", 0)
-    script.play("one", "p", "solo", 0)
-    (tmp_path / "p").mkdir()
-    (tmp_path / "p/problem.json").touch()
-    monkeypatch.setattr(script.scorer, "PROBLEMS", tmp_path)
-    monkeypatch.setattr(script.scorer, "score", lambda problem, source: 40.0)
-    monkeypatch.setattr("sys.argv", ["run_test.py", "score"])
-    script.main()
-    rows = script.connect().execute("SELECT end, score FROM run").fetchall()
-    assert rows == [("failed", None), ("submitted", 40.0)]
+    monkeypatch.setattr(script, "store", keep)
+    assert {script.play("pilot", "t", side, 0) for side in script.SIDES} == {"1.6"}
+    assert made["fable"].money == made["flash"].money == pytest.approx(1.6)
+    for side in ("rl", "greedy"):
+        world = made[side].world
+        assert made[side].money == pytest.approx(1.5) and world.guard == 178
+        assert float(world.money) == pytest.approx(7.5)
+        item = made[side].director(world.view())[0]
+        assert bool(world.items()[0, item])
 
 
-def test_the_pilot_of_software_tasks_stops_before_its_own_cap(
-    script, monkeypatch, tmp_path
-):
-    """Its runs can cost four times more, and all sides play once on each task."""
-    played = []
+def test_only_finished_runs_of_the_test_get_a_score(script, monkeypatch):
+    for end, phase in (("failed", "pilot"), ("submitted", "pilot"), ("limit", "plan")):
+        script.store(phase, "t", "rl", 0, 1, fake(end))
+    script.store("pilot", "t", "flash", 0, 1, fake("limit", sources=()))
 
-    class Run(fake_run(["submitted"] * 20, money=0.6)):
-        scale = script.deepswe.Run.scale
+    def score(task, source):
+        good = source == "two"
+        return {"reward": int(good), "f2p": 1.0 if good else 0.5, "p2p": 1.0}
 
-        def __init__(self, task, side, logs, **director):
-            played.append((task, side))
-
-    monkeypatch.setattr(script.deepswe, "Run", Run)
-    monkeypatch.setattr(script.deepswe, "load", lambda name: name)
-    (tmp_path / "data").mkdir()
-    rows = "".join(f"t{n},pilot,go\n" for n in range(4)) + "m,main,go\n"
-    (tmp_path / "data/deepswe_tasks.csv").write_text("task,role,language\n" + rows)
-    (tmp_path / "results").symlink_to(script.ROOT / "results")
-    monkeypatch.setattr(script, "ROOT", tmp_path)
-    monkeypatch.setattr("sys.argv", ["run_test.py", "deepswe", "--role", "pilot"])
-    with pytest.raises(SystemExit, match="cap of deepswe pilot"):
-        script.main()
-    assert script.spent("deepswe pilot") <= 10 and len(set(played)) == len(played)
-    assert played[-1][1] == "pro" and ("m", "solo") not in played
-    monkeypatch.setitem(script.DEEPSWE_CAPS, "pilot", 20.0)
-    script.main()  # goes on where it stopped
-    sides = ("solo", "pro", "gpt", "rl")
-    assert sorted(played) == sorted((f"t{n}", s) for n in range(4) for s in sides)
-    # Another role plays one of these tasks again, with one side.
-    options = ["--role", "wave 2", "--side", "rl", "--problem", "t1"]
-    monkeypatch.setattr("sys.argv", ["run_test.py", "deepswe", *options])
-    script.main()
-    query = "SELECT problem, side FROM run WHERE phase = 'deepswe wave 2'"
-    assert script.connect().execute(query).fetchall() == [("t1", "rl")]
+    monkeypatch.setattr(script.deepswe, "score", score)
+    script.score(2)
+    rows = script.query("SELECT end, solved, f2p FROM run ORDER BY id")
+    assert rows == [
+        ("failed", None, None),
+        ("submitted", 1, 1),
+        ("limit", None, None),
+        ("limit", 0, 0),
+    ]
+    rows = script.query("SELECT number, f2p FROM program WHERE run = 2")
+    assert rows == [(1, 0.5), (2, 1.0)]

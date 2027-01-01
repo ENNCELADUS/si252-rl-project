@@ -1,7 +1,7 @@
-"""The runner of team.py for the software tasks of DeepSWE 1.1, and the official score.
+"""The software tasks of DeepSWE 1.1: their containers, patches and official score.
 
-Each agent has its own container without network, from the image of the task. The
-project is in /app. A saved program is a patch: all changes since the start.
+Each job has its own container without network, from the image of the task. The project
+is in /app. All work is stored as patches against the commit where the task starts.
 """
 
 import json
@@ -9,113 +9,35 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
-import numpy as np
-
-from cheap_teams import arena, team
-from cheap_teams.lead import FULL, GEMMA, LEAD, QWEN, READ, SHORT, TEST, WRITE
-
 TASKS = Path(__file__).resolve().parents[2] / "data/deepswe/tasks"
-MEMORY, CPUS = "4g", "2"  # of each container, for the agents and for the score
+MEMORY, CPUS = "4g", "2"  # of each container. One reference solution needs 3.5 GB.
+COMMANDS, FREE_MB = 5, 5_000  # the gate for the commands of all containers
 SECONDS, OUTPUT = 180, 10_000  # limits of one command
 SCORE_SECONDS = 1800  # the official limit
 PATCH_BYTES = 2_000_000
 # The state of /app as a Git tree, without a change of the index of the agent.
 SNAPSHOT = """cd /app && export GIT_INDEX_FILE=$(mktemp -u) && git read-tree {base} \
 && git add -A && git write-tree && rm -f $GIT_INDEX_FILE"""
-# All changes as a patch. Some images have files that differ from the commit. They are
-# not changes of the agent, so the patch has only files that changed since the start.
+# Files that differ between two trees.
+CHANGED = """cd /app && git diff --name-only --no-renames -z "$1" "$2" """
+# The patch of some files. Their names come from the input, each with a 0 at its end.
 PATCH = """set -o pipefail; cd /app && export GIT_LITERAL_PATHSPECS=1 \
-&& git diff --name-only --no-renames -z {start} {now} | xargs -0 -r \
-git diff --binary --no-renames --no-ext-diff --no-color {base} {now} --"""
-
-RULES = """\
-You change one open-source software project. The task says what your change must do. \
-The result is judged later with hidden tests. They check the behavior that the task \
-describes, and that the old behavior still works. The result counts only if all of \
-them pass. Nobody ever sees that result before the end. Nobody tests the project for \
-you. A good test runs the old tests of the parts that change, and checks each \
-requirement of the task with new tests, also the special cases. If a test fails, \
-decide from the task if the test or the project is wrong.
-
-The project is in /app, a Git repository. /work is a folder for your own files. Work \
-with bash, as root, in a container without internet. Each command starts in /app and \
-stops after 180 seconds. Only 10,000 characters of its output are shown, so read \
-long files in parts. Change files with commands, for example with a short Python \
-script. Do several things in one command, to save turns.
-
-save stores your work. With the name project, it stores all your changes in /app, \
-also new files, with or without a commit. So keep build products and temporary files \
-out of /app. With another name, it stores that file from /work. save does not test \
-anything. The result that is judged is the last project that was saved. post ends \
-your work.
-
-The number of your turns, the money and the time are limited. If one answer gets too \
-long, it is cut off, and your thoughts in it are lost.
-"""
-SOLO_RULES = """
-You work alone. Save the project when a first version works, and again after each \
-improvement. post submits the last saved project and ends everything. In post, set \
-verdict to none. You have at most {turns} turns.
-"""
-TEAM_RULES = """
-You work in a team of three language models. You get one job at a time. Do only this \
-job, and end it with post. In post, summary is one or two sentences, and text has \
-the details that help the others. Set verdict only in a test job: bug, if you ran \
-something that shows that the project does not do what the task says, or that old \
-behavior is broken. Then fill the fields: input is the commands or the test code, \
-expected is the right result, and actual is the result that you got. Explain in text \
-why the expected result follows from the task. Use no_bug if you tested it well and \
-found nothing, and none if you could not test it or are not sure.
-"""
-JOBS = {
-    WRITE: """\
-Do the whole task in /app, and save it as project. Save when a first version works, \
-and again after each improvement. Explain your change in the text of post.""",
-    SHORT: """\
-A test found a bug in the current project. The posts of the workers are below, and \
-your own are above. Check the report, because it can be wrong. Repair the project in \
-/app, and save it as project. If you are sure that the report is wrong, save the \
-same project again.""",
-    TEST: """\
-Try to find a bug in the current project. The changes of the team are the last \
-commit in /app, so git show HEAD prints them. Never change or repair an existing \
-file. You can add new test files. Check each requirement of the task, and run the \
-old tests of the parts that changed. Use the other files of the team, if there are \
-any, but they can be wrong. Post your verdict.""",
-}
-JOBS |= {FULL: JOBS[SHORT], READ: JOBS[TEST]}
-WORKERS = {"gemma": team.WORKERS["gemma"], "kimi": team.KIMI}
-KINDS = {GEMMA: ("checklist.md", "map.md"), QWEN: ("check.sh",)}
-PREPARATION = {
-    QWEN: """\
-Write /work/check.sh: a shell script that tests the project in /app against the \
-task. It writes its own test files, runs them, removes them, and prints ok or FAIL \
-for each requirement. Another model writes the change at the same time, so /app does \
-not have it yet. Use only names and behavior that the task fixes. Run the script on \
-the present project, and check that each new requirement fails for the right reason. \
-Save it as check.sh.""",
-    GEMMA: """\
-Write two files. /work/checklist.md has each requirement of the task as one short \
-line that somebody can test, with the special cases that are easy to miss. \
-/work/map.md has the files and functions of the project that matter for the task, \
-and the commands that build it and run its old tests. Run these commands before you \
-write them down. Save both as checklist.md and map.md.""",
-}
-SAVE = team._tool(
-    "save",
-    "Store your work: project for all changes in /app, or a file in /work.",
-    file=team.TEXT,
-)
+&& xargs -0 -r git diff --binary --no-renames --no-ext-diff --no-color "$1" "$2" --"""
+# As the official test does, each file first goes back to the commit. Some images have
+# files that differ from it.
+APPLY = """cd /app && cat > /tmp/change && git apply --numstat -z /tmp/change |
+while IFS= read -r -d '' line; do git checkout -q {base} -- "${{line#*$'\\t'*$'\\t'}}" \
+2>/dev/null; done; git apply --whitespace=nowarn /tmp/change && rm /tmp/change"""
 
 
-# Dollars for one job: write, fix, prepare, test. The jobs of the pilot give the values,
-# with the tokens of Qwen at the price of Kimi. The workers never write or fix.
-JOB_COSTS = [[0.055, 0.022, 0.022, 0.022], [0.028] * 4, [0.26] * 4]
+class Failed(RuntimeError):
+    """A provider or program error. The run does not count and must be repeated."""
 
 
 class Task(NamedTuple):
@@ -134,17 +56,50 @@ def load(name: str) -> Task:
     return Task(name, text, image, base["base_commit_hash"])
 
 
+class Gate:
+    """Commands of all containers start only if few others run and memory is free."""
+
+    def __init__(self, most: int = COMMANDS, free_mb: int = FREE_MB):
+        self.most, self.free_mb = most, free_mb
+        self.running, self.turn = 0, threading.Condition()
+
+    def _open(self) -> bool:
+        if self.running == 0:
+            return True  # else a full computer would stop all runs for ever
+        text = Path("/proc/meminfo").read_text()
+        free = int(re.search(r"MemAvailable:\s+(\d+)", text)[1]) / 1024
+        return self.running < self.most and free > self.free_mb
+
+    def enter(self) -> float:
+        """Waits for a place. Returns the seconds of the wait."""
+        begin = time.monotonic()
+        with self.turn:
+            while not self._open():
+                self.turn.wait(0.5)
+            self.running += 1
+        return time.monotonic() - begin
+
+    def leave(self) -> None:
+        with self.turn:
+            self.running -= 1
+            self.turn.notify()
+
+
+GATE = Gate()
+
+
 class Container:
     """A container without network. It stops with `close`."""
 
     def __init__(self, image: str):
+        self.waited = 0.0  # seconds that its commands waited at the gate
         command = ["docker", "run", "--detach", "--rm", "--init", "--network", "none"]
         command += ["--memory", MEMORY, "--memory-swap", MEMORY, "--cpus", CPUS]
         command += ["--pids-limit", "4096", "--security-opt", "no-new-privileges"]
         command += ["--pull", "never", "--entrypoint", "sleep", image, "infinity"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=120)
         if done.returncode:
-            raise team.Failed(f"no container: {done.stderr[-500:]}")
+            raise Failed(f"no container: {done.stderr[-500:]}")
         self.id = done.stdout.strip()
 
     def shell(self, script: str, *args: str, data: bytes = b"") -> bytes:
@@ -160,6 +115,13 @@ class Container:
 
     def run(self, command: str, seconds: float) -> str:
         """A command of a model. Returns the exit state and the shortened output."""
+        self.waited += GATE.enter()
+        try:
+            return self._run(command, seconds)
+        finally:
+            GATE.leave()
+
+    def _run(self, command: str, seconds: float) -> str:
         # head limits the disk use of an endless output. -k stops what ignores TERM.
         script = 'cd /app; timeout -k 2 "$1" bash -c "$2" 2>&1 < /dev/null '
         script += "| head -c 20000000; exit ${PIPESTATUS[0]}"
@@ -194,117 +156,75 @@ class Container:
         subprocess.run(["docker", "rm", "--force", self.id], capture_output=True)
 
 
-class Agent(team.Agent):
-    """A model with its own container instead of a folder."""
+class Workspace(Container):
+    """The project of a task, with the changes that are there at the start of a job."""
 
-    def __init__(self, run, name, member, model, rules):
-        super().__init__(run, name, member, model, rules)
-        self.box = Container(run.problem.image)
-        self.box.shell("mkdir -p /work")
-        self.begins = self.snapshot()
-
-    def snapshot(self) -> str:
-        script = SNAPSHOT.format(base=self.run.problem.base)
-        return self.box.shell(script).decode().strip()
-
-    def patch(self) -> str:
-        names = {"start": self.begins, "now": self.snapshot()}
-        script = PATCH.format(base=self.run.problem.base, **names)
-        # A patch can have bytes that are not UTF-8, and SQLite stores text.
-        return self.box.shell(script).decode("utf-8", "surrogateescape")
-
-    def has(self, name: str) -> bool:
-        return b"yes" in self.box.shell('[ -f "/work/$1" ] && echo yes || true', name)
-
-    def read(self, name: str) -> tuple[str, str]:
-        name = name.removeprefix("/work/")
-        if name.strip("/") in (self.run.main, "app"):
-            text = self.patch()
-            if not text:
-                raise ValueError("not saved: there is no change in /app")
-            if len(text) > PATCH_BYTES:
-                message = "not saved: the change is too large. Remove build products"
-                raise ValueError(message + " and temporary files from /app")
-            try:
-                text.encode()
-            except UnicodeEncodeError:
-                message = "not saved: a changed file has bytes that are not UTF-8"
-                raise ValueError(message) from None
-            return self.run.main, text
-        if not self.has(name):
-            raise ValueError(f"there is no file {name!r} in /work")
-        return name, self.box.shell('cat "/work/$1"', name).decode(errors="replace")
-
-    def clean(self) -> None:
-        self.box.close()
-        super().clean()
-
-
-class Run(team.Run):
-    agent = Agent
-    rules, team_rules, jobs, preparation = RULES, TEAM_RULES, JOBS, PREPARATION
-    tools = [team.BASH, SAVE, team.POST]
-    workers, kinds = WORKERS, KINDS
-    about = {
-        "check.sh": "tests the requirements, start it with bash /team/check.sh",
-        "checklist.md": "the requirements, to test one by one",
-        "map.md": "the files that matter, and the commands to build and to test",
-    }
-    main, tested, fallback = "project", "the project in /app", None
-    context = 256_000  # the shortest one, of Gemma
-    options = ("--no-builtin-tools",)  # they would use the computer, not the container
-    scale = (4, 3, 8)  # $2, 180 minutes as in the benchmark, 640 calls
-
-    @property
-    def solo_rules(self) -> str:
-        return SOLO_RULES.format(turns=self.turns)
-
-    def _bash(self, agent: Agent, args: dict) -> dict:
-        seconds = max(min(SECONDS, self.time_left()), 0.1)
-        return {"ok": True, "text": agent.box.run(args["command"], seconds)}
-
-    def _share(self, agent: Agent, job: str) -> list[str]:
-        agent.box.shell("rm -rf /team && mkdir /team")
-        for file, source in self.kits.items():
-            agent.box.shell('cat > "/team/$1"', file, data=source.encode())
-        if agent.member != LEAD:  # the lead has its own changes in /app
-            apply(agent.box, self.programs[-1]["source"])
+    def __init__(self, task: Task, patches=()):
+        super().__init__(task.image)
+        self.task = task
+        try:
+            self.shell("mkdir -p /work /team")
+            self.original = self.snapshot()
+            for patch in patches:
+                self.shell(APPLY.format(base=task.base), data=patch.encode())
             script = "cd /app && git add -A && git -c user.name=team -c "
             script += "user.email=team@local commit -q --no-verify --allow-empty "
             script += "-m 'The change of the team' && git rev-parse HEAD"
-            agent.commit = agent.box.shell(script).decode().strip()
-        return [f"/team/{file}" for file in self.kits]
+            self.begins = self.snapshot()
+            self.commit = self.shell(script).decode().strip() if patches else None
+        except ValueError as error:
+            self.close()
+            raise Failed(str(error)) from None
 
-    def _same_program(self, agent: Agent) -> None:
-        if agent.member == LEAD:
-            return
+    def snapshot(self) -> str:
+        script = SNAPSHOT.format(base=self.task.base)
+        return self.shell(script).decode().strip()
+
+    def changed(self, start: str, now: str) -> list[str]:
+        names = self.shell(CHANGED, start, now).decode("utf-8", "surrogateescape")
+        return [name for name in names.split("\0") if name]
+
+    def patch(self, files, now: str) -> str:
+        """The change of these files since the commit of the task."""
+        names = "".join(f"{name}\0" for name in files)
+        data = names.encode("utf-8", "surrogateescape")
+        text = self.shell(PATCH, self.task.base, now, data=data)
+        if len(text) > PATCH_BYTES:
+            raise ValueError(
+                "not saved: the change is too large. Remove build products and "
+                "temporary files from /app"
+            )
+        try:
+            return text.decode()
+        except UnicodeDecodeError:
+            message = "not saved: a changed file has bytes that are not UTF-8"
+            raise ValueError(message) from None
+
+    def same(self) -> bool:
+        """Is the project still as at the start of the job, without new files?"""
         script = 'cd /app && git diff --quiet "$1" && echo same || true'
-        if b"same" not in agent.box.shell(script, agent.commit):
-            agent.box.shell('cd /app && git reset -q --hard "$1"', agent.commit)
-            text = "you changed files of the project. They are again as the team made "
-            raise ValueError(text + "them. Test the project as it is, or use none")
+        return b"same" in self.shell(script, self.commit)
 
-    def step(self, jobs: tuple) -> None:
-        super().step(jobs)
-        for agent in self.agents.values():
-            if agent.member != LEAD:  # each job of a worker has a new container
-                agent.box.close()
+    def reset(self) -> None:
+        self.shell('cd /app && git reset -q --hard "$1"', self.commit)
 
+    def put(self, name: str, text: str) -> None:
+        self.shell('cat > "/team/$1"', name, data=text.encode())
 
-def estimates() -> team.Estimates:
-    """What a job uses, in the units of lead.py."""
-    use = arena.typical_use() | {"cost": np.array(JOB_COSTS) / Run.scale[0]}
-    return team.Estimates(**use)
-
-
-def apply(box: Container, patch: str) -> None:
-    script = "cd /app && git apply --whitespace=nowarn -"
-    box.shell(script, data=patch.encode())
+    def get(self, name: str) -> str:
+        """A file of /work."""
+        name = name.removeprefix("/work/")
+        script = '[ -f "/work/$1" ] && cat "/work/$1" || exit 7'
+        try:
+            return self.shell(script, name).decode(errors="replace")
+        except ValueError:
+            raise ValueError(f"there is no file {name!r} in /work") from None
 
 
 def score(name: str, patch: str) -> dict:
-    """The official result: reward is 1 only if all hidden tests pass, and partial is
-    the share of tests that pass. It runs in a new container."""
+    """The official result: reward is 1 only if all hidden tests pass. f2p is the share
+    of the new tests that pass, and p2p the share of the old ones. It runs in a new
+    container."""
     task = load(name)
     box = Container(task.image)
     try:
@@ -316,7 +236,8 @@ def score(name: str, patch: str) -> dict:
         start = time.monotonic()
         text = box.run("bash /tests/test.sh > /logs/out.txt 2>&1", SCORE_SECONDS)
         if text.startswith("[stopped"):  # for example an endless loop in the program
-            return {"reward": 0, "stopped": 1, "minutes": SCORE_SECONDS / 60}
+            minutes = SCORE_SECONDS / 60
+            return {"reward": 0, "f2p": 0, "p2p": 0, "stopped": 1, "minutes": minutes}
         try:
             result = json.loads(box.shell("cat /logs/verifier/reward.json"))
         except ValueError:

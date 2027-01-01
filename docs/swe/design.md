@@ -1,6 +1,6 @@
 # SWE design: many cheap models build one software project
 
-Approved on 2026-12-28. This is the only setup of the SWE simulation. It is a simulation and does not call a model. The OI experiment tests three real models, and has its own [design](../oi/design.md).
+Approved on 2026-12-28. This is the only setup of the SWE simulation. It is a simulation and does not call a model. In the [real test](real.md), the same world and policies direct real models.
 
 It replaces an earlier setup completely: another price list, a deadline, and no money limit for the strong model. That setup and its results are in Git at `5bca4db`. None of its results is used here. [Section 11](#11-what-is-removed) lists what goes away.
 
@@ -26,7 +26,7 @@ It replaces an earlier setup completely: another price list, a deadline, and no 
 - The policy sees something that the baselines do not see.
 - The results do not say where RL does not help.
 
-**Not in scope:** real model calls, changes to the runner of the OI experiment, and training of language models.
+**Not in scope:** real model calls, which have their own [design](real.md), and training of language models.
 
 ## 2. Decisions
 

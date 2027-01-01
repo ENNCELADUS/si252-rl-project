@@ -1,6 +1,6 @@
 # OI results
 
-What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the real runs ([olympiad problems](#real-runs-gpt-alone), software tasks: [pilot](#pilot-on-software-tasks) and [wave 2](#wave-2-on-software-tasks)) come from real models. The rule is a first one: after the pilot, we train it again with better ranges.
+What the [model](theory.md) says about the three questions. All numbers come from [simulate.py](../../scripts/simulate.py), with random teams from the [ranges of the design](design.md#values). Only the [earlier real runs](#earlier-real-runs) come from real models.
 
 One point is one percent of the full score. The **objective** is the score minus the price of money and time, at most 5 points for each. An interval is a 95% interval over random teams. It does not contain the noise of the training. We drew 2,000 random teams: the first half selects the best routine of each side, and the second half gives the results.
 
@@ -10,61 +10,13 @@ One point is one percent of the full score. The **objective** is the score minus
 2. **When do the workers pay?** In all worlds that we tested. A team with workers is 5 to 7.5 points better than the lead alone. The most important single choice is that the lead reads the full bug reports of the workers.
 3. **Does the RL rule help?** A little: 0.3 to 0.5 points more than the best fixed routines in full runs. This is about as much as one training differs from another.
 
-## Real runs: GPT alone
+## Earlier real runs
 
-GPT-6.1 Sol played each of the 24 [selected problems](../../data/problems.csv) once, on December 30, 2026 (runs 25 to 48 in `results/results.sqlite`). No run failed, and no answer was cut off.
+These runs used the earlier runner: one lead and two testers in rounds. The runs, their numbers and the code are in Git at `0f97a3e`.
 
-| GPT alone | Score | Money, mean (range) | Minutes, mean (range) |
-|---|---|---|---|
-| Real runs | **100 on all 24** | $0.18 (0.05–0.33) | 5.3 (1.3–8.8) |
-| Simulation | 65.6 | $0.26 | 21 |
-
-- **No team can get a higher score on these problems.** So the real runs cannot support H8. By the [win rule](../research-question.md#oi-experiment), the team wins only if it also gets full points, with no more money and no more time.
-- **The ranges of the simulation make GPT too weak and too slow.** The comparisons with GPT below do not describe these problems.
-- **GPT finds its own mistakes.** Its first saved program had full points on 12 problems, and 0 to 43 points on the other 12. It replaced each of these before the end.
-- The problems are from 2024 and 2025 and are public. GPT can know some of them from its training. We cannot test this.
-
-## Pilot on software tasks
-
-Four tasks of [DeepSWE](design.md#9-real-test-on-software-tasks), one run of each side, on December 31, 2026 (runs 49 to 68). A task is solved only if all hidden tests pass.
-
-| Task | Flash alone | RL team | GPT-6.1 Sol | V4 Pro |
-|---|---|---|---|---|
-| wasmi-trap-coredumps | **solved** | 20 of 22 new tests | **solved** | no |
-| kea-atomic-signal-selectors | no | 11 of 12 | 11 of 12 | **solved** |
-| testem-bail-on-test-failure | **solved** | 89 of 90 | 89 of 90 | – |
-| koota-composite-trait-aspects | no, endless loop | **solved** | **solved** | – |
-| **Solved** | 2 of 4 | 1 of 4 | 2 of 4 | 1 of 2 |
-| Money, mean | $0.12 | $0.26 | $0.72 | $1.55 |
-| Minutes, mean | 19 | 22 | 13 | 34 |
-
-- **The tasks are hard enough.** No side solves all of them. Four tasks cannot show which side is better.
-- **The call limit holds the team back, not the money.** In all 4 team runs, the lead used all 80 calls of its write job. Alone, it needed 96 to 261 calls. The team used at most $0.34 of its $2.
-- **The workers approve wrong code.** In each of the 3 tasks that the team did not solve, a worker gave the verdict "no bug" on the final program.
-- **The workers cost more than the lead:** 72% of the money of the team.
-- V4 Pro has only 2 runs. We stopped its other runs, because of a busy provider or because of the price.
-
-## Wave 2 on software tasks
-
-Six new tasks, one run of each side, on December 31, 2026 (runs 69 to 92). All sides have 640 calls, and Kimi is in the team in the place of Qwen ([design](design.md#money-and-time)).
-
-| Task | Flash alone | RL team | GPT-6.1 Sol | `deepseek-pro` |
-|---|---|---|---|---|
-| csstree-shorthand-expansion-compression | no | **solved** | **solved** | **solved** |
-| helm-array-merge-strategies | **solved** | no | no | no |
-| task-task-graph-export | **solved** | **solved** | **solved** | no |
-| awilix-async-container-initialization | no | **solved** | no | no |
-| httpx-multipart-response-parsing | no | no | **solved** | no |
-| mashumaro-flattened-dataclass-fields | **solved** | **solved** | **solved** | **solved** |
-| **Solved** | 3 of 6 | 4 of 6 | 4 of 6 | 2 of 6 |
-| Money, mean | $0.06 | $1.22 | $0.58 | $0.58 |
-| Minutes, mean | 16 | 47 | 12 | 6 |
-
-- **The testers changed no result.** In all 4 tasks that the team solved, the first program of the lead was already right. In the other 2, no repair made it right. So the extra task against Flash alone comes from the first program of the lead, not from the teamwork.
-- **Kimi cannot tell right programs from wrong ones.** It reported a bug in 12 of 13 tests of right programs, and in 3 of 5 tests of wrong programs. Its reports name special cases that the hidden tests do not check. Each report starts one more repair.
-- **Gemma approves almost all programs:** 7 of 9 right ones and 3 of 4 wrong ones.
-- **Kimi has 78% of the money of the team,** the lead has 8%. The team costs 20 times more than Flash alone, and 2 times more than GPT.
-- The call limit does not hold the lead back now. It used 71 to 150 of its 160 calls to write.
+- **GPT alone on 24 olympiad problems: 100 points on all of them,** for $0.18 and 5.3 minutes on average. In simulation it has 65.6 points, $0.26 and 21 minutes. So the ranges of the simulation make GPT too weak and too slow, and the comparisons with GPT below do not describe these problems.
+- **Ten small software tasks.** GPT solved 6, DeepSeek Flash alone 5, and the RL team 5. Flash alone cost $0.08 for a task, GPT about $0.64 and the team $0.84.
+- **The testers changed no result.** In the last 6 tasks, the first program of the lead was already right in all 4 that the team solved. In the other 2, no repair made it right.
 
 ## Controllers
 
@@ -186,7 +138,7 @@ The policies are the same in all worlds. They do not know that the world is diff
 
 ![Gain of the RL rule over three routines, for each chance of a repeated verdict](../figures/repeated-tests.png)
 
-In each world, the best routine and the best policy of GPT are selected again. The order stays the same in all worlds. The gain of RL over the best routine is small everywhere, and it is not clear if fixes can keep a right program. The pilot must still measure how often a second test finds something new, because it decides if one tester is enough.
+In each world, the best routine and the best policy of GPT are selected again. The order stays the same in all worlds. The gain of RL over the best routine is small everywhere, and it is not clear if fixes can keep a right program. We do not know how often a second test finds something new, and it decides if one tester is enough.
 
 ![The map in three worlds](../figures/wrong-model.png)
 

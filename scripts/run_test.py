@@ -1,48 +1,45 @@
-"""The real test. Every command except `score` makes paid API calls.
+"""The real test on software tasks. Every command except `score` makes paid API calls.
 
-    uv run --locked --env-file .env python scripts/run_test.py one --side rl \
-        --problem COCI-2025-CONTEST_#5-autobus
-    uv run --locked --env-file .env python scripts/run_test.py pilot
-    uv run --locked --env-file .env python scripts/run_test.py blocks
-    uv run --locked --env-file .env python scripts/run_test.py deepswe --role "wave 2"
-    uv run --locked python scripts/run_test.py score
+uv run --locked --env-file .env python scripts/run_test.py plan --role pilot
+uv run --locked --env-file .env python scripts/run_test.py calibrate --task TASK
+uv run --locked --env-file .env python scripts/run_test.py play --role pilot
+uv run --locked python scripts/run_test.py score
 """
 
 import argparse
 import csv
 import json
 import sqlite3
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from statistics import mean, median
 
-import pyarrow.parquet as parquet
+import torch
 
-from cheap_teams import arena, deepswe, ppo, scorer, statement, team
+from cheap_teams import deepswe, swe_real
+from cheap_teams.swe_directors import DIRECTORS
+from cheap_teams.swe_ppo import Learned, load
+from cheap_teams.team import FABLE, FLASH, HY4, MIMO, Run
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "results/results.sqlite"
-CAP, BLOCKS, BLOCK_MONEY, PARALLEL = 100.0, 3, 30.0, 12
-PROBLEMS = {"pilot": 4, "main": 20}
-SCORE_HOURS = 12  # for the programs that were not submitted
-SIDES = (*team.ALONE, *team.TEAMS)  # for `one`
-MAIN_SIDES = ("gpt", "solo", "rl")  # for the pilot and the blocks
-PILOT = "pilot 2"  # the runs of the first design have the name "pilot"
-DEEPSWE = "deepswe"  # the start of the phase names of the software tasks
-# Dollars for each role, with the models of the school at public prices.
-DEEPSWE_CAPS = {"pilot": 10.0, "wave 2": 25.0}
-# The sides of one step, and how many of their runs fit in the memory at the same time.
-# The cap can stop the last ones, so the two sides that we need most are first. The
-# expensive sides play one run at a time, because each run reserves its whole limit.
-DEEPSWE_STEPS = (("solo", 3), ("rl", 1), ("gpt", 1), ("pro", 1))
-# What one job uses, from the first real runs. The pilot replaces these numbers.
-ESTIMATES = team.Estimates(**arena.typical_use())
+SIDES = {"rl": None, "greedy": None, "fable": FABLE, "flash": FLASH}
+MODELS = {"flash": FLASH, "mimo": MIMO, "hy4": HY4, "fable": FABLE}
+PLANNER = "flash"  # its plan is used by both teams
+# The money limit of the simulation that the real limit must match, and what a draft of
+# the best small model costs there.
+LIMIT, DRAFT = 8.0, 0.12
+DRAFT_TOKENS = 12_000  # of the simulation: what a draft adds to a history
+POLICY = "results/swe_policy_seed_{}.pt"
+GREEDY = {"tries": 0.0, "bonus": 0.75, "hold": 0.0, "gate": 1e4, "path": 0.0}
+GREEDY |= {"scarce": 0.1, "stop": 0.3, "parallel": 2.0, "patience": 0.0, "jobs": 1.0}
+GREEDY |= {"retry": 0.8, "hours": 0.5, "spend": 1.0, "finish": 0.0}
 TABLES = """
 CREATE TABLE IF NOT EXISTS run(
-  id INTEGER PRIMARY KEY, phase TEXT, problem TEXT, side TEXT, repeat INTEGER,
-  started TEXT, end TEXT, error TEXT, money REAL, wasted REAL, minutes REAL,
-  score REAL);
+  id INTEGER PRIMARY KEY, phase TEXT, task TEXT, side TEXT, repeat INTEGER,
+  started TEXT, most REAL, end TEXT, error TEXT, money REAL, wasted REAL,
+  minutes REAL, solved REAL, f2p REAL, p2p REAL);
 CREATE TABLE IF NOT EXISTS call(
   run INTEGER REFERENCES run(id), agent TEXT, model TEXT, input INTEGER,
   cached INTEGER, cache_write INTEGER, output INTEGER, reasoning INTEGER,
@@ -50,8 +47,8 @@ CREATE TABLE IF NOT EXISTS call(
 CREATE TABLE IF NOT EXISTS event(
   run INTEGER REFERENCES run(id), minute REAL, kind TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS program(
-  run INTEGER REFERENCES run(id), number INTEGER, author TEXT, source TEXT,
-  score REAL);
+  run INTEGER REFERENCES run(id), number INTEGER, author TEXT, minute REAL,
+  source TEXT, solved REAL, f2p REAL, p2p REAL);
 """
 
 
@@ -62,48 +59,26 @@ def connect() -> sqlite3.Connection:
     return database
 
 
-def load(problem: str) -> team.Problem:
-    path = ROOT / "data/liveoibench/problems.parquet"
-    rows = parquet.read_table(path, filters=[("problem_id", "=", problem)]).to_pylist()
-    if not rows:
-        raise SystemExit(f"unknown problem {problem!r}")
-    row = rows[0]
-    limits = f"Limits: {row['time_limit']} s, {row['memory_limit']} MB of memory."
-    text = statement.clean(problem, row["problem_statement"])
-    return team.Problem(problem, f"{text}\n\n{limits}", int(row["memory_limit"]))
+def query(text: str, *values) -> list[tuple]:
+    database = connect()
+    rows = database.execute(text, values).fetchall()
+    database.close()
+    return rows
 
 
-def play(phase: str, problem: str, side: str, repeat: int) -> str:
-    """One run. It is stored before it starts, with its highest cost, so a crash or a
-    second process cannot pass the cap."""
-    software = phase.startswith(DEEPSWE)
-    task, director = (deepswe.load if software else load)(problem), {}
-    if side in team.TEAMS:
-        rule = ppo.rule(ppo.load_rule(ROOT / "results/rule.npz"))
-        fixed = arena.WORKER_ROUTINES[arena.FIXED]
-        director = {"controller": rule if side == "rl" else fixed, "rule": rule}
-        director["estimates"] = deepswe.estimates() if software else ESTIMATES
-    kind = deepswe.Run if software else team.Run
-    # The limit of the class, because the run starts its clock when it is made.
-    most = team.MONEY * (kind.scale[0] if software else 1)
+def store(phase, task, side, repeat, most, make) -> str:
+    """One run. It is stored before it starts, with its highest cost, so a crash does
+    not hide what it paid. `make` gets the folder of the log."""
     started = datetime.now().isoformat(timespec="seconds")
-    logs = ROOT / "runs" / f"{phase}-{problem}-{side}-{repeat}-{started}"
+    logs = ROOT / "runs" / f"{phase}-{task}-{side}-{repeat}-{started}"
     with connect() as database:
-        database.execute("BEGIN IMMEDIATE")
-        query = "SELECT total(money + wasted) FROM run"
-        total = database.execute(query).fetchone()[0]
-        if total + most > CAP:
-            raise SystemExit(f"stopped before the cap: ${total:.2f} spent")
-        if software:
-            total = database.execute(f"{query} WHERE phase = ?", [phase]).fetchone()[0]
-            if total + most > DEEPSWE_CAPS[phase.removeprefix(DEEPSWE).strip()]:
-                raise SystemExit(f"stopped before the cap of {phase}: ${total:.2f}")
         run = database.execute(
-            "INSERT INTO run VALUES(NULL,?,?,?,?,?,'failed','interrupted',0,?,0,NULL)",
-            (phase, problem, side, repeat, started, most),
+            "INSERT INTO run(phase, task, side, repeat, started, most, end, error, "
+            "money, wasted, minutes) VALUES(?,?,?,?,?,?,'failed','interrupted',0,?,0)",
+            (phase, task, side, repeat, started, most, most),
         ).lastrowid
     database.close()
-    result = kind(task, side, logs, **director).go()
+    result = make(logs).go()
     with connect() as database:
         keys = ("end", "error", "money", "wasted", "minutes")
         database.execute(
@@ -121,140 +96,202 @@ def play(phase: str, problem: str, side: str, repeat: int) -> str:
             [(e.pop("minute"), e.pop("kind"), json.dumps(e)) for e in result["events"]],
         )
         database.executemany(
-            f"INSERT INTO program VALUES({run},?,?,?,NULL)",
+            f"INSERT INTO program VALUES({run},?,?,?,?,NULL,NULL,NULL)",
             [
-                (n, p["author"], p["source"])
+                (n, p["author"], p["minute"], p["source"])
                 for n, p in enumerate(result["programs"], 1)
             ],
         )
     database.close()
     return (
-        f"{side:6} {problem}: {result['end']}, ${result['money']:.4f}, "
+        f"run {run} {side:6} {task}: {result['end']}, ${result['money']:.3f}, "
         f"{result['minutes']:.1f} min, {len(result['programs'])} programs, "
         f"{len(result['calls'])} calls {result['error'] or ''}"
     )
 
 
-def spent(phase: str | None = None) -> float:
-    database = connect()
-    where = "" if phase is None else "WHERE phase = ?"
-    total = database.execute(
-        f"SELECT total(money + wasted) FROM run {where}", [phase] if phase else []
-    ).fetchone()[0]
-    database.close()
-    return total
-
-
-def play_all(phase: str, jobs: list[tuple], parallel: int = PARALLEL) -> None:
-    """Run what is not finished yet. A failed run is tried again up to two times, but
-    not a run of GPT, because of its price."""
+def play_all(phase: str, jobs: list[tuple], start, parallel: int) -> None:
+    """Run what is not finished yet. A failed run is tried again up to two times."""
     for attempt in range(4):
-        database = connect()
-        query = "SELECT problem, side, repeat FROM run WHERE phase = ? "
-        query += "AND (end != ? OR side = 'gpt')"
-        done = set(database.execute(query, (phase, "failed")))
-        database.close()
+        rows = "SELECT task, side, repeat FROM run WHERE phase = ? AND end != 'failed'"
+        done = set(query(rows, phase))
         left = [job for job in jobs if job not in done]
         if left and attempt == 3:
             raise SystemExit(f"{phase} is not complete, {len(left)} runs failed")
         with ThreadPoolExecutor(parallel) as pool:
-            for line in pool.map(lambda job: play(phase, *job), left):
+            for line in pool.map(lambda job: start(phase, *job), left):
                 print(line, flush=True)
 
 
-def problems(role: str) -> list[str]:
-    with (ROOT / "data/problems.csv").open() as file:
-        names = [r["problem_id"] for r in csv.DictReader(file) if r["role"] == role]
-    if len(set(names)) != PROBLEMS[role]:
-        raise SystemExit(f"problems.csv needs {PROBLEMS[role]} {role} problems")
-    return names
+# The plan
 
 
-def play_deepswe(role: str, side: str | None, task: str | None) -> None:
-    """Every side once on each task of a role, or only the given side. A given task
-    can have another role: wave 2 plays the tasks of the pilot again."""
+def plan(phase: str, task: str, side: str, repeat: int, most: float) -> str:
+    def make(logs):
+        return swe_real.Planning(deepswe.load(task), side, MODELS[side], logs, most)
+
+    return store(phase, task, side, repeat, most, make)
+
+
+def plan_of(task: str) -> tuple[list, float, float]:
+    """The modules, and what the plan cost: dollars and minutes."""
+    rows = query(
+        "SELECT p.source, r.money + r.wasted, r.minutes FROM run r JOIN program p ON "
+        "p.run = r.id WHERE r.phase = 'plan' AND r.task = ? AND r.side = ? AND r.end "
+        "!= 'failed' ORDER BY r.id, p.number DESC LIMIT 1",
+        task,
+        PLANNER,
+    )
+    if not rows:
+        raise SystemExit(f"{task} has no plan of {PLANNER}, use the command plan")
+    return swe_real.read_plan(rows[0][0]), rows[0][1], rows[0][2]
+
+
+# The units
+
+
+def calibrate(phase: str, task: str, side: str, repeat: int, most: float) -> str:
+    """A fixed order of jobs, to measure them. Small models also test and repair."""
+    small = side == "small"
+    models = swe_real.TEN if small else (MODELS[side],) * 3
+    # Any scale is right here, if the money is enough.
+    scale = swe_real.Scale(1.0, 0.1, dict.fromkeys(models, 0.02 if small else 0.5))
+
+    def make(logs):
+        modules, *_ = plan_of(task)
+        director = swe_real.Script(small)
+        return swe_real.Crew(
+            deepswe.load(task), side, logs, most, modules, director, scale, models
+        )
+
+    return store(phase, task, side, repeat, most, make)
+
+
+def scale_of(phase: str) -> swe_real.Scale:
+    """Real dollars and tokens in the units of the simulation, from the calibrations
+    before the first run of this phase. So all its runs have the same limit."""
+    rows = query(
+        "SELECT e.detail FROM event e JOIN run r ON r.id = e.run WHERE r.phase = "
+        "'calibrate' AND e.kind = 'job' AND r.end != 'failed' AND r.id < "
+        "(SELECT coalesce(min(id), 1e9) FROM run WHERE phase = ?)",
+        phase,
+    )
+    jobs = [json.loads(detail) for (detail,) in rows]
+    drafts = [job for job in jobs if job["job"] == "draft" and job["ok"]]
+    dollars = {
+        model: mean([j["dollars"] for j in drafts if j["model"] == model] or [0])
+        for model in MODELS.values()
+    }
+    missing = [model for model in (FLASH, MIMO, HY4) if not dollars[model]]
+    if missing:
+        raise SystemExit(f"no drafts of {missing}, use the command calibrate")
+    dollar = dollars[FLASH] / DRAFT
+    tokens = median(j["tokens"] for j in drafts if j["model"] != FABLE)
+    prices = {model: price / dollar for model, price in dollars.items() if price}
+    return swe_real.Scale(dollar, DRAFT_TOKENS / tokens, prices)
+
+
+# The sides
+
+
+def director_of(side: str, repeat: int):
+    if side == "greedy":
+        return DIRECTORS["greedy"]({k: torch.tensor([v]) for k, v in GREEDY.items()})
+    path = ROOT / POLICY.format(repeat % 2)  # the two seeds take turns
+    return Learned(load(path, torch.device("cpu")), seed=repeat)
+
+
+def play(phase: str, task: str, side: str, repeat: int) -> str:
+    scale = scale_of(phase)
+    most = LIMIT * scale.dollar
+
+    def make(logs):
+        if SIDES[side]:
+            return Run(deepswe.load(task), side, SIDES[side], logs, most)
+        modules, paid, minutes = plan_of(task)
+        director = director_of(side, repeat)
+        given = {"paid": paid, "minutes": minutes}
+        return swe_real.Crew(
+            deepswe.load(task), side, logs, most, modules, director, scale, **given
+        )
+
+    return store(phase, task, side, repeat, most, make)
+
+
+# The score
+
+
+def score(parallel: int) -> None:
+    """The official result of each program. The submitted ones are first."""
+    rows = query(
+        "SELECT p.rowid, p.run, p.number, r.task, p.source, p.number = (SELECT "
+        "max(number) FROM program WHERE run = p.run) AS final FROM program p "
+        "JOIN run r ON r.id = p.run WHERE p.solved IS NULL AND r.end != 'failed' "
+        "AND r.phase NOT IN ('plan', 'calibrate') "
+        "ORDER BY final DESC, r.phase, r.repeat, r.task, r.side"
+    )
+
+    def one(row):
+        place, run, number, task, source, final = row
+        result = deepswe.score(task, source)
+        values = [result["reward"], result["f2p"], result["p2p"]]
+        text = "UPDATE {} SET solved = ?, f2p = ?, p2p = ? WHERE {} = ?"
+        with connect() as database:
+            database.execute(text.format("program", "rowid"), [*values, place])
+            if final:
+                database.execute(text.format("run", "id"), [*values, run])
+        database.close()
+        return f"run {run} {task} {number}{' final' if final else ''}: {values}"
+
+    with ThreadPoolExecutor(parallel) as pool:
+        for line in pool.map(one, rows):
+            print(line, flush=True)
+    with connect() as database:  # no program means no points
+        database.execute(
+            "UPDATE run SET solved = 0, f2p = 0, p2p = 1 WHERE solved IS NULL AND end "
+            "!= 'failed' AND phase NOT IN ('plan', 'calibrate') "
+            "AND id NOT IN (SELECT run FROM program)"
+        )
+    database.close()
+
+
+def tasks_of(role: str) -> list[str]:
     with (ROOT / "data/deepswe_tasks.csv").open() as file:
-        roles = {r["task"]: r["role"] for r in csv.DictReader(file)}
-    if task and task not in roles:
-        raise SystemExit(f"{task} is not in deepswe_tasks.csv")
-    tasks = [task] if task else [t for t in roles if roles[t] == role]
-    for name, parallel in DEEPSWE_STEPS:
-        if side in (None, name):
-            jobs = [(t, name, 0) for t in tasks]
-            play_all(f"{DEEPSWE} {role}", jobs, parallel)
-
-
-def points_of(run: int, phase: str, problem: str, source: str) -> float | None:
-    """The official score from 0 to 100, or None if its tests are not here."""
-    if phase.startswith(DEEPSWE):
-        result = deepswe.score(problem, source)
-        print(f"run {run} {problem}: {json.dumps(result)}")
-        return 100.0 * result["reward"]
-    if (scorer.PROBLEMS / problem / "problem.json").exists():
-        return scorer.score(problem, source)
+        return [row["task"] for row in csv.DictReader(file) if row["role"] == role]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = ("one", "pilot", "blocks", "deepswe", "score")
-    parser.add_argument("command", choices=commands)
-    parser.add_argument("--role", choices=DEEPSWE_CAPS)
-    parser.add_argument("--side", choices=SIDES)
-    parser.add_argument("--problem")
+    parser.add_argument("command", choices=("plan", "calibrate", "play", "score"))
+    parser.add_argument("--role", choices=("pilot", "main"))
+    parser.add_argument("--task", action="append", help="only these tasks")
+    parser.add_argument("--side", action="append", help="only these sides or models")
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--parallel", type=int, default=1)
+    parser.add_argument("--most", type=float, default=1.0, help="dollars for a run")
     args = parser.parse_args()
-    if args.command == "one":
-        if not args.side or not args.problem:
-            parser.error("one needs --side and --problem")
-        print(play("one", args.problem, args.side, 0))
-    elif args.command == "pilot":
-        play_all(PILOT, [(p, s, 0) for p in problems("pilot") for s in MAIN_SIDES])
-    elif args.command == "deepswe":
+    if args.command == "score":
+        return score(args.parallel)
+    tasks = args.task or (tasks_of(args.role) if args.role else [])
+    if not tasks:
+        parser.error("give --role or --task")
+    known = {"plan": MODELS, "calibrate": ("small", *MODELS), "play": SIDES}
+    usual = {"plan": [PLANNER], "calibrate": ["small"], "play": [*SIDES]}
+    tasks = [*dict.fromkeys(tasks)]
+    sides = [*dict.fromkeys(args.side or usual[args.command])]
+    if not {*sides} <= {*known[args.command]}:
+        parser.error(f"--side is one of {', '.join(known[args.command])}")
+    jobs = [(t, s, n) for n in range(args.repeats) for s in sides for t in tasks]
+    if args.command == "play":
         if not args.role:
-            parser.error("deepswe needs --role")
-        play_deepswe(args.role, args.side, args.problem)
-    elif args.command == "blocks":
-        for block in range(1, BLOCKS + 1):
-            name = f"block {block}"
-            dearest = max((spent(f"block {b}") for b in range(1, block)), default=0)
-            need = 1.25 * dearest if dearest else BLOCK_MONEY
-            if not spent(name) and CAP - spent() < need:
-                print(f"{name} does not fit: ${CAP - spent():.2f} left, ${need:.2f}")
-                break
-            sides = [s for s in MAIN_SIDES if s != "gpt" or block == 1]
-            jobs = [(p, s, block) for p in problems("main") for s in sides]
-            play_all(name, jobs)
-    else:
-        database = connect()
-        rows = database.execute(
-            "SELECT p.rowid, p.run, r.phase, r.problem, p.source, p.number = (SELECT "
-            "max(number) FROM program WHERE run = p.run) AS final FROM program p "
-            "JOIN run r ON r.id = p.run WHERE p.score IS NULL AND r.end != 'failed' "
-            # The sides take turns, so a stop leaves about the same number of each.
-            "ORDER BY final DESC, r.phase, r.repeat, r.problem, r.side"
-        ).fetchall()
-        stop = None
-        for row, run, phase, problem, source, final in rows:
-            if not final:
-                stop = stop or time.monotonic() + SCORE_HOURS * 3600
-                if time.monotonic() > stop:
-                    break
-            points = points_of(run, phase, problem, source)
-            if points is None:
-                print(f"run {run} {problem}: no tests, see select_problems.py")
-                continue
-            with database:
-                database.execute(
-                    "UPDATE program SET score = ? WHERE rowid = ?", (points, row)
-                )
-                if final:
-                    query = "UPDATE run SET score = ? WHERE id = ?"
-                    database.execute(query, (points, run))
-            print(f"run {run} {problem}: {points:.1f}{' final' if final else ''}")
-        with database:  # no program means no points
-            database.execute(
-                "UPDATE run SET score = 0 WHERE score IS NULL AND end != 'failed' "
-                "AND id NOT IN (SELECT run FROM program)"
-            )
+            parser.error("play needs --role")
+        if not {*tasks} <= {*tasks_of(args.role)}:
+            parser.error(f"only {args.role} tasks")
+        return play_all(args.role, jobs, play, args.parallel)
+    if args.command == "calibrate" and not {*tasks} <= {*tasks_of("pilot")}:
+        parser.error("only pilot tasks can set the units")
+    start = plan if args.command == "plan" else calibrate
+    play_all(args.command, jobs, lambda *job: start(*job, args.most), args.parallel)
 
 
 if __name__ == "__main__":

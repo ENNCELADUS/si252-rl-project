@@ -1,6 +1,6 @@
 # Research question
 
-The **SWE theory** is the main part: many cheap models build one software project. The **OI experiment** is the real test: three small models against one strong GPT model. It has its own theory, for one program. GPT solved all olympiad problems, so its real runs now use software tasks.
+The **SWE theory** is the main part: many cheap models build one software project. The **SWE real test** lets the trained policies of this part direct real models on real software tasks. The **OI experiment** has its own theory and simulation, for one program: three small models against one strong GPT model.
 
 ## SWE theory
 
@@ -9,6 +9,12 @@ The **SWE theory** is the main part: many cheap models build one software projec
 The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md) has the world, the goals, the assumptions H13 to H17, and what would make this part fail. This part is a simulation, and calls no model. Score, dollars and hours are three separate results. 
 
 **Answer.** The team is better with a small limit: with $8 and 1 point for an hour, ten small models with RL get 9 points more than one strong model. At 1 point for an hour, the two have the same score with $20. Above $20, or at 15 points for an hour, the strong model has a higher score than ten small models, but it costs more. One learned rule is better than the tuned workflows and heuristics for ten and twenty small models, in each of the 12 cases. H13 to H17 all hold. The [results](swe/results.md) have the numbers, and the cases where RL or the team does not win.
+
+## SWE real test
+
+> Does a policy that learned only in simulation direct ten real small models better than a greedy rule? Is the team better than one strong model, or one small model alone, with the same money and time?
+
+Each side changes the same open-source projects, and hidden tests decide. A task is solved only if all of them pass. The [design](swe/real.md) joins each part of the simulation to the real task, and says what would make this part fail.
 
 ## OI experiment
 
@@ -20,15 +26,11 @@ The [theory](swe/theory.md) has the results T1 to T4. The [design](swe/design.md
 
 **A clear "the team loses here" is also a good result.** The goal is to find the boundary.
 
-**What this test can show about the SWE theory.** An olympiad problem is one program, and a software task is one change of a project. Neither is a project with many modules. So the real runs do not test T1 to T4. They give real values for prices, minutes, false alarms and missing verdicts, which the [ranges of the SWE design](swe/design.md#values) use.
-
 ### Goals
 
 1. A small math model of a team: who works, who reads, and when to submit. Conditions for a win, with proofs.
 2. A win/lose map, and the value of the workers, in simulation.
 3. A comparison of the best plan, a rule learned by RL, and fixed routines.
-4. A real test on [software tasks](oi/design.md#9-real-test-on-software-tasks) with hidden tests: GPT-6.1 Sol alone, DeepSeek Flash alone, DeepSeek V4 Pro alone, and the team that the RL rule directs.
-5. A check of the model against the real runs.
 
 The [theory](oi/theory.md) gives the model. The [design](oi/design.md) gives the experiments. The [roadmap](roadmap.md) gives the state of the work.
 
