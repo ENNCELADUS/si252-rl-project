@@ -31,6 +31,18 @@ assert abs(belief.false.mean() - team.find[..., RIGHT].mean()) < 0.01
 """)
 
 
+def test_a_job_costs_the_hidden_price_of_its_project():
+    run("""
+from cheap_teams.swe_dag import ITEM, DRAFT
+before, listed = world.money.clone(), world.cost()[:, 0, 0]
+item = torch.full((2000,), ITEM[DRAFT, 0, 0])
+world.step(item, torch.zeros(2000, dtype=torch.long))
+ratio = (before - world.money) / listed
+assert torch.allclose(ratio, world.paid, rtol=1e-3)
+assert ratio.min() < 0.5 and ratio.max() > 2.5 and world.money.min() >= 0
+""")
+
+
 def test_half_of_the_score_needs_the_whole_project():
     run("""
 real = world.project.real

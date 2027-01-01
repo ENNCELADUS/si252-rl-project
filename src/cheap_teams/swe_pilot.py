@@ -5,19 +5,29 @@ So call it before the first world, and never mix both versions in one process.
 """
 
 from cheap_teams import swe_belief
-from cheap_teams.swe_dag import _POOL, GAPS, RANGES, RIGHT, TIERS, World, draw
+from cheap_teams.swe_dag import (
+    _POOL,
+    GAPS,
+    RANGES,
+    RIGHT,
+    TIERS,
+    World,
+    _log_between,
+    draw,
+)
 
 TEAM = 3  # equal workers
 SHARE = 0.5  # of the score for the share of right modules. The rest needs all of them.
 # Only the 5 pilot tasks gave these values. The ranges are wider than the
 # measurements, so that the policy does not learn one exact world.
 VALUES = {
-    "strong": [(0.90, 0.99), (0.80, 0.97), (0.60, 0.92)],  # now the workers themselves
+    "strong": [(0.97, 0.999), (0.95, 0.997), (0.90, 0.99)],  # now the workers
     "limit": (6.0, 9.0),
     "hour": (3.0, 8.0),
     "silent": (0.0, 0.1),
     "ripple": (0.0, 0.3),
 }
+PAID = (0.4, 3.0)  # real price of the jobs of a project / list price, log scale
 SMALL = {"minutes": (1.0, 5.0), "false": (0.01, 0.10), "find": (0.1, 0.5)}
 
 
@@ -33,7 +43,18 @@ def fit() -> None:
 
 
 class Whole(World):
-    """A real task is solved only if everything is right, so this pays extra."""
+    """A real task is solved only if everything is right, so this pays extra. And its
+    jobs do not cost the list price. A director sees this only in the money left."""
+
+    def __init__(self, project, team, rng):
+        super().__init__(project, team, rng)
+        self.paid = _log_between(rng, PAID, self.runs)
+
+    def _begin(self, r, *order):
+        before = self.money[r]
+        super()._begin(r, *order)
+        price = (before - self.money[r]) * self.paid[r]
+        self.money[r] = (before - price).clamp(min=0)
 
     def result(self):
         result, real = super().result(), self.project.real
