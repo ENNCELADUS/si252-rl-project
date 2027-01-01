@@ -236,7 +236,7 @@ def score(parallel: int) -> None:
         "SELECT p.rowid, p.run, p.number, r.task, p.source, p.number = (SELECT "
         "max(number) FROM program WHERE run = p.run) AS final FROM program p "
         "JOIN run r ON r.id = p.run WHERE p.solved IS NULL AND r.end != 'failed' "
-        "AND r.phase NOT IN ('plan', 'calibrate') "
+        "AND r.phase != 'plan' "
         "ORDER BY final DESC, r.phase, r.repeat, r.task, r.side"
     )
 
@@ -258,7 +258,7 @@ def score(parallel: int) -> None:
     with connect() as database:  # no program means no points
         database.execute(
             "UPDATE run SET solved = 0, f2p = 0, p2p = 1 WHERE solved IS NULL AND end "
-            "!= 'failed' AND phase NOT IN ('plan', 'calibrate') "
+            "!= 'failed' AND phase != 'plan' "
             "AND id NOT IN (SELECT run FROM program)"
         )
     database.close()

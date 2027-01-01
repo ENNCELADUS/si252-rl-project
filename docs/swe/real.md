@@ -99,3 +99,37 @@ With 17 tasks and 3 repeats, a difference of about 24 to 33 points in solved tas
    4. What are the real prices of Fable and Flash, and how many tasks does Flash alone solve?
 3. **If the simulation is clearly different from the pilot:** fit its values and its final reward to the pilot tasks only, and train the two policies further in the new simulation with some random variation. The real runs are never used for training.
 4. **Main test:** 17 tasks, 3 repeats, 4 sides. Nothing changes after its first run.
+
+## 8. Measured so far
+
+From the 5 pilot tasks, on 2027-01-01 (runs 1 to 10 in `results/results.sqlite`). The pilot itself has no finished run yet, because the credit at OpenRouter ended.
+
+**Units.** A first draft of Flash costs $0.0147, so `u` = $0.136 and the limit of each side is **$1.09**.
+
+| | DeepSeek V4.1 Flash | MiMo V2.6 Flash | Hy4 Flash |
+|---|---|---|---|
+| Price of a draft in the simulation: real, and the range of its tier | $0.12, $0.08–0.20 | $0.025, $0.05–0.075 | $0.088, $0.018–0.027 |
+| Minutes of a draft, median | 3.9 | 16.7 at Xiaomi | 4.4 |
+| Jobs without a result | 1 of 16 | 10 of 22 at Xiaomi | 0 of 17 |
+
+MiMo was slow because of its provider, with 36 tokens for each second. It now runs at Venice, which gave 72 tokens for each second in a short test. Its price above is the price there.
+
+**Plans.** They cost $0.02 to $0.04 and 3 to 7 minutes each, and have 10 to 15 modules in 3 to 5 layers. They name 50 of the 58 old files that the reference solutions change. The 8 missed files have 48 of the 3,150 new lines, and a worker can still change them. So Flash stays the planner. Only the team runs can show if its interfaces are good.
+
+**Waiting.** With at most 5 commands at the same time, jobs waited 5.4% of their time, and 11% on one Go project. So the limit is now 8.
+
+**Real small models are better than the simulated ones.** In one calibration run, only 10 of 15 modules of `helm-array-merge-strategies` were integrated. 64% of the new hidden tests passed already, but the last module broke 8% of the old tests. In the other run, 6 of 13 modules of `dynamodb-toolbox-lazy-recursive-schemas` gave 0%.
+
+**The policies leave modules out, also in the simulation.** Ten small models, modules of equal value, 400 to 1,000 projects:
+
+| Director, limit, value of an hour | Modules delivered | All modules delivered | All modules right |
+|---|---|---|---|
+| Policy, $8, 5 points | 46% | 1.5% | 0% |
+| Policy, $50, 5 points | 47% | 2.8% | 0% |
+| Policy, $8, 1 point | 71% | 18.2% | 0% |
+| Greedy, $8, 1 point | 41% | 0% | 0% |
+| Greedy, $50, 5 points | 43% | 0% | 0% |
+
+The simulation pays for each right module, but a real task is solved only if everything is right. Equal values do not repair this, and more money does not either. So step 3 of the [order](#7-order) needs a new final reward: points for the whole project.
+
+**Claude Fable 5.2 cannot run from here.** OpenRouter refuses it: "This model is not available in your region."

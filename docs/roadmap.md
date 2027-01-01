@@ -45,7 +45,7 @@ The [design](swe/real.md) lets the trained policies direct ten real small models
 - [x] **Runner.** The simulated world with real jobs, the plan, the calibration, four sides, and the score after each integration.
   - [RealWorld](../src/cheap_teams/swe_real.py) is a subclass of the simulated world. The [tests](../tests/test_deepswe.py) play a whole team with real containers and a fake provider.
 - [ ] **Pilot.** Plans and units, then 4 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
-  - Now: the plans are made.
+  - Now: the plans and the units are [measured](swe/real.md#8-measured-so-far). No pilot run is finished: the credit at OpenRouter ended, and Claude Fable 5.2 is not available in our region.
 - [ ] **New simulation, if the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
 - [ ] **Main test.** 17 tasks, 3 repeats, 4 sides.
 
