@@ -13,7 +13,7 @@ from test_sandbox import works
 from test_team import bash, last_text, post, tool
 from test_team import provider as provider  # a fixture
 
-from cheap_teams import deepswe, swe_real
+from cheap_teams import deepswe, swe_real, team
 from cheap_teams.swe_dag import (
     COMPACT,
     DELIVER,
@@ -261,8 +261,12 @@ def test_an_unfinished_job_is_lost_at_the_end(provider, tmp_path):
     assert result["minutes"] < 0.9
 
 
-def test_a_wrong_key_stops_the_team(provider, tmp_path):
+@pytest.mark.parametrize("error", [401, 503])
+def test_a_wrong_key_or_a_dead_service_stops_the_team(
+    provider, tmp_path, monkeypatch, error
+):
+    monkeypatch.setattr(team, "RETRY", {"maxRetries": 0})
     script, _ = provider
-    script[FLASH] = [401]
+    script[FLASH] = [error]
     result = crew(tmp_path, swe_real.Script(False), models=(FLASH,)).go()
-    assert result["end"] == "failed" and "401" in result["error"]
+    assert result["end"] == "failed" and str(error) in result["error"]

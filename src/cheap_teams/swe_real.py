@@ -542,7 +542,8 @@ class Crew(Run):
             agent.work(prompt)
         except (Failed, ValueError, OSError) as problem:
             error = str(problem)
-            if re.match(r"40[123]\b", agent.error or ""):  # the key or the credit
+            # The key, the credit, or a service that stays down after all new tries.
+            if re.match(r"(40[123]|429|5\d\d)\b", agent.error or ""):
                 self.failure = self.failure or problem
         except Exception as problem:  # a fault of this program must end the run
             self.failure = self.failure or problem
