@@ -222,7 +222,7 @@ def play(phase: str, task: str, side: str, repeat: int) -> str:
 # The score
 
 
-def score(parallel: int) -> None:
+def score(parallel: int, only_final: bool = False) -> None:
     """The official result of each program. The submitted ones are first."""
     rows = query(
         "SELECT p.rowid, p.run, p.number, r.task, p.source, p.number = (SELECT "
@@ -231,6 +231,7 @@ def score(parallel: int) -> None:
         "AND r.phase != 'plan' "
         "ORDER BY final DESC, r.phase, r.repeat, r.task, r.side"
     )
+    rows = [row for row in rows if row[-1] or not only_final]
 
     def one(row):
         place, run, number, task, source, final = row
@@ -271,9 +272,10 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--parallel", type=int, default=1)
     parser.add_argument("--most", type=float, default=1.0, help="dollars for a run")
+    parser.add_argument("--final", action="store_true", help="score no other programs")
     args = parser.parse_args()
     if args.command == "score":
-        return score(args.parallel)
+        return score(args.parallel, args.final)
     tasks = args.task or (tasks_of(args.role) if args.role else [])
     if not tasks:
         parser.error("give --role or --task")

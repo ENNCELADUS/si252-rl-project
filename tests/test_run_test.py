@@ -142,6 +142,9 @@ def test_only_finished_runs_of_the_test_get_a_score(script, monkeypatch):
         return {"reward": int(good), "f2p": 1.0 if good else 0.5, "p2p": 1.0}
 
     monkeypatch.setattr(script.deepswe, "score", score)
+    script.score(2, only_final=True)
+    rows = script.query("SELECT number, f2p FROM program WHERE run = 2")
+    assert rows == [(1, None), (2, 1.0)]
     script.score(2)
     rows = script.query("SELECT end, solved, f2p FROM run ORDER BY id")
     assert rows == [
