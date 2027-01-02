@@ -26,10 +26,11 @@ PRICES = {FLASH: (0.098, 0.0029, 0.098, 0.294), GPT: (2.0, 0.10, 2.50, 10.0)}
 MINUTES = 180  # the limit of the benchmark, for all sides
 # Waits up to about 8 minutes in total, because the network can drop for minutes.
 RETRY = {"maxRetries": 12, "maxAgentDelayMs": 60_000}
-# These calls did not start, so they cost nothing and pi can try them again. The first
-# number is the HTTP status of a refused call.
+# These calls did not start, so they cost nothing and pi can try them again. The number
+# is the HTTP status of a refused call. The two APIs write it in different ways.
 NOT_SENT = re.compile(
     r"before secure TLS connection|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|^[45]\d\d\b"
+    r"|API error \([45]\d\d\)"
 )
 ANSWER_TOKENS, LEAST_TOKENS = 32_000, 1_000
 CONTEXT = 1_000_000

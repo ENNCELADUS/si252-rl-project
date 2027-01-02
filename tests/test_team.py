@@ -266,6 +266,14 @@ def test_a_provider_error_fails_the_run(provider, tmp_path):
     assert result["money"] == result["wasted"] == 0
 
 
+@pytest.mark.parametrize("model", [team.FLASH, team.GPT])
+def test_a_refused_call_is_free_and_sent_again(provider, tmp_path, model):
+    script, _ = provider
+    script[model] = [429, bash("write"), tool("save"), post()]
+    result = start(tmp_path, model)
+    assert result["end"] == "submitted" and result["wasted"] == 0
+
+
 def test_a_lost_call_counts_its_highest_price(provider, tmp_path):
     script, _ = provider
     script[team.FLASH] = [LOST]
