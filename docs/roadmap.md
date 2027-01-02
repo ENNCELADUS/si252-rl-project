@@ -46,9 +46,10 @@ The [design](swe/real.md) lets the trained policies direct three real small mode
   - [RealWorld](../src/cheap_teams/swe_real.py) is a subclass of the simulated world. The [tests](../tests/test_deepswe.py) play a whole team with real containers and a fake provider.
 - [x] **Pilot.** Plans and units, then 5 sides on 5 tasks, and the four questions of the [design](swe/real.md#7-order).
   - The old policies finish no project and solve 0 of 5 tasks. A plain workflow with the same team solves 4, GPT-6.1 Sol 4, and one DeepSeek V4.1 Flash alone all 5 ([results](swe/real.md#8-results-of-the-pilot)).
-- [ ] **New simulation, if the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
-  - Now: the [new simulator](swe/real.md#9-the-simulator-with-the-values-of-the-pilot) is ready and both seeds are trained. They solve 76% and 77% of the simulated projects, and 21% and 41% before. The tuned greedy director solves 67%. Now seed 0 and greedy play the pilot tasks again.
+- [x] **New simulation, because the pilot shows a clear difference.** Values and final reward from the pilot only, then more training of both seeds.
+  - The [new policies](swe/real.md#9-the-simulator-with-the-values-of-the-pilot) solve 76% and 77% of the simulated projects, and 21% and 41% before. On the real pilot tasks, seed 0 now solves [4 of 5](swe/real.md#10-the-new-directors-on-the-pilot-tasks), and 0 before.
 - [ ] **Main test.** 17 tasks, 3 repeats, 4 sides.
+  - Now: it runs since January 2, 2027. GPT is complete with 11 of 16 tasks solved, and one of its runs failed because of the request limit. The teams need about 3 days.
 
 ### Delivery
 

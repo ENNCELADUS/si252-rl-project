@@ -122,5 +122,5 @@ Then `play --role pilot --phase "pilot 2" --side rl` tests the new policies on t
 - `src/cheap_teams/deepswe.py`: the containers of a software task, its patches and its official score
 - `scripts/`: programs that make the results
 - `data/deepswe_tasks.csv`: the selected software tasks. `data/deepswe/` has the benchmark, and Git ignores it.
-- `results/results.sqlite`: simulation results and real runs. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory. `results/swe_pilot_policy_seed_*.pt`: the same two, trained further with the values of the pilot.
+- `results/results.sqlite`: simulation results and real runs. In Git, it has the source of each submitted program, but only the scores of the earlier programs of a run. `results/swe_policy_seed_*.pt`: the two trained policies of the SWE theory. `results/swe_pilot_policy_seed_*.pt`: the same two, trained further with the values of the pilot.
 - `runs/`: full messages of the real runs. Git ignores them, because they contain the texts of the tasks.

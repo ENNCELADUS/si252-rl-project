@@ -163,3 +163,17 @@ Results on 2,000 new simulated projects (tables `swe_pilot_training` and `swe_pi
 | Fixed, as in the pilot (the tuning found nothing better) | 0.48 | 52% | $4.0 | 40 |
 
 A first training with a small learning rate and little exploration stayed at 0.49, because its policy almost never tested.
+
+## 10. The new directors on the pilot tasks
+
+The same 5 tasks and plans, with the new policy (seed 0) and the tuned greedy director (phase `pilot-2`, runs 81 to 130).
+
+| | Solved | Modules delivered | Mean cost | Mean minutes |
+|---|---|---|---|---|
+| RL before | 0 of 5 | 26 of 61 | $0.060 | 5 |
+| **RL after** | **4 of 5** | 61 of 61 | $0.662 | 73 |
+| Greedy, tuned | 3 of 4, one run is not finished | 50 of 50 | $0.626 | 81 |
+
+So the new simulator closes the gap. Both directors miss only `helm-array-merge-strategies`, with the same two old tests as gpt and fixed. The teams now use almost the whole limit, as in the simulation ($6.5 of $8 there). One Flash agent alone is still much cheaper here.
+
+Two complete runs (101 and 117) were lost because of a fault in the runner: it took the end of the money for a dead service. It is repaired, and the runs were repeated.
