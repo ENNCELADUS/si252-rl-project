@@ -166,13 +166,13 @@ A first training with a small learning rate and little exploration stayed at 0.4
 
 ## 10. The new directors on the pilot tasks
 
-The same 5 tasks and plans, with the new policy (seed 0) and the tuned greedy director (phase `pilot-2`, runs 81 to 130).
+The same 5 tasks and plans, with the new policy (seed 0) and the tuned greedy director (phase `pilot-2`, runs 81 to 139).
 
 | | Solved | Modules delivered | Mean cost | Mean minutes |
 |---|---|---|---|---|
 | RL before | 0 of 5 | 26 of 61 | $0.060 | 5 |
 | **RL after** | **4 of 5** | 61 of 61 | $0.662 | 73 |
-| Greedy, tuned | 3 of 4, one run is not finished | 50 of 50 | $0.626 | 81 |
+| Greedy, tuned | 4 of 5 | 61 of 61 | $0.624 | 72 |
 
 So the new simulator closes the gap. Both directors miss only `helm-array-merge-strategies`, with the same two old tests as gpt and fixed. The teams now use almost the whole limit, as in the simulation ($6.5 of $8 there). One Flash agent alone is still much cheaper here.
 
