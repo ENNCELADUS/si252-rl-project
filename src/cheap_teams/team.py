@@ -294,7 +294,8 @@ class Run:
             if agent.limit is not None:
                 turns = agent.limit - agent.calls
             if limit < LEAST_TOKENS or turns <= 0 or self.over() or agent.post:
-                agent.stopped = True
+                # An error of an earlier try is not the reason for this end.
+                agent.stopped, agent.error = True, None
                 return {"stop": True}
             # A usual call, and the prompt that grows with each of them.
             usual = prompt + LEAST_TOKENS * output / 1e6

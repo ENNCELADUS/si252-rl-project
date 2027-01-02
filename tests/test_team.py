@@ -214,6 +214,21 @@ def test_the_money_limit_ends_the_run(provider, tmp_path):
     assert 0 < result["money"] <= 0.05 and len(seen) > 3
 
 
+def test_the_money_limit_after_a_refused_call_is_not_an_error(provider, tmp_path):
+    script, _ = provider
+    run = team.Run(TASK, "alone", team.FLASH, tmp_path / "log", 1.0)
+    steps = [WRITE, 429]
+
+    def step(body):
+        if len(steps) == 1:
+            run.money = 0.0  # as if the other workers had used the rest
+        return steps.pop(0)
+
+    script[team.FLASH] = step
+    result = run.go()
+    assert (result["end"], result["error"], steps) == ("limit", None, [])
+
+
 def test_the_time_limit_ends_the_run(provider, tmp_path, monkeypatch):
     monkeypatch.setattr(team.Run, "minutes", 0.1)
     script, _ = provider
